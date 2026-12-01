@@ -1,0 +1,5 @@
+# Contoh Caddyfile untuk HTTPS otomatis (Let's Encrypt)
+# Ganti domain.anda.com dengan domain Anda, lalu set TRUST_PROXY=true & SECURE_COOKIES=true di .env
+domain.anda.com {
+    reverse_proxy hyperbola:8000
+}

@@ -1,10 +1,12 @@
 use crate::auth::{
-    extract_cookie, generate_gateway_token, hash_password, hash_token, verify_password,
-    SessionRole, SESSION_COOKIE,
+    constant_time_eq, extract_client_ip, extract_cookie, generate_gateway_token, hash_password,
+    hash_token, hmac_sha256_hex, resolve_gateway_role, verify_password, SessionRole,
+    SESSION_COOKIE,
 };
 use crate::state::AppState;
 use axum::{
-    extract::{Path, Query, State},
+    body::Bytes,
+    extract::{ConnectInfo, Path, Query, State},
     http::{header, HeaderMap, StatusCode},
     response::{Html, IntoResponse, Response},
     Form, Json,
@@ -12,8 +14,11 @@ use axum::{
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use sqlx::Row;
+use sqlx::{PgPool, Row};
+use std::net::SocketAddr;
 use uuid::Uuid;
+
+const MAIN_PY_BYTES: &[u8] = include_bytes!("../../main.py");
 
 async fn require_user(state: &AppState, headers: &HeaderMap) -> Result<Uuid, (StatusCode, String)> {
     let token = extract_cookie(headers, SESSION_COOKIE)
@@ -29,7 +34,7 @@ async fn require_user(state: &AppState, headers: &HeaderMap) -> Result<Uuid, (St
     }
 }
 
-// --- 1. SELF-SIGNUP & ACCOUNT MANAGEMENT ---
+// --- 1. SELF-SIGNUP (RATE LIMITED) & ACCOUNT MANAGEMENT ---
 
 #[derive(Deserialize)]
 pub struct RegisterForm {
@@ -42,28 +47,35 @@ pub struct RegisterForm {
 pub async fn register_page() -> Html<&'static str> {
     Html(
         r#"<!DOCTYPE html><html lang="id" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Daftar — Hyperbola</title>
-<style>body{background:#0c0d0f;color:#f3f4f6;font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;padding:20px;margin:0}
-.box{background:#141619;border:1px solid #2a2d34;border-radius:14px;padding:30px;width:100%;max-width:400px}
-h1{font-size:18px;margin:0 0 6px}p{font-size:13px;color:#8b919d;margin:0 0 20px}
-label{display:block;font-size:12px;color:#8b919d;margin-bottom:5px}
-input{width:100%;box-sizing:border-box;padding:10px;border-radius:8px;border:1px solid #2a2d34;background:#1c1f24;color:#f3f4f6;margin-bottom:14px}
-button{width:100%;padding:11px;border-radius:8px;border:none;background:#f3f4f6;color:#0c0d0f;font-weight:600;cursor:pointer}
+<style>body{background:#0b0c0e;color:#f3f4f6;font-family:system-ui,-apple-system,sans-serif;display:grid;place-items:center;min-height:100vh;padding:20px;margin:0}
+.box{background:#131518;border:1px solid #262a31;border-radius:14px;padding:32px;width:100%;max-width:400px}
+h1{font-size:18px;margin:0 0 6px}p{font-size:13px;color:#8c93a0;margin:0 0 20px}
+label{display:block;font-size:12px;color:#8c93a0;margin-bottom:6px;font-weight:600}
+input{width:100%;box-sizing:border-box;padding:10px 12px;border-radius:8px;border:1px solid #262a31;background:#1a1d22;color:#f3f4f6;margin-bottom:16px}
+button{width:100%;padding:11px;border-radius:8px;border:none;background:#f3f4f6;color:#0b0c0e;font-weight:600;cursor:pointer}
 a{color:#f3f4f6;font-size:12px}</style></head><body><div class="box"><h1>Daftar Akun Hyperbola</h1><p>Mulai monitoring inverter gratis (Paket Starter).</p>
-<form action="/api/register" method="post"><label>Username</label><input name="username" required><label>Nama / Usaha</label><input name="full_name"><label>Password (min. 6 karakter)</label><input type="password" name="password" minlength="6" required>
+<form action="/api/register" method="post"><label>Username</label><input name="username" required><label>Nama / Usaha</label><input name="full_name"><label>Password (min. 8 karakter)</label><input type="password" name="password" minlength="8" required>
 <button type="submit">Buat Akun</button></form><p style="margin-top:16px;text-align:center"><a href="/login">Sudah punya akun? Masuk</a> · <a href="/terms">Syarat</a> · <a href="/privacy">Privasi</a></p></div></body></html>"#,
     )
 }
 
 pub async fn do_register(
     State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     Form(form): Form<RegisterForm>,
 ) -> Response {
+    let ip = extract_client_ip(&headers, peer, state.cfg.trust_proxy);
+    if !state.limiter.check_ip(&format!("register:{ip}"), 5) {
+        return (StatusCode::TOO_MANY_REQUESTS, "Terlalu banyak percobaan pendaftaran. Coba lagi nanti.").into_response();
+    }
+
     let uname = form.username.trim().to_string();
-    if uname.is_empty() || form.password.len() < 6 || uname == state.cfg.admin_user {
-        return (StatusCode::BAD_REQUEST, "Username tidak valid atau password < 6 karakter").into_response();
+    if uname.is_empty() || form.password.len() < 8 || uname == state.cfg.admin_user {
+        return (StatusCode::BAD_REQUEST, "Username tidak valid atau password minimal 8 karakter").into_response();
     }
     let Ok(pw_hash) = hash_password(&form.password) else {
-        return (StatusCode::INTERNAL_SERVER_ERROR, "Gagal hash password").into_response();
+        return (StatusCode::INTERNAL_SERVER_ERROR, "Gagal memproses pendaftaran").into_response();
     };
     let uid = Uuid::new_v4();
     let res = sqlx::query(
@@ -80,7 +92,6 @@ pub async fn do_register(
         return (StatusCode::CONFLICT, "Username sudah digunakan").into_response();
     }
 
-    // Buat organisasi default untuk user baru
     let org_id = Uuid::new_v4();
     let _ = sqlx::query("INSERT INTO organizations (id, owner_id, name) VALUES ($1,$2,$3)")
         .bind(org_id)
@@ -96,9 +107,10 @@ pub async fn do_register(
 
     let token = state
         .sessions
-        .create_db(&state.db, SessionRole::User { user_id: uid, username: uname }, "signup", "browser")
+        .create_db(&state.db, SessionRole::User { user_id: uid, username: uname }, &ip, "signup")
         .await;
-    let cookie = format!("{SESSION_COOKIE}={token}; Path=/; Max-Age=604800; HttpOnly; SameSite=Lax");
+    let sec = if state.cfg.secure_cookies { "; Secure" } else { "" };
+    let cookie = format!("{SESSION_COOKIE}={token}; Path=/; Max-Age=604800; HttpOnly; SameSite=Lax{sec}");
     (
         StatusCode::SEE_OTHER,
         [(header::LOCATION, "/"), (header::SET_COOKIE, &cookie)],
@@ -118,8 +130,8 @@ pub async fn change_password(
     Json(body): Json<ChangePassReq>,
 ) -> Result<Json<Value>, (StatusCode, String)> {
     let user_id = require_user(&state, &headers).await?;
-    if body.new_password.len() < 6 {
-        return Err((StatusCode::BAD_REQUEST, "Password baru minimal 6 karakter".to_string()));
+    if body.new_password.len() < 8 {
+        return Err((StatusCode::BAD_REQUEST, "Password baru minimal 8 karakter".to_string()));
     }
     let row = sqlx::query("SELECT password_hash FROM users WHERE id = $1")
         .bind(user_id)
@@ -141,11 +153,103 @@ pub async fn change_password(
     Ok(Json(serde_json::json!({ "ok": true })))
 }
 
+#[derive(Deserialize)]
+pub struct ForgotReq {
+    pub username: String,
+}
+
+pub async fn forgot_password(
+    State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Json(body): Json<ForgotReq>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    let ip = extract_client_ip(&headers, peer, state.cfg.trust_proxy);
+    if !state.limiter.check_ip(&format!("forgot:{ip}"), 5) {
+        return Err((StatusCode::TOO_MANY_REQUESTS, "Terlalu banyak permintaan reset".to_string()));
+    }
+    let row = sqlx::query("SELECT id FROM users WHERE username = $1")
+        .bind(body.username.trim())
+        .fetch_optional(&state.db)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    if let Some(r) = row {
+        let uid: Uuid = r.get("id");
+        let (raw, hash, _) = generate_gateway_token();
+        let exp = Utc::now() + Duration::minutes(30);
+        let _ = sqlx::query("INSERT INTO password_resets (token_hash, user_id, expires_at) VALUES ($1,$2,$3)")
+            .bind(&hash)
+            .bind(uid)
+            .bind(exp)
+            .execute(&state.db)
+            .await;
+        tracing::info!("Password reset dibuat untuk user {uid}: {raw}");
+    }
+    Ok(Json(serde_json::json!({ "ok": true, "message": "Jika akun terdaftar, token reset telah dibuat oleh sistem." })))
+}
+
+#[derive(Deserialize)]
+pub struct ResetPassReq {
+    pub token: String,
+    pub new_password: String,
+}
+
+pub async fn reset_password(
+    State(state): State<AppState>,
+    Json(body): Json<ResetPassReq>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    if body.new_password.len() < 8 {
+        return Err((StatusCode::BAD_REQUEST, "Password baru minimal 8 karakter".to_string()));
+    }
+    let thash = hash_token(body.token.trim());
+    let row = sqlx::query("SELECT user_id FROM password_resets WHERE token_hash = $1 AND expires_at > NOW()")
+        .bind(&thash)
+        .fetch_optional(&state.db)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .ok_or((StatusCode::BAD_REQUEST, "Token reset tidak valid atau kedaluwarsa".to_string()))?;
+
+    let uid: Uuid = row.get("user_id");
+    let pw_hash = hash_password(&body.new_password)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    sqlx::query("UPDATE users SET password_hash = $2 WHERE id = $1")
+        .bind(uid)
+        .bind(&pw_hash)
+        .execute(&state.db)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let _ = sqlx::query("DELETE FROM password_resets WHERE token_hash = $1").bind(&thash).execute(&state.db).await;
+    state.sessions.logout_all_user(&state.db, uid).await;
+    Ok(Json(serde_json::json!({ "ok": true })))
+}
+
+#[derive(Deserialize)]
+pub struct DeleteAccountReq {
+    pub password: String,
+}
+
 pub async fn delete_own_account(
     State(state): State<AppState>,
     headers: HeaderMap,
+    Json(body): Json<DeleteAccountReq>,
 ) -> Result<Json<Value>, (StatusCode, String)> {
     let user_id = require_user(&state, &headers).await?;
+    let row = sqlx::query("SELECT password_hash FROM users WHERE id = $1")
+        .bind(user_id)
+        .fetch_one(&state.db)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let cur_hash: String = row.get("password_hash");
+    if !verify_password(&body.password, &cur_hash) {
+        return Err((StatusCode::UNAUTHORIZED, "Konfirmasi password salah".to_string()));
+    }
+
+    // Hapus juga seluruh data time-series user di InfluxDB (UU PDP)
+    if let Err(e) = state.influx.delete_user_data(user_id).await {
+        tracing::warn!("Gagal hapus data InfluxDB user {user_id}: {e}");
+    }
+
     state.sessions.logout_all_user(&state.db, user_id).await;
     sqlx::query("DELETE FROM users WHERE id = $1")
         .bind(user_id)
@@ -155,7 +259,7 @@ pub async fn delete_own_account(
     Ok(Json(serde_json::json!({ "ok": true })))
 }
 
-// --- 2. PLANS, QUOTA, BILLING & USER ONBOARDING GATEWAY ---
+// --- 2. PLANS, QUOTA, HMAC BILLING WEBHOOK & USER ONBOARDING ---
 
 #[derive(Serialize)]
 pub struct PlanItem {
@@ -252,7 +356,7 @@ pub async fn subscribe_plan(
     Json(body): Json<SubscribeReq>,
 ) -> Result<Json<Value>, (StatusCode, String)> {
     let user_id = require_user(&state, &headers).await?;
-    let plan = sqlx::query("SELECT id, price_idr FROM plans WHERE id = $1")
+    let plan = sqlx::query("SELECT id, price_idr, max_req_per_min FROM plans WHERE id = $1")
         .bind(body.plan_id.trim())
         .fetch_optional(&state.db)
         .await
@@ -260,6 +364,7 @@ pub async fn subscribe_plan(
         .ok_or((StatusCode::NOT_FOUND, "Paket tidak ditemukan".to_string()))?;
 
     let price: i32 = plan.get("price_idr");
+    let max_req: i32 = plan.get("max_req_per_min");
     let inv_id = Uuid::new_v4();
     if price == 0 {
         sqlx::query("UPDATE users SET plan_id = 'free', plan_expires_at = NULL WHERE id = $1")
@@ -267,6 +372,11 @@ pub async fn subscribe_plan(
             .execute(&state.db)
             .await
             .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        let _ = sqlx::query("UPDATE gateways SET max_req_per_min = LEAST(max_req_per_min, $2) WHERE user_id = $1")
+            .bind(user_id)
+            .bind(max_req)
+            .execute(&state.db)
+            .await;
         return Ok(Json(serde_json::json!({ "activated": true, "plan_id": "free" })));
     }
 
@@ -279,41 +389,107 @@ pub async fn subscribe_plan(
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
-    Ok(Json(serde_json::json!({ "invoice_id": inv_id, "amount_idr": price, "status": "pending" })))
+    Ok(Json(serde_json::json!({
+        "invoice_id": inv_id,
+        "amount_idr": price,
+        "status": "pending",
+        "message": "Invoice dibuat. Menunggu konfirmasi payment gateway atau persetujuan Admin."
+    })))
 }
 
-pub async fn confirm_invoice_payment(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Path(inv_id): Path<Uuid>,
-) -> Result<Json<Value>, (StatusCode, String)> {
-    let user_id = require_user(&state, &headers).await?;
-    let inv = sqlx::query("SELECT plan_id, status FROM invoices WHERE id = $1 AND user_id = $2")
+pub async fn activate_invoice(db: &PgPool, inv_id: Uuid, payment_ref: &str) -> Result<String, (StatusCode, String)> {
+    let inv = sqlx::query("SELECT user_id, plan_id, status FROM invoices WHERE id = $1")
         .bind(inv_id)
-        .bind(user_id)
-        .fetch_optional(&state.db)
+        .fetch_optional(db)
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
         .ok_or((StatusCode::NOT_FOUND, "Invoice tidak ditemukan".to_string()))?;
 
+    let user_id: Uuid = inv.get("user_id");
     let plan_id: String = inv.get("plan_id");
     let status: String = inv.get("status");
+
     if status != "paid" {
-        sqlx::query("UPDATE invoices SET status = 'paid', paid_at = NOW(), payment_ref = 'SIMULATED_PG' WHERE id = $1")
+        sqlx::query("UPDATE invoices SET status = 'paid', paid_at = NOW(), payment_ref = $2 WHERE id = $1")
             .bind(inv_id)
-            .execute(&state.db)
+            .bind(payment_ref)
+            .execute(db)
             .await
             .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
         let exp = Utc::now() + Duration::days(30);
         sqlx::query("UPDATE users SET plan_id = $2, plan_expires_at = $3 WHERE id = $1")
             .bind(user_id)
             .bind(&plan_id)
             .bind(exp)
-            .execute(&state.db)
+            .execute(db)
             .await
             .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+        // Sinkronkan max_req_per_min semua gateway milik user sesuai paket baru
+        let _ = sqlx::query(
+            "UPDATE gateways SET max_req_per_min = (SELECT max_req_per_min FROM plans WHERE id = $2) WHERE user_id = $1",
+        )
+        .bind(user_id)
+        .bind(&plan_id)
+        .execute(db)
+        .await;
     }
+    Ok(plan_id)
+}
+
+#[derive(Deserialize)]
+pub struct WebhookPayload {
+    pub invoice_id: Uuid,
+    pub status: String,
+    #[serde(default)]
+    pub payment_ref: String,
+}
+
+/// Endpoint webhook resmi untuk Payment Gateway (Midtrans/Xendit) dengan verifikasi HMAC-SHA256.
+pub async fn billing_webhook(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    raw_body: Bytes,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    let sig = headers
+        .get("x-hyperbola-signature")
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.trim())
+        .unwrap_or("");
+    let expected = hmac_sha256_hex(state.cfg.billing_webhook_secret.as_bytes(), &raw_body);
+    if !constant_time_eq(sig, &expected) {
+        return Err((StatusCode::UNAUTHORIZED, "Signature webhook tidak valid".to_string()));
+    }
+
+    let payload: WebhookPayload = serde_json::from_slice(&raw_body)
+        .map_err(|_| (StatusCode::BAD_REQUEST, "Payload webhook tidak valid".to_string()))?;
+    if payload.status != "paid" {
+        return Ok(Json(serde_json::json!({ "ok": true, "ignored": true })));
+    }
+    let plan_id = activate_invoice(&state.db, payload.invoice_id, &payload.payment_ref).await?;
     Ok(Json(serde_json::json!({ "ok": true, "plan_id": plan_id })))
+}
+
+/// Job periodik menurunkan paket yang sudah kedaluwarsa ke 'free' dan menyesuaikan kuota gateway.
+pub async fn expire_overdue_plans(db: &PgPool) {
+    let rows = sqlx::query(
+        "UPDATE users SET plan_id = 'free', plan_expires_at = NULL WHERE plan_id != 'free' AND plan_expires_at IS NOT NULL AND plan_expires_at < NOW() RETURNING id",
+    )
+    .fetch_all(db)
+    .await
+    .unwrap_or_default();
+
+    for r in rows {
+        let uid: Uuid = r.get("id");
+        let _ = sqlx::query(
+            "UPDATE gateways SET max_req_per_min = LEAST(max_req_per_min, (SELECT max_req_per_min FROM plans WHERE id = 'free')) WHERE user_id = $1",
+        )
+        .bind(uid)
+        .execute(db)
+        .await;
+        tracing::info!("Paket user {uid} kedaluwarsa -> diturunkan ke Starter Free.");
+    }
 }
 
 #[derive(Deserialize)]
@@ -390,7 +566,7 @@ pub async fn user_add_gateway(
     .bind(max_req)
     .execute(&state.db)
     .await
-    .map_err(|e| (StatusCode::CONFLICT, format!("Gagal mendaftarkan gateway: {e}")))?;
+    .map_err(|_| (StatusCode::CONFLICT, "Device ID sudah terdaftar pada akun Anda.".to_string()))?;
 
     Ok(Json(serde_json::json!({
         "id": gw_id,
@@ -400,7 +576,7 @@ pub async fn user_add_gateway(
     })))
 }
 
-// --- 3. ORGANIZATIONS & ROLES ---
+// --- 3. ORGANIZATIONS, ROLES & INVITE FLOW ---
 
 pub async fn get_org(
     State(state): State<AppState>,
@@ -455,15 +631,15 @@ pub async fn get_org(
 }
 
 #[derive(Deserialize)]
-pub struct AddOrgMemberReq {
+pub struct CreateInviteReq {
     pub username: String,
     pub role: String,
 }
 
-pub async fn add_org_member(
+pub async fn create_org_invite(
     State(state): State<AppState>,
     headers: HeaderMap,
-    Json(body): Json<AddOrgMemberReq>,
+    Json(body): Json<CreateInviteReq>,
 ) -> Result<Json<Value>, (StatusCode, String)> {
     let user_id = require_user(&state, &headers).await?;
     if !matches!(body.role.as_str(), "teknisi" | "viewer") {
@@ -477,28 +653,95 @@ pub async fn add_org_member(
         .ok_or((StatusCode::NOT_FOUND, "Organisasi tidak ditemukan".to_string()))?;
     let org_id: Uuid = org_row.get("id");
 
-    let target = sqlx::query("SELECT id FROM users WHERE username = $1")
-        .bind(body.username.trim())
-        .fetch_optional(&state.db)
-        .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-        .ok_or((StatusCode::NOT_FOUND, "User tidak ditemukan".to_string()))?;
-    let target_id: Uuid = target.get("id");
-
+    let (token, _, _) = generate_gateway_token();
+    let exp = Utc::now() + Duration::days(7);
     sqlx::query(
-        "INSERT INTO org_members (org_id, user_id, role) VALUES ($1,$2,$3) ON CONFLICT (org_id, user_id) DO UPDATE SET role = EXCLUDED.role",
+        "INSERT INTO org_invites (token, org_id, invited_username, role, expires_at) VALUES ($1,$2,$3,$4,$5)",
     )
+    .bind(&token)
     .bind(org_id)
-    .bind(target_id)
+    .bind(body.username.trim())
     .bind(&body.role)
+    .bind(exp)
     .execute(&state.db)
     .await
     .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
-    Ok(Json(serde_json::json!({ "ok": true })))
+    Ok(Json(serde_json::json!({ "invite_token": token, "invited_username": body.username.trim(), "role": body.role })))
 }
 
-// --- 4. CSV EXPORT, TENANT READ-ONLY API, OTA & LEGAL ---
+pub async fn list_my_invites(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    let user_id = require_user(&state, &headers).await?;
+    let uname: String = sqlx::query_scalar("SELECT username FROM users WHERE id = $1")
+        .bind(user_id)
+        .fetch_one(&state.db)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    let rows = sqlx::query(
+        "SELECT i.token, o.name AS org_name, i.role, i.expires_at FROM org_invites i JOIN organizations o ON o.id = i.org_id WHERE i.invited_username = $1 AND i.expires_at > NOW()",
+    )
+    .bind(&uname)
+    .fetch_all(&state.db)
+    .await
+    .unwrap_or_default();
+
+    let list: Vec<Value> = rows
+        .into_iter()
+        .map(|r| {
+            serde_json::json!({
+                "token": r.get::<String, _>("token"),
+                "org_name": r.get::<String, _>("org_name"),
+                "role": r.get::<String, _>("role"),
+                "expires_at": r.get::<DateTime<Utc>, _>("expires_at"),
+            })
+        })
+        .collect();
+    Ok(Json(serde_json::json!({ "invites": list })))
+}
+
+pub async fn accept_org_invite(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(token): Path<String>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    let user_id = require_user(&state, &headers).await?;
+    let uname: String = sqlx::query_scalar("SELECT username FROM users WHERE id = $1")
+        .bind(user_id)
+        .fetch_one(&state.db)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    let inv = sqlx::query(
+        "SELECT org_id, role FROM org_invites WHERE token = $1 AND invited_username = $2 AND expires_at > NOW()",
+    )
+    .bind(&token)
+    .bind(&uname)
+    .fetch_optional(&state.db)
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+    .ok_or((StatusCode::NOT_FOUND, "Undangan tidak valid atau kedaluwarsa".to_string()))?;
+
+    let org_id: Uuid = inv.get("org_id");
+    let role: String = inv.get("role");
+    sqlx::query(
+        "INSERT INTO org_members (org_id, user_id, role) VALUES ($1,$2,$3) ON CONFLICT (org_id, user_id) DO UPDATE SET role = EXCLUDED.role",
+    )
+    .bind(org_id)
+    .bind(user_id)
+    .bind(&role)
+    .execute(&state.db)
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    let _ = sqlx::query("DELETE FROM org_invites WHERE token = $1").bind(&token).execute(&state.db).await;
+    Ok(Json(serde_json::json!({ "ok": true, "role": role })))
+}
+
+// --- 4. RAW CSV EXPORT, TENANT READ-ONLY API (+REVOKE), REAL OTA & LEGAL ---
 
 #[derive(Deserialize)]
 pub struct ExportQuery {
@@ -512,17 +755,18 @@ pub async fn export_csv(
     Query(q): Query<ExportQuery>,
 ) -> Result<Response, (StatusCode, String)> {
     let user_id = require_user(&state, &headers).await?;
-    let owns = sqlx::query("SELECT device_id FROM gateways WHERE id = $1 AND user_id = $2")
-        .bind(q.gateway_id)
-        .bind(user_id)
-        .fetch_optional(&state.db)
+    let _ = resolve_gateway_role(&state.db, user_id, q.gateway_id)
         .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
         .ok_or((StatusCode::NOT_FOUND, "Gateway tidak ditemukan".to_string()))?;
-    let dev_id: String = owns.get("device_id");
+
+    let dev_id: String = sqlx::query_scalar("SELECT device_id FROM gateways WHERE id = $1")
+        .bind(q.gateway_id)
+        .fetch_one(&state.db)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
     let mins = q.minutes.unwrap_or(1440).clamp(1, 525_600);
-    let pts = state.influx.query_history(q.gateway_id, mins).await.unwrap_or_default();
+    let pts = state.influx.query_raw(q.gateway_id, mins).await.unwrap_or_default();
 
     let mut csv = String::from("ts,pv_w,load_w,bat_v,soc,bat_w,grid_v,inv_temp\n");
     for p in pts {
@@ -532,7 +776,7 @@ pub async fn export_csv(
         ));
     }
 
-    let disp = format!("attachment; filename=\"hyperbola_{dev_id}.csv\"");
+    let disp = format!("attachment; filename=\"hyperbola_{dev_id}_raw.csv\"");
     Ok((
         StatusCode::OK,
         [
@@ -580,10 +824,9 @@ pub async fn create_tenant_key(
 ) -> Result<Json<Value>, (StatusCode, String)> {
     let user_id = require_user(&state, &headers).await?;
     let id = Uuid::new_v4();
-    let (raw, hash, prefix) = generate_gateway_token();
+    let (raw, _, prefix) = generate_gateway_token();
     let ro_raw = raw.replacen("hyp_live_", "hyp_ro_", 1);
     let ro_hash = hash_token(&ro_raw);
-    let _ = hash;
 
     sqlx::query("INSERT INTO tenant_api_keys (id, user_id, name, key_hash, key_prefix) VALUES ($1,$2,$3,$4,$5)")
         .bind(id)
@@ -596,6 +839,21 @@ pub async fn create_tenant_key(
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
     Ok(Json(serde_json::json!({ "id": id, "api_key": ro_raw })))
+}
+
+pub async fn delete_tenant_key(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(key_id): Path<Uuid>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    let user_id = require_user(&state, &headers).await?;
+    sqlx::query("DELETE FROM tenant_api_keys WHERE id = $1 AND user_id = $2")
+        .bind(key_id)
+        .bind(user_id)
+        .execute(&state.db)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(serde_json::json!({ "ok": true })))
 }
 
 pub async fn public_v1_telemetry(
@@ -643,7 +901,12 @@ pub async fn public_v1_telemetry(
 }
 
 pub async fn ota_latest(State(state): State<AppState>) -> Json<Value> {
-    let row = sqlx::query("SELECT version, notes, download_url, sha256 FROM firmware_releases ORDER BY created_at DESC LIMIT 1")
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    h.update(MAIN_PY_BYTES);
+    let real_sha = hex::encode(h.finalize());
+
+    let row = sqlx::query("SELECT version, notes, download_url FROM firmware_releases ORDER BY created_at DESC LIMIT 1")
         .fetch_optional(&state.db)
         .await
         .ok()
@@ -653,16 +916,29 @@ pub async fn ota_latest(State(state): State<AppState>) -> Json<Value> {
             "version": r.get::<String, _>("version"),
             "notes": r.get::<String, _>("notes"),
             "download_url": r.get::<String, _>("download_url"),
-            "sha256": r.get::<String, _>("sha256"),
+            "sha256": real_sha,
         })),
-        None => Json(serde_json::json!({ "version": "2.0.0" })),
+        None => Json(serde_json::json!({
+            "version": "2.0.0",
+            "download_url": "/api/ota/firmware/main.py",
+            "sha256": real_sha
+        })),
     }
 }
 
+pub async fn ota_firmware_main_py() -> Response {
+    (
+        StatusCode::OK,
+        [(header::CONTENT_TYPE, "text/x-python; charset=utf-8")],
+        MAIN_PY_BYTES,
+    )
+        .into_response()
+}
+
 pub async fn terms_page() -> Html<&'static str> {
-    Html("<html><body style='font-family:system-ui;max-width:720px;margin:40px auto;padding:20px;background:#0c0d0f;color:#f3f4f6'><h1>Syarat Layanan — Hyperbola</h1><p>Hyperbola menyediakan layanan monitoring dan kontrol inverter IoT berbasis cloud. Pengguna bertanggung jawab atas keamanan perangkat keras dan konfigurasi batas tegangan/arus inverter masing-masing.</p><a href='/login' style='color:#f3f4f6'>Kembali</a></body></html>")
+    Html("<!DOCTYPE html><html lang='id'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Syarat Layanan — Hyperbola</title><style>body{background:#0b0c0e;color:#f3f4f6;font-family:system-ui,sans-serif;max-width:740px;margin:40px auto;padding:24px;line-height:1.6}a{color:#f3f4f6}</style></head><body><h1>Syarat Layanan — Hyperbola</h1><p>Hyperbola menyediakan platform monitoring dan kontrol inverter IoT berbasis cloud. Pengguna bertanggung jawab atas keamanan perangkat keras, kabel RS485, serta konfigurasi batas tegangan dan arus inverter masing-masing.</p><p><a href='/login'>Kembali ke Login</a></p></body></html>")
 }
 
 pub async fn privacy_page() -> Html<&'static str> {
-    Html("<html><body style='font-family:system-ui;max-width:720px;margin:40px auto;padding:20px;background:#0c0d0f;color:#f3f4f6'><h1>Kebijakan Privasi (UU PDP) — Hyperbola</h1><p>Data lokasi (latitude/longitude) hanya digunakan untuk mengambil prakiraan cuaca lokal dan menampilkan peta perangkat. Anda dapat mengekspor data CSV atau menghapus akun beserta seluruh data Anda kapan saja melalui pengaturan akun.</p><a href='/login' style='color:#f3f4f6'>Kembali</a></body></html>")
+    Html("<!DOCTYPE html><html lang='id'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Kebijakan Privasi — Hyperbola</title><style>body{background:#0b0c0e;color:#f3f4f6;font-family:system-ui,sans-serif;max-width:740px;margin:40px auto;padding:24px;line-height:1.6}a{color:#f3f4f6}</style></head><body><h1>Kebijakan Privasi (UU PDP) — Hyperbola</h1><p>Data lokasi (latitude/longitude) hanya digunakan untuk mengambil prakiraan cuaca lokal dan menampilkan peta perangkat. Anda dapat mengekspor data mentah CSV atau menghapus akun beserta seluruh data PostgreSQL dan InfluxDB Anda kapan saja melalui tab Akun &amp; SaaS dengan konfirmasi password.</p><p><a href='/login'>Kembali ke Login</a></p></body></html>")
 }

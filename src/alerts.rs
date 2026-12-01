@@ -1,10 +1,11 @@
 use crate::config::AppConfig;
 use chrono::{FixedOffset, Timelike, Utc};
 use dashmap::DashMap;
-use reqwest::Client;
+use reqwest::{redirect::Policy, Client};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sqlx::{PgPool, Row};
+use std::net::IpAddr;
 use std::time::{Duration, Instant};
 use uuid::Uuid;
 
@@ -47,11 +48,77 @@ impl Default for AlertEngine {
         Self {
             http: Client::builder()
                 .timeout(Duration::from_secs(5))
+                .redirect(Policy::none())
                 .build()
                 .unwrap_or_else(|_| Client::new()),
             cooldowns: DashMap::new(),
         }
     }
+}
+
+pub fn is_forbidden_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => {
+            v4.is_loopback()
+                || v4.is_private()
+                || v4.is_link_local()
+                || v4.is_multicast()
+                || v4.is_broadcast()
+                || v4.is_unspecified()
+                || (v4.octets()[0] == 100 && (v4.octets()[1] & 0xC0) == 64) // CGNAT 100.64.0.0/10
+        }
+        IpAddr::V6(v6) => {
+            v6.is_loopback()
+                || v6.is_multicast()
+                || v6.is_unspecified()
+                || ((v6.segments()[0] & 0xfe00) == 0xfc00) // ULA fc00::/7
+                || ((v6.segments()[0] & 0xffc0) == 0xfe80) // Link-local fe80::/10
+        }
+    }
+}
+
+pub async fn validate_webhook_url(raw: &str) -> Result<(), String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(());
+    }
+    let rest = trimmed
+        .strip_prefix("https://")
+        .ok_or_else(|| "Webhook URL wajib menggunakan https://".to_string())?;
+    let host_port = rest.split('/').next().unwrap_or("");
+    let host_port = host_port.split('?').next().unwrap_or("");
+    if host_port.is_empty() || host_port.contains('@') {
+        return Err("Host webhook tidak valid".to_string());
+    }
+    let (host, port) = if let Some((h, p)) = host_port.rsplit_once(':') {
+        let port_num: u16 = p.parse().map_err(|_| "Port webhook tidak valid".to_string())?;
+        (h, port_num)
+    } else {
+        (host_port, 443)
+    };
+    if host.eq_ignore_ascii_case("localhost") {
+        return Err("Host localhost dilarang untuk webhook".to_string());
+    }
+    if let Ok(ip) = host.parse::<IpAddr>() {
+        if is_forbidden_ip(ip) {
+            return Err("IP privat/lokal dilarang untuk webhook".to_string());
+        }
+        return Ok(());
+    }
+    let addrs = tokio::net::lookup_host((host, port))
+        .await
+        .map_err(|_| "Gagal resolve DNS host webhook".to_string())?;
+    let mut count = 0;
+    for addr in addrs {
+        count += 1;
+        if is_forbidden_ip(addr.ip()) {
+            return Err("Domain webhook mengarah ke IP privat/lokal".to_string());
+        }
+    }
+    if count == 0 {
+        return Err("DNS host webhook tidak ditemukan".to_string());
+    }
+    Ok(())
 }
 
 impl AlertEngine {
@@ -127,14 +194,29 @@ impl AlertEngine {
     }
 
     pub async fn check_offline_gateways(&self, db: &PgPool, cfg: &AppConfig) {
+        // Satu query JOIN (tanpa N+1) & hanya ambil yang belum punya alert offline aktif
         let rows = sqlx::query(
             r#"
-            SELECT g.id, g.user_id, g.name, u.tz_offset_min
+            SELECT g.id, g.user_id, g.name, u.tz_offset_min,
+                   COALESCE(ac.telegram_chat_id, '') AS tg_chat,
+                   COALESCE(ac.webhook_url, '') AS wh_url,
+                   COALESCE(ac.soc_low_threshold, 20) AS soc_low,
+                   COALESCE(ac.temp_high_threshold, 60.0) AS temp_high,
+                   COALESCE(ac.bat_v_low_threshold, 46.0) AS bat_v_low,
+                   COALESCE(ac.cooldown_min, 15) AS cooldown_min,
+                   COALESCE(ac.quiet_start_hour, 22) AS qs_h,
+                   COALESCE(ac.quiet_end_hour, 6) AS qe_h,
+                   COALESCE(ac.enabled, TRUE) AS ac_enabled
             FROM gateways g
             JOIN users u ON u.id = g.user_id
+            LEFT JOIN alert_configs ac ON ac.user_id = g.user_id
             WHERE g.drop_mode = FALSE
               AND g.last_seen IS NOT NULL
               AND g.last_seen < NOW() - ($1 || ' seconds')::INTERVAL
+              AND NOT EXISTS (
+                  SELECT 1 FROM alert_events ae
+                  WHERE ae.gateway_id = g.id AND ae.alert_type = 'offline' AND ae.is_active = TRUE
+              )
             "#,
         )
         .bind((cfg.offline_after_s * 2).to_string())
@@ -147,7 +229,17 @@ impl AlertEngine {
             let user_id: Uuid = r.get("user_id");
             let gw_name: String = r.get("name");
             let tz: i32 = r.get("tz_offset_min");
-            let ac = load_alert_config(db, user_id).await;
+            let ac = AlertConfigDto {
+                telegram_chat_id: r.get("tg_chat"),
+                webhook_url: r.get("wh_url"),
+                soc_low_threshold: r.get("soc_low"),
+                temp_high_threshold: r.get("temp_high"),
+                bat_v_low_threshold: r.get("bat_v_low"),
+                cooldown_min: r.get("cooldown_min"),
+                quiet_start_hour: r.get("qs_h"),
+                quiet_end_hour: r.get("qe_h"),
+                enabled: r.get("ac_enabled"),
+            };
             self.trigger(
                 db, cfg, &ac, user_id, gw_id, &gw_name, tz,
                 "offline", "warning", &format!("[{gw_name}] Gateway offline (tidak ada data masuk)."),
@@ -259,11 +351,8 @@ impl AlertEngine {
         severity: &str,
         message: &str,
     ) {
-        let chat_id = if !ac.telegram_chat_id.trim().is_empty() {
-            ac.telegram_chat_id.trim()
-        } else {
-            cfg.telegram_chat_id.trim()
-        };
+        // Jangan fallback ke TELEGRAM_CHAT_ID admin agar alert tenant tidak bocor ke operator
+        let chat_id = ac.telegram_chat_id.trim();
         if !cfg.telegram_token.trim().is_empty() && !chat_id.is_empty() {
             let url = format!("https://api.telegram.org/bot{}/sendMessage", cfg.telegram_token.trim());
             let _ = self
@@ -274,10 +363,11 @@ impl AlertEngine {
                 .await;
         }
 
-        if !ac.webhook_url.trim().is_empty() {
+        let wh = ac.webhook_url.trim();
+        if !wh.is_empty() && validate_webhook_url(wh).await.is_ok() {
             let _ = self
                 .http
-                .post(ac.webhook_url.trim())
+                .post(wh)
                 .json(&serde_json::json!({
                     "alert_type": alert_type,
                     "severity": severity,
@@ -331,5 +421,21 @@ fn is_quiet_hours(tz_offset_min: i32, start_h: i32, end_h: i32) -> bool {
         h >= start_h && h < end_h
     } else {
         h >= start_h || h < end_h
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::{Ipv4Addr, Ipv6Addr};
+
+    #[test]
+    fn is_forbidden_ip_blocks_private_and_loopback() {
+        assert!(is_forbidden_ip(IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1))));
+        assert!(is_forbidden_ip(IpAddr::V4(Ipv4Addr::new(10, 10, 66, 10))));
+        assert!(is_forbidden_ip(IpAddr::V4(Ipv4Addr::new(192, 168, 1, 1))));
+        assert!(is_forbidden_ip(IpAddr::V4(Ipv4Addr::new(169, 254, 169, 254))));
+        assert!(is_forbidden_ip(IpAddr::V6(Ipv6Addr::LOCALHOST)));
+        assert!(!is_forbidden_ip(IpAddr::V4(Ipv4Addr::new(1, 1, 1, 1))));
     }
 }

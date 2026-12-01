@@ -134,11 +134,72 @@ impl InfluxClient {
         }
 
         let csv_text = resp.text().await.map_err(|e| e.to_string())?;
-        Ok(parse_flux_csv(&csv_text))
+        Ok(parse_flux_csv(&csv_text, true))
+    }
+
+    pub async fn query_raw(
+        &self,
+        gateway_id: Uuid,
+        minutes: i64,
+    ) -> Result<Vec<HistoryPoint>, String> {
+        let flux = format!(
+            r#"from(bucket: "{bucket}")
+  |> range(start: -{minutes}m)
+  |> filter(fn: (r) => r._measurement == "inverter_telemetry" and r.gateway_id == "{gateway_id}")
+  |> filter(fn: (r) => r._field == "pv_w" or r._field == "load_w" or r._field == "bat_v" or r._field == "soc" or r._field == "bat_w" or r._field == "grid_v" or r._field == "inv_temp")"#,
+            bucket = self.bucket
+        );
+
+        let endpoint = format!("{}/api/v2/query?org={}", self.url, self.org);
+        let resp = self
+            .http
+            .post(&endpoint)
+            .header("Authorization", format!("Token {}", self.token))
+            .header("Content-Type", "application/vnd.flux")
+            .header("Accept", "application/csv")
+            .body(flux)
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let body = resp.text().await.unwrap_or_default();
+            return Err(format!("InfluxDB raw query {status}: {body}"));
+        }
+
+        let csv_text = resp.text().await.map_err(|e| e.to_string())?;
+        Ok(parse_flux_csv(&csv_text, false))
+    }
+
+    pub async fn delete_user_data(&self, user_id: Uuid) -> Result<(), String> {
+        let endpoint = format!(
+            "{}/api/v2/delete?org={}&bucket={}",
+            self.url, self.org, self.bucket
+        );
+        let body = serde_json::json!({
+            "start": "1970-01-01T00:00:00Z",
+            "stop": "2100-01-01T00:00:00Z",
+            "predicate": format!("user_id=\"{user_id}\"")
+        });
+        let resp = self
+            .http
+            .post(&endpoint)
+            .header("Authorization", format!("Token {}", self.token))
+            .json(&body)
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let txt = resp.text().await.unwrap_or_default();
+            return Err(format!("InfluxDB delete {status}: {txt}"));
+        }
+        Ok(())
     }
 }
 
-fn parse_flux_csv(csv_text: &str) -> Vec<HistoryPoint> {
+fn parse_flux_csv(csv_text: &str, downsample: bool) -> Vec<HistoryPoint> {
     let mut map: BTreeMap<i64, HistoryPoint> = BTreeMap::new();
     let mut header_idx: Option<(usize, usize, usize)> = None;
 
@@ -185,7 +246,7 @@ fn parse_flux_csv(csv_text: &str) -> Vec<HistoryPoint> {
     }
 
     let pts: Vec<HistoryPoint> = map.into_values().collect();
-    if pts.len() > 600 {
+    if downsample && pts.len() > 600 {
         let step = pts.len() / 600;
         pts.into_iter().step_by(step.max(1)).collect()
     } else {

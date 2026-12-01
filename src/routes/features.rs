@@ -1,4 +1,5 @@
-use crate::auth::{extract_cookie, SessionRole, SESSION_COOKIE};
+use crate::auth::{extract_cookie, resolve_gateway_role, SessionRole, SESSION_COOKIE};
+use crate::profile::{InverterMapping, PollConfig};
 use crate::state::AppState;
 use axum::{
     extract::{Path, Query, State},
@@ -10,6 +11,7 @@ use chrono::{DateTime, Datelike, FixedOffset, NaiveDate, Timelike, Utc};
 use serde::Deserialize;
 use serde_json::Value;
 use sqlx::{PgPool, Row};
+use std::collections::HashMap;
 use uuid::Uuid;
 
 async fn require_user(state: &AppState, headers: &HeaderMap) -> Result<Uuid, (StatusCode, String)> {
@@ -66,6 +68,10 @@ pub async fn get_insights(
     Query(q): Query<GwQuery>,
 ) -> Result<Json<Value>, (StatusCode, String)> {
     let user_id = require_user(&state, &headers).await?;
+    let _ = resolve_gateway_role(&state.db, user_id, q.gateway_id)
+        .await
+        .ok_or((StatusCode::NOT_FOUND, "Gateway tidak ditemukan".to_string()))?;
+
     let user_row = sqlx::query(
         "SELECT latitude, longitude, tz_offset_min, currency, tariff_per_kwh FROM users WHERE id = $1",
     )
@@ -81,10 +87,9 @@ pub async fn get_insights(
     let tariff: f64 = user_row.get("tariff_per_kwh");
 
     let gw = sqlx::query(
-        "SELECT name, drop_mode, last_seen, last_ok, last_live FROM gateways WHERE id = $1 AND user_id = $2",
+        "SELECT name, drop_mode, last_seen, last_ok, last_live FROM gateways WHERE id = $1",
     )
     .bind(q.gateway_id)
-    .bind(user_id)
     .fetch_optional(&state.db)
     .await
     .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
@@ -178,11 +183,14 @@ pub async fn list_automation_rules(
     Query(q): Query<GwQuery>,
 ) -> Result<Json<Value>, (StatusCode, String)> {
     let user_id = require_user(&state, &headers).await?;
+    let _ = resolve_gateway_role(&state.db, user_id, q.gateway_id)
+        .await
+        .ok_or((StatusCode::NOT_FOUND, "Gateway tidak ditemukan".to_string()))?;
+
     let rows = sqlx::query(
-        "SELECT id, name, condition_type, threshold, reg, target_value, enabled, last_triggered_at FROM automation_rules WHERE gateway_id = $1 AND user_id = $2 ORDER BY id DESC",
+        "SELECT id, name, condition_type, threshold, reg, target_value, enabled, last_triggered_at FROM automation_rules WHERE gateway_id = $1 ORDER BY id DESC",
     )
     .bind(q.gateway_id)
-    .bind(user_id)
     .fetch_all(&state.db)
     .await
     .unwrap_or_default();
@@ -212,7 +220,7 @@ pub struct CreateRuleReq {
     pub condition_type: String,
     pub threshold: f64,
     pub reg: i32,
-    pub target_value: i32,
+    pub target_value: f64,
 }
 
 pub async fn create_automation_rule(
@@ -221,9 +229,70 @@ pub async fn create_automation_rule(
     Json(body): Json<CreateRuleReq>,
 ) -> Result<Json<Value>, (StatusCode, String)> {
     let user_id = require_user(&state, &headers).await?;
+    let role = resolve_gateway_role(&state.db, user_id, body.gateway_id)
+        .await
+        .ok_or((StatusCode::NOT_FOUND, "Gateway tidak ditemukan".to_string()))?;
+    if role == "viewer" {
+        return Err((StatusCode::FORBIDDEN, "Peran Viewer tidak dapat membuat aturan".to_string()));
+    }
     if !matches!(body.condition_type.as_str(), "soc_lt" | "soc_gt" | "hour_eq") {
         return Err((StatusCode::BAD_REQUEST, "condition_type tidak valid".to_string()));
     }
+
+    // Batas maksimal 10 aturan per gateway
+    let cnt: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM automation_rules WHERE gateway_id = $1")
+        .bind(body.gateway_id)
+        .fetch_one(&state.db)
+        .await
+        .unwrap_or(0);
+    if cnt >= 10 {
+        return Err((StatusCode::BAD_REQUEST, "Maksimal 10 aturan otomatis per gateway".to_string()));
+    }
+
+    // Validasi register & nilai terhadap profil inverter gateway (cegah bypass whitelist!)
+    let gw_row = sqlx::query(
+        "SELECT p.mapping_json FROM gateways g LEFT JOIN inverter_profiles p ON p.id = g.profile_id WHERE g.id = $1",
+    )
+    .bind(body.gateway_id)
+    .fetch_one(&state.db)
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    let mapping_val: Option<Value> = gw_row.get("mapping_json");
+    let mapping: InverterMapping = mapping_val
+        .and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_else(|| InverterMapping {
+            poll: PollConfig::default(),
+            live_fields: HashMap::new(),
+            settings: Vec::new(),
+        });
+
+    let st = mapping
+        .settings
+        .iter()
+        .find(|s| s.reg == body.reg && s.writable)
+        .ok_or((StatusCode::BAD_REQUEST, "Register tidak diizinkan pada model inverter ini".to_string()))?;
+
+    let raw_target = if st.kind == "enum" {
+        let v = body.target_value as i32;
+        if !st
+            .options
+            .as_ref()
+            .map(|o| o.contains_key(&v.to_string()))
+            .unwrap_or(false)
+        {
+            return Err((StatusCode::BAD_REQUEST, "Nilai target enum tidak valid".to_string()));
+        }
+        v
+    } else {
+        let min = st.min.unwrap_or(0.0);
+        let max = st.max.unwrap_or(0.0);
+        if body.target_value < min || body.target_value > max {
+            return Err((StatusCode::BAD_REQUEST, format!("Nilai target harus antara {min} dan {max}")));
+        }
+        (body.target_value / st.scale.unwrap_or(1.0)).round() as i32
+    };
+
     let row = sqlx::query(
         "INSERT INTO automation_rules (gateway_id, user_id, name, condition_type, threshold, reg, target_value) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id",
     )
@@ -233,7 +302,7 @@ pub async fn create_automation_rule(
     .bind(&body.condition_type)
     .bind(body.threshold)
     .bind(body.reg)
-    .bind(body.target_value)
+    .bind(raw_target)
     .fetch_one(&state.db)
     .await
     .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
@@ -247,9 +316,22 @@ pub async fn delete_automation_rule(
     Path(rule_id): Path<i64>,
 ) -> Result<Json<Value>, (StatusCode, String)> {
     let user_id = require_user(&state, &headers).await?;
-    sqlx::query("DELETE FROM automation_rules WHERE id = $1 AND user_id = $2")
+    let gw_id: Uuid = sqlx::query_scalar("SELECT gateway_id FROM automation_rules WHERE id = $1")
         .bind(rule_id)
-        .bind(user_id)
+        .fetch_optional(&state.db)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .ok_or((StatusCode::NOT_FOUND, "Aturan tidak ditemukan".to_string()))?;
+
+    let role = resolve_gateway_role(&state.db, user_id, gw_id)
+        .await
+        .ok_or((StatusCode::FORBIDDEN, "Akses ditolak".to_string()))?;
+    if role == "viewer" {
+        return Err((StatusCode::FORBIDDEN, "Peran Viewer tidak dapat menghapus aturan".to_string()));
+    }
+
+    sqlx::query("DELETE FROM automation_rules WHERE id = $1")
+        .bind(rule_id)
         .execute(&state.db)
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
@@ -268,30 +350,73 @@ pub async fn apply_season_preset(
     Json(body): Json<PresetReq>,
 ) -> Result<Json<Value>, (StatusCode, String)> {
     let user_id = require_user(&state, &headers).await?;
+    let role = resolve_gateway_role(&state.db, user_id, body.gateway_id)
+        .await
+        .ok_or((StatusCode::NOT_FOUND, "Gateway tidak ditemukan".to_string()))?;
+    if role == "viewer" {
+        return Err((StatusCode::FORBIDDEN, "Peran Viewer tidak dapat mengubah preset".to_string()));
+    }
+
+    let gw = sqlx::query(
+        r#"
+        SELECT g.last_seen, g.last_holding, g.drop_mode, p.mapping_json
+        FROM gateways g LEFT JOIN inverter_profiles p ON p.id = g.profile_id
+        WHERE g.id = $1
+        "#,
+    )
+    .bind(body.gateway_id)
+    .fetch_optional(&state.db)
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+    .ok_or((StatusCode::NOT_FOUND, "Gateway tidak ditemukan".to_string()))?;
+
+    if gw.get::<bool, _>("drop_mode") {
+        return Err((StatusCode::CONFLICT, "Gateway dalam Drop Mode".to_string()));
+    }
+    let last_seen: Option<DateTime<Utc>> = gw.get("last_seen");
+    let is_online = last_seen
+        .map(|t| (Utc::now() - t).num_seconds() <= state.cfg.offline_after_s)
+        .unwrap_or(false);
+    if !is_online {
+        return Err((StatusCode::CONFLICT, "Device offline".to_string()));
+    }
+
+    let mapping_val: Option<Value> = gw.get("mapping_json");
+    let mapping: InverterMapping = mapping_val
+        .and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_else(|| InverterMapping {
+            poll: PollConfig::default(),
+            live_fields: HashMap::new(),
+            settings: Vec::new(),
+        });
+
+    let st = mapping
+        .settings
+        .iter()
+        .find(|s| s.key == "charge_cfg" && s.writable)
+        .ok_or((
+            StatusCode::BAD_REQUEST,
+            "Model inverter ini belum mendukung preset musim otomatis".to_string(),
+        ))?;
+
     let (charge_val, label) = match body.preset.as_str() {
         "hujan" => (1, "Preset Musim Hujan (Panel + PLN)"),
         "kemarau" => (2, "Preset Musim Kemarau (Panel Saja)"),
         _ => return Err((StatusCode::BAD_REQUEST, "Preset harus hujan atau kemarau".to_string())),
     };
 
-    let gw = sqlx::query("SELECT last_holding FROM gateways WHERE id = $1 AND user_id = $2")
-        .bind(body.gateway_id)
-        .bind(user_id)
-        .fetch_optional(&state.db)
-        .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-        .ok_or((StatusCode::NOT_FOUND, "Gateway tidak ditemukan".to_string()))?;
-
     let holding: Value = gw.get("last_holding");
-    let old_raw = holding.get("2").and_then(|v| v.as_i64()).map(|v| v as i32);
+    let old_raw = holding.get(st.reg.to_string()).and_then(|v| v.as_i64()).map(|v| v as i32);
     if old_raw == Some(charge_val) {
         return Ok(Json(serde_json::json!({ "ok": true, "skipped": true, "message": "Inverter sudah dalam mode ini." })));
     }
 
     sqlx::query(
-        "INSERT INTO commands (gateway_id, reg, label, value, old_raw, shown, old_shown, status, detail) VALUES ($1, 2, 'Sumber Charge', $2, $3, $4, $5, 'menunggu', $6)",
+        "INSERT INTO commands (gateway_id, reg, label, value, old_raw, shown, old_shown, status, detail) VALUES ($1, $2, $3, $4, $5, $6, $7, 'menunggu', $8)",
     )
     .bind(body.gateway_id)
+    .bind(st.reg)
+    .bind(&st.label)
     .bind(charge_val)
     .bind(old_raw)
     .bind(if charge_val == 1 { "Panel + PLN" } else { "Panel Saja" })
@@ -304,7 +429,7 @@ pub async fn apply_season_preset(
     Ok(Json(serde_json::json!({ "ok": true, "message": format!("{label} dikirim ke antrean inverter.") })))
 }
 
-/// Evaluasi scheduler/automation rules secara periodik dengan EEPROM guard.
+/// Evaluasi scheduler/automation rules secara periodik dengan hysteresis 5 menit + EEPROM guard.
 pub async fn run_automation_tick(db: &PgPool) {
     let rows = sqlx::query(
         r#"
@@ -314,6 +439,7 @@ pub async fn run_automation_tick(db: &PgPool) {
         JOIN gateways g ON g.id = r.gateway_id
         JOIN users u ON u.id = r.user_id
         WHERE r.enabled = TRUE AND g.drop_mode = FALSE AND g.last_ok = TRUE
+          AND (r.last_triggered_at IS NULL OR r.last_triggered_at < NOW() - INTERVAL '5 minutes')
         "#,
     )
     .fetch_all(db)
@@ -346,7 +472,6 @@ pub async fn run_automation_tick(db: &PgPool) {
             continue;
         }
 
-        // EEPROM Guard: lewati jika nilai sudah sama
         let old_raw = holding.get(reg.to_string()).and_then(|v| v.as_i64()).map(|v| v as i32);
         if old_raw == Some(target) {
             continue;
@@ -387,7 +512,7 @@ pub async fn run_automation_tick(db: &PgPool) {
     }
 }
 
-// --- ADMIN IMPERSONATE ---
+// --- ADMIN IMPERSONATE (TERCATAT DI DB) ---
 
 pub async fn admin_impersonate(
     State(state): State<AppState>,
@@ -402,7 +527,14 @@ pub async fn admin_impersonate(
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
         .ok_or((StatusCode::NOT_FOUND, "User tidak ditemukan".to_string()))?;
     let uname: String = row.get("username");
-    tracing::warn!("ADMIN IMPERSONATE: Super Admin masuk sebagai user {uname} ({target_user_id})");
+
+    let _ = sqlx::query(
+        "INSERT INTO admin_audit_logs (action, target_user_id, detail) VALUES ('impersonate', $1, $2)",
+    )
+    .bind(target_user_id)
+    .bind(format!("Super Admin masuk sebagai user {uname}"))
+    .execute(&state.db)
+    .await;
 
     let token = state
         .sessions
@@ -413,7 +545,8 @@ pub async fn admin_impersonate(
             "impersonate",
         )
         .await;
-    let cookie = format!("{SESSION_COOKIE}={token}; Path=/; Max-Age=3600; HttpOnly; SameSite=Lax");
+    let sec = if state.cfg.secure_cookies { "; Secure" } else { "" };
+    let cookie = format!("{SESSION_COOKIE}={token}; Path=/; Max-Age=3600; HttpOnly; SameSite=Lax{sec}");
     Ok((
         StatusCode::OK,
         [(header::SET_COOKIE, cookie)],

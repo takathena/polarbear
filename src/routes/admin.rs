@@ -73,10 +73,21 @@ pub struct AdminProfileItem {
 }
 
 #[derive(Serialize)]
+pub struct AdminInvoiceItem {
+    pub id: Uuid,
+    pub username: String,
+    pub plan_id: String,
+    pub amount_idr: i32,
+    pub status: String,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Serialize)]
 pub struct AdminOverview {
     pub users: Vec<AdminUserItem>,
     pub gateways: Vec<AdminGatewayItem>,
     pub profiles: Vec<AdminProfileItem>,
+    pub pending_invoices: Vec<AdminInvoiceItem>,
 }
 
 pub async fn get_overview(
@@ -179,7 +190,33 @@ pub async fn get_overview(
         })
         .collect();
 
-    Ok(Json(AdminOverview { users, gateways, profiles }))
+    let inv_rows = sqlx::query(
+        r#"
+        SELECT i.id, u.username, i.plan_id, i.amount_idr, i.status, i.created_at
+        FROM invoices i
+        JOIN users u ON u.id = i.user_id
+        WHERE i.status = 'pending'
+        ORDER BY i.created_at DESC
+        LIMIT 50
+        "#,
+    )
+    .fetch_all(&state.db)
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    let pending_invoices = inv_rows
+        .into_iter()
+        .map(|r| AdminInvoiceItem {
+            id: r.get("id"),
+            username: r.get("username"),
+            plan_id: r.get("plan_id"),
+            amount_idr: r.get("amount_idr"),
+            status: r.get("status"),
+            created_at: r.get("created_at"),
+        })
+        .collect();
+
+    Ok(Json(AdminOverview { users, gateways, profiles, pending_invoices }))
 }
 
 #[derive(Deserialize)]
@@ -492,4 +529,20 @@ pub async fn delete_profile(
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(serde_json::json!({ "ok": true })))
+}
+
+pub async fn admin_approve_invoice(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(inv_id): Path<Uuid>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    require_super_admin(&state, &headers).await?;
+    let plan_id = crate::routes::saas::activate_invoice(&state.db, inv_id, "ADMIN_APPROVED").await?;
+    let _ = sqlx::query(
+        "INSERT INTO admin_audit_logs (action, detail) VALUES ('approve_invoice', $1)",
+    )
+    .bind(format!("invoice={inv_id} plan={plan_id}"))
+    .execute(&state.db)
+    .await;
+    Ok(Json(serde_json::json!({ "ok": true, "plan_id": plan_id })))
 }

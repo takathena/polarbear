@@ -12,6 +12,7 @@ RUN mkdir -p src migrations templates && \
 COPY src ./src
 COPY migrations ./migrations
 COPY templates ./templates
+COPY main.py ./main.py
 RUN touch src/main.rs && cargo build --release
 
 FROM debian:bookworm-slim

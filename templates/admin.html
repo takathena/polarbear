@@ -4,9 +4,6 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Admin Panel — Hyperbola</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/static/leaflet/leaflet.css" />
 <script src="/static/leaflet/leaflet.js"></script>
 <style>
@@ -232,6 +229,15 @@
       </table>
     </div>
 
+    <!-- INVOICE PENDING -->
+    <div class="card" id="sec-invoices">
+      <div class="card-title"><span>Invoice Menunggu Persetujuan</span></div>
+      <table>
+        <thead><tr><th>User</th><th>Paket</th><th>Nominal</th><th>Status</th><th>Tanggal</th><th>Aksi</th></tr></thead>
+        <tbody id="inv-tbody"></tbody>
+      </table>
+    </div>
+
     <!-- FILE MAPPING REGISTER -->
     <div class="card" id="sec-profiles">
       <div class="card-title">
@@ -412,6 +418,25 @@ function renderAdminTables() {
       </td>
     </tr>`;
   }).join('') || '<tr><td colspan="9" style="color:var(--muted)">Belum ada gateway terdaftar.</td></tr>';
+
+  const invs = cachedOverview.pending_invoices || [];
+  document.getElementById('inv-tbody').innerHTML = invs.map(i => `
+    <tr>
+      <td><b>${esc(i.username)}</b></td>
+      <td class="mono">${esc(i.plan_id)}</td>
+      <td class="mono">Rp ${Number(i.amount_idr).toLocaleString('id-ID')}</td>
+      <td><span class="badge">${esc(i.status)}</span></td>
+      <td class="mono">${new Date(i.created_at).toLocaleString('id-ID')}</td>
+      <td><button class="primary" onclick="approveInvoice('${esc(i.id)}')">Setujui &amp; Aktifkan</button></td>
+    </tr>
+  `).join('') || '<tr><td colspan="6" style="color:var(--muted)">Tidak ada invoice pending.</td></tr>';
+}
+
+async function approveInvoice(id) {
+  if (!confirm('Setujui & aktifkan paket untuk invoice ini?')) return;
+  const r = await fetch('/api/admin/invoices/' + id + '/approve', { method: 'POST' });
+  if (!r.ok) { alert(await r.text()); return; }
+  await loadOverview();
 }
 
 async function impersonateUser(id) {

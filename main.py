@@ -15,6 +15,7 @@ API_KEY = "TEMPEL_HEADER_TOKEN_DARI_ADMIN_PANEL"
 DEVICE_ID = "esp32_rumah_1"
 SLAVE_CANDIDATES = [1, 11]
 POLL_MS = 10000
+FW_VERSION = "2.0.0"
 # =====================================================
 
 BAUD = 9600
@@ -268,9 +269,47 @@ def main():
                 offline_buffer.append(payload)
 
         n += 1
+        if n % 360 == 0:
+            check_ota()
         left = POLL_MS - time.ticks_diff(time.ticks_ms(), t0)
         if left > 0:
             time.sleep_ms(left)
+
+
+def check_ota():
+    try:
+        import uhashlib, ubinascii
+    except ImportError:
+        return
+    base = SERVER_URL.rsplit("/api/ingest", 1)[0]
+    try:
+        r = requests.get(base + "/api/ota/latest", timeout=HTTP_TIMEOUT)
+        if r.status_code != 200:
+            r.close()
+            return
+        meta = r.json()
+        r.close()
+        if meta.get("version") == FW_VERSION or not meta.get("sha256"):
+            return
+        fw_url = base + meta.get("url", "/api/ota/firmware/main.py")
+        fr = requests.get(fw_url, timeout=15)
+        if fr.status_code != 200:
+            fr.close()
+            return
+        raw = fr.content
+        fr.close()
+        digest = ubinascii.hexlify(uhashlib.sha256(raw).digest()).decode()
+        if digest != meta["sha256"]:
+            print("OTA SHA256 mismatch, abort")
+            return
+        with open("main.py.tmp", "wb") as f:
+            f.write(raw)
+        import os
+        os.rename("main.py.tmp", "main.py")
+        print("OTA updated to", meta["version"], "- rebooting")
+        machine.reset()
+    except Exception as e:
+        print("OTA check skip:", e)
 
 
 main()

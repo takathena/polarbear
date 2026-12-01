@@ -237,6 +237,58 @@ pub fn hash_token(raw: &str) -> String {
     hex::encode(hasher.finalize())
 }
 
+/// RFC 2104 HMAC-SHA256 menggunakan sha2::Sha256
+pub fn hmac_sha256_hex(key: &[u8], data: &[u8]) -> String {
+    let mut k_pad = [0u8; 64];
+    if key.len() > 64 {
+        let mut h = Sha256::new();
+        h.update(key);
+        k_pad[..32].copy_from_slice(&h.finalize());
+    } else {
+        k_pad[..key.len()].copy_from_slice(key);
+    }
+    let mut i_pad = [0x36u8; 64];
+    let mut o_pad = [0x5cu8; 64];
+    for i in 0..64 {
+        i_pad[i] ^= k_pad[i];
+        o_pad[i] ^= k_pad[i];
+    }
+    let mut inner = Sha256::new();
+    inner.update(i_pad);
+    inner.update(data);
+    let inner_res = inner.finalize();
+
+    let mut outer = Sha256::new();
+    outer.update(o_pad);
+    outer.update(inner_res);
+    hex::encode(outer.finalize())
+}
+
+/// Mengecek apakah `user_id` punya akses ke `gateway_id` (pemilik langsung atau anggota org).
+/// Mengembalikan `Some("owner" | "teknisi" | "viewer")` atau `None`.
+pub async fn resolve_gateway_role(db: &PgPool, user_id: Uuid, gateway_id: Uuid) -> Option<String> {
+    let row = sqlx::query(
+        r#"
+        SELECT CASE
+            WHEN g.user_id = $2 THEN 'owner'
+            ELSE m.role
+        END AS access_role
+        FROM gateways g
+        LEFT JOIN organizations o ON o.owner_id = g.user_id
+        LEFT JOIN org_members m ON m.org_id = o.id AND m.user_id = $2
+        WHERE g.id = $1 AND (g.user_id = $2 OR m.user_id IS NOT NULL)
+        LIMIT 1
+        "#,
+    )
+    .bind(gateway_id)
+    .bind(user_id)
+    .fetch_optional(db)
+    .await
+    .ok()
+    .flatten()?;
+    row.get("access_role")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -261,5 +313,13 @@ mod tests {
         assert!(constant_time_eq("admin", "admin"));
         assert!(!constant_time_eq("admin", "admi"));
         assert!(!constant_time_eq("admin", "admix"));
+    }
+
+    #[test]
+    fn hmac_sha256_signature_check() {
+        let sig = hmac_sha256_hex(b"secret", b"payload");
+        assert_eq!(sig.len(), 64);
+        assert_eq!(sig, hmac_sha256_hex(b"secret", b"payload"));
+        assert_ne!(sig, hmac_sha256_hex(b"other", b"payload"));
     }
 }

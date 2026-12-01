@@ -14,6 +14,8 @@ pub struct AppConfig {
     pub login_max_req_per_min: usize,
     pub ingest_unknown_ip_max_per_min: usize,
     pub trust_proxy: bool,
+    pub secure_cookies: bool,
+    pub billing_webhook_secret: String,
     pub telegram_token: String,
     pub telegram_chat_id: String,
 }
@@ -48,6 +50,11 @@ impl AppConfig {
             trust_proxy: env::var("TRUST_PROXY")
                 .map(|v| matches!(v.to_lowercase().as_str(), "true" | "1" | "yes"))
                 .unwrap_or(false),
+            secure_cookies: env::var("SECURE_COOKIES")
+                .map(|v| matches!(v.to_lowercase().as_str(), "true" | "1" | "yes"))
+                .unwrap_or(false),
+            billing_webhook_secret: env::var("BILLING_WEBHOOK_SECRET")
+                .unwrap_or_else(|_| "dev_webhook_secret_change_me".into()),
             telegram_token: env::var("TELEGRAM_TOKEN").unwrap_or_default(),
             telegram_chat_id: env::var("TELEGRAM_CHAT_ID").unwrap_or_default(),
         }

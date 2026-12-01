@@ -1,5 +1,5 @@
-use crate::alerts::{load_alert_config, AlertConfigDto};
-use crate::auth::{extract_cookie, SessionRole, SESSION_COOKIE};
+use crate::alerts::{load_alert_config, validate_webhook_url, AlertConfigDto};
+use crate::auth::{extract_cookie, resolve_gateway_role, SessionRole, SESSION_COOKIE};
 use crate::influx::HistoryPoint;
 use crate::profile::{InverterMapping, PollConfig};
 use crate::state::AppState;
@@ -57,6 +57,7 @@ pub struct UserDeviceItem {
     pub name: String,
     pub profile_name: String,
     pub brand: String,
+    pub role: String,
     pub online: bool,
     pub drop_mode: bool,
 }
@@ -68,13 +69,16 @@ pub async fn list_devices(
     let user_id = require_user(&state, &headers).await?;
     let rows = sqlx::query(
         r#"
-        SELECT g.id, g.device_id, g.name, g.drop_mode, g.last_seen,
+        SELECT DISTINCT ON (g.id) g.id, g.device_id, g.name, g.drop_mode, g.last_seen,
                COALESCE(p.name, 'Default') AS profile_name,
-               COALESCE(p.brand, 'Generic') AS brand
+               COALESCE(p.brand, 'Generic') AS brand,
+               CASE WHEN g.user_id = $1 THEN 'owner' ELSE COALESCE(m.role, 'viewer') END AS access_role
         FROM gateways g
         LEFT JOIN inverter_profiles p ON p.id = g.profile_id
-        WHERE g.user_id = $1
-        ORDER BY g.created_at ASC
+        LEFT JOIN organizations o ON o.owner_id = g.user_id
+        LEFT JOIN org_members m ON m.org_id = o.id AND m.user_id = $1
+        WHERE g.user_id = $1 OR m.user_id IS NOT NULL
+        ORDER BY g.id, g.created_at ASC
         "#,
     )
     .bind(user_id)
@@ -96,6 +100,7 @@ pub async fn list_devices(
                 name: r.get("name"),
                 profile_name: r.get("profile_name"),
                 brand: r.get("brand"),
+                role: r.get("access_role"),
                 online,
                 drop_mode: r.get("drop_mode"),
             }
@@ -110,17 +115,20 @@ pub async fn get_latest(
     Query(q): Query<GatewayQuery>,
 ) -> Result<Json<Value>, (StatusCode, String)> {
     let user_id = require_user(&state, &headers).await?;
+    let role = resolve_gateway_role(&state.db, user_id, q.gateway_id)
+        .await
+        .ok_or((StatusCode::NOT_FOUND, "Gateway tidak ditemukan".to_string()))?;
+
     let row = sqlx::query(
         r#"
         SELECT g.device_id, g.name, g.drop_mode, g.last_seen, g.last_ok, g.last_error, g.last_live, g.last_holding,
                p.mapping_json, COALESCE(p.name, 'Default') AS profile_name
         FROM gateways g
         LEFT JOIN inverter_profiles p ON p.id = g.profile_id
-        WHERE g.id = $1 AND g.user_id = $2
+        WHERE g.id = $1
         "#,
     )
     .bind(q.gateway_id)
-    .bind(user_id)
     .fetch_optional(&state.db)
     .await
     .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
@@ -168,6 +176,7 @@ pub async fn get_latest(
 
     Ok(Json(serde_json::json!({
         "online": online,
+        "role": role,
         "age_s": age_s.map(|a| (a * 10.0).round() / 10.0),
         "drop_mode": row.get::<bool, _>("drop_mode"),
         "profile_name": row.get::<String, _>("profile_name"),
@@ -184,17 +193,24 @@ pub async fn get_history(
     Query(q): Query<HistoryQuery>,
 ) -> Result<Json<Vec<HistoryPoint>>, (StatusCode, String)> {
     let user_id = require_user(&state, &headers).await?;
-    let exists = sqlx::query("SELECT 1 FROM gateways WHERE id = $1 AND user_id = $2")
-        .bind(q.gateway_id)
-        .bind(user_id)
-        .fetch_optional(&state.db)
+    let _ = resolve_gateway_role(&state.db, user_id, q.gateway_id)
         .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    if exists.is_none() {
-        return Err((StatusCode::NOT_FOUND, "Gateway tidak ditemukan".to_string()));
-    }
+        .ok_or((StatusCode::NOT_FOUND, "Gateway tidak ditemukan".to_string()))?;
 
-    let mins = q.minutes.unwrap_or(60).clamp(1, 525_600);
+    // Tegakkan retensi sesuai paket pemilik gateway
+    let ret_row = sqlx::query(
+        "SELECT p.retention_days FROM gateways g JOIN users u ON u.id = g.user_id JOIN plans p ON p.id = u.plan_id WHERE g.id = $1",
+    )
+    .bind(q.gateway_id)
+    .fetch_optional(&state.db)
+    .await
+    .ok()
+    .flatten();
+    let max_mins = ret_row
+        .map(|r| (r.get::<i32, _>("retention_days") as i64) * 1440)
+        .unwrap_or(525_600);
+
+    let mins = q.minutes.unwrap_or(60).clamp(1, max_mins);
     let pts = match state.influx.query_history(q.gateway_id, mins).await {
         Ok(p) => p,
         Err(e) => {
@@ -218,17 +234,22 @@ pub async fn change_setting(
     Json(body): Json<SettingReq>,
 ) -> Result<Json<Value>, (StatusCode, String)> {
     let user_id = require_user(&state, &headers).await?;
+    let role = resolve_gateway_role(&state.db, user_id, body.gateway_id)
+        .await
+        .ok_or((StatusCode::NOT_FOUND, "Gateway tidak ditemukan".to_string()))?;
+    if role == "viewer" {
+        return Err((StatusCode::FORBIDDEN, "Peran Viewer hanya bisa membaca data".to_string()));
+    }
 
     let gw = sqlx::query(
         r#"
         SELECT g.last_seen, g.last_holding, g.drop_mode, p.mapping_json
         FROM gateways g
         LEFT JOIN inverter_profiles p ON p.id = g.profile_id
-        WHERE g.id = $1 AND g.user_id = $2
+        WHERE g.id = $1
         "#,
     )
     .bind(body.gateway_id)
-    .bind(user_id)
     .fetch_optional(&state.db)
     .await
     .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
@@ -337,15 +358,9 @@ pub async fn list_commands(
     Query(q): Query<GatewayQuery>,
 ) -> Result<Json<Value>, (StatusCode, String)> {
     let user_id = require_user(&state, &headers).await?;
-    let exists = sqlx::query("SELECT 1 FROM gateways WHERE id = $1 AND user_id = $2")
-        .bind(q.gateway_id)
-        .bind(user_id)
-        .fetch_optional(&state.db)
+    let _ = resolve_gateway_role(&state.db, user_id, q.gateway_id)
         .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    if exists.is_none() {
-        return Err((StatusCode::NOT_FOUND, "Gateway tidak ditemukan".to_string()));
-    }
+        .ok_or((StatusCode::NOT_FOUND, "Gateway tidak ditemukan".to_string()))?;
 
     let cur_rows = sqlx::query(
         "SELECT id, reg, label, shown, old_shown, status, detail FROM commands WHERE gateway_id = $1 ORDER BY id DESC LIMIT 15",
@@ -455,13 +470,7 @@ pub async fn get_savings(
     let lon: f64 = user_row.get("longitude");
     let tz_offset_min: i32 = user_row.get("tz_offset_min");
 
-    // Pastikan gateway milik user
-    let owns = sqlx::query("SELECT 1 FROM gateways WHERE id = $1 AND user_id = $2")
-        .bind(q.gateway_id)
-        .bind(user_id)
-        .fetch_optional(&state.db)
-        .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let owns = resolve_gateway_role(&state.db, user_id, q.gateway_id).await;
     if owns.is_none() {
         return Err((StatusCode::NOT_FOUND, "Gateway tidak ditemukan".to_string()));
     }
@@ -695,6 +704,9 @@ pub async fn update_alert_config(
     Json(body): Json<AlertConfigDto>,
 ) -> Result<Json<Value>, (StatusCode, String)> {
     let user_id = require_user(&state, &headers).await?;
+    if let Err(msg) = validate_webhook_url(&body.webhook_url).await {
+        return Err((StatusCode::BAD_REQUEST, msg));
+    }
     sqlx::query(
         r#"
         INSERT INTO alert_configs (

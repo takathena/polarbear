@@ -22,7 +22,7 @@ use axum::{
     extract::{ConnectInfo, State},
     http::{header, HeaderMap, StatusCode},
     response::{Html, IntoResponse, Redirect, Response},
-    routing::{get, patch, post},
+    routing::{delete, get, patch, post},
     Form, Json, Router,
 };
 use serde::Deserialize;
@@ -41,6 +41,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("002_fase1", include_str!("../migrations/002_fase1.sql")),
     ("003_fase2", include_str!("../migrations/003_fase2.sql")),
     ("004_fase3", include_str!("../migrations/004_fase3.sql")),
+    ("005_hardening", include_str!("../migrations/005_hardening.sql")),
 ];
 
 async fn run_migrations(db: &PgPool) {
@@ -127,6 +128,7 @@ async fn main() {
             tick += 1;
             if tick % 240 == 0 {
                 bg_state.sessions.cleanup_expired(&bg_state.db).await;
+                routes::saas::expire_overdue_plans(&bg_state.db).await;
             }
         }
     });
@@ -185,19 +187,24 @@ async fn main() {
         .route("/register", get(routes::saas::register_page))
         .route("/api/register", post(routes::saas::do_register))
         .route("/api/account/password", post(routes::saas::change_password))
-        .route("/api/account", axum::routing::delete(routes::saas::delete_own_account))
+        .route("/api/account/forgot-password", post(routes::saas::forgot_password))
+        .route("/api/account/reset-password", post(routes::saas::reset_password))
+        .route("/api/account", delete(routes::saas::delete_own_account))
         .route("/api/plans", get(routes::saas::list_plans))
         .route("/api/billing", get(routes::saas::get_billing))
         .route("/api/billing/subscribe", post(routes::saas::subscribe_plan))
-        .route("/api/billing/pay/:id", post(routes::saas::confirm_invoice_payment))
+        .route("/api/billing/webhook", post(routes::saas::billing_webhook))
         .route("/api/user/profiles", get(routes::saas::user_list_profiles))
         .route("/api/user/gateways", post(routes::saas::user_add_gateway))
         .route("/api/org", get(routes::saas::get_org))
-        .route("/api/org/members", post(routes::saas::add_org_member))
+        .route("/api/org/invites", get(routes::saas::list_my_invites).post(routes::saas::create_org_invite))
+        .route("/api/org/accept/:token", post(routes::saas::accept_org_invite))
         .route("/api/export", get(routes::saas::export_csv))
         .route("/api/tenant-keys", get(routes::saas::list_tenant_keys).post(routes::saas::create_tenant_key))
+        .route("/api/tenant-keys/:id", delete(routes::saas::delete_tenant_key))
         .route("/api/v1/telemetry", get(routes::saas::public_v1_telemetry))
         .route("/api/ota/latest", get(routes::saas::ota_latest))
+        .route("/api/ota/firmware/main.py", get(routes::saas::ota_firmware_main_py))
         .route("/terms", get(routes::saas::terms_page))
         .route("/privacy", get(routes::saas::privacy_page))
         // Fase 3: Insights, Automation Rules, Preset Musim, Admin Impersonate
@@ -208,10 +215,12 @@ async fn main() {
         )
         .route(
             "/api/automation/rules/:id",
-            axum::routing::delete(routes::features::delete_automation_rule),
+            delete(routes::features::delete_automation_rule),
         )
         .route("/api/automation/preset", post(routes::features::apply_season_preset))
         .route("/api/admin/impersonate/:id", post(routes::features::admin_impersonate))
+        .route("/api/admin/invoices/:id/approve", post(routes::admin::admin_approve_invoice))
+        .route("/metrics", get(prometheus_metrics))
         .with_state(state);
 
     let listener = tokio::net::TcpListener::bind("0.0.0.0:8000")
@@ -308,7 +317,7 @@ async fn do_login(
             .sessions
             .create_db(&state.db, SessionRole::SuperAdmin, &ip, &ua)
             .await;
-        return login_redirect("/admin", &token);
+        return login_redirect("/admin", &token, state.cfg.secure_cookies);
     }
 
     let row = sqlx::query(
@@ -330,16 +339,17 @@ async fn do_login(
                 .sessions
                 .create_db(&state.db, SessionRole::User { user_id, username }, &ip, &ua)
                 .await;
-            return login_redirect("/", &token);
+            return login_redirect("/", &token, state.cfg.secure_cookies);
         }
     }
 
     Redirect::to("/login?error=1").into_response()
 }
 
-fn login_redirect(location: &str, token: &str) -> Response {
+fn login_redirect(location: &str, token: &str, secure: bool) -> Response {
+    let sec = if secure { "; Secure" } else { "" };
     let cookie = format!(
-        "{SESSION_COOKIE}={token}; Path=/; Max-Age=604800; HttpOnly; SameSite=Lax"
+        "{SESSION_COOKIE}={token}; Path=/; Max-Age=604800; HttpOnly; SameSite=Lax{sec}"
     );
     (
         StatusCode::SEE_OTHER,
@@ -352,10 +362,50 @@ async fn do_logout(State(state): State<AppState>, headers: HeaderMap) -> Respons
     if let Some(token) = extract_cookie(&headers, SESSION_COOKIE) {
         state.sessions.remove_db(&state.db, &token).await;
     }
-    let clear = format!("{SESSION_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax");
+    let sec = if state.cfg.secure_cookies { "; Secure" } else { "" };
+    let clear = format!("{SESSION_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax{sec}");
     (
         StatusCode::SEE_OTHER,
         [(header::LOCATION, "/login"), (header::SET_COOKIE, &clear)],
+    )
+        .into_response()
+}
+
+async fn prometheus_metrics(State(state): State<AppState>) -> Response {
+    use sqlx::Row;
+    let users_total: i64 = sqlx::query("SELECT COUNT(*) AS c FROM users")
+        .fetch_one(&state.db)
+        .await
+        .map(|r| r.get("c"))
+        .unwrap_or(0);
+    let gw_total: i64 = sqlx::query("SELECT COUNT(*) AS c FROM gateways")
+        .fetch_one(&state.db)
+        .await
+        .map(|r| r.get("c"))
+        .unwrap_or(0);
+    let gw_online: i64 = sqlx::query(
+        "SELECT COUNT(*) AS c FROM gateways WHERE last_seen > NOW() - INTERVAL '90 seconds'",
+    )
+    .fetch_one(&state.db)
+    .await
+    .map(|r| r.get("c"))
+    .unwrap_or(0);
+    let inv_pending: i64 = sqlx::query("SELECT COUNT(*) AS c FROM invoices WHERE status = 'pending'")
+        .fetch_one(&state.db)
+        .await
+        .map(|r| r.get("c"))
+        .unwrap_or(0);
+
+    let body = format!(
+        "# TYPE hyperbola_users_total gauge\nhyperbola_users_total {users_total}\n\
+         # TYPE hyperbola_gateways_total gauge\nhyperbola_gateways_total {gw_total}\n\
+         # TYPE hyperbola_gateways_online gauge\nhyperbola_gateways_online {gw_online}\n\
+         # TYPE hyperbola_pending_invoices gauge\nhyperbola_pending_invoices {inv_pending}\n"
+    );
+    (
+        StatusCode::OK,
+        [(header::CONTENT_TYPE, "text/plain; version=0.0.4; charset=utf-8")],
+        body,
     )
         .into_response()
 }
