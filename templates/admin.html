@@ -1,0 +1,549 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Admin Panel — Hyperbola</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/leaflet/leaflet.css" />
+<script src="/static/leaflet/leaflet.js"></script>
+<style>
+  :root[data-theme="dark"] {
+    --bg: #0b0c0e; --surface: #131518; --surface-2: #1a1d22; --surface-3: #22262d;
+    --border: #262a31; --border-strong: #3a404a; --text: #f3f4f6; --muted: #8c93a0;
+    --btn-bg: #f3f4f6; --btn-text: #0b0c0e;
+    --map-filter: grayscale(100%) invert(92%) contrast(92%);
+  }
+  :root[data-theme="light"] {
+    --bg: #f3f4f6; --surface: #ffffff; --surface-2: #f8f9fa; --surface-3: #eef0f3;
+    --border: #dcdfe5; --border-strong: #b4bac4; --text: #111315; --muted: #646b75;
+    --btn-bg: #111315; --btn-text: #ffffff;
+    --map-filter: grayscale(100%) contrast(105%);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { scroll-behavior: smooth; }
+  body {
+    background: var(--bg); color: var(--text);
+    font-family: "Plus Jakarta Sans", system-ui, sans-serif; font-size: 13px; line-height: 1.45;
+  }
+  .mono { font-family: "JetBrains Mono", monospace; font-variant-numeric: tabular-nums; }
+
+  .layout { display: grid; grid-template-columns: 230px 1fr; min-height: 100vh; }
+
+  /* Sidebar */
+  aside {
+    position: sticky; top: 0; height: 100vh;
+    background: var(--surface); border-right: 1px solid var(--border);
+    padding: 18px 14px; display: flex; flex-direction: column; justify-content: space-between;
+  }
+  .brand { display: flex; align-items: center; gap: 9px; font-weight: 700; font-size: 16px; padding: 4px 8px 18px; border-bottom: 1px solid var(--border); }
+  .brand-mark {
+    width: 26px; height: 26px; border-radius: 7px; border: 1px solid var(--border-strong);
+    background: var(--surface-2); display: grid; place-items: center; font-family: "JetBrains Mono", monospace; font-size: 12px;
+  }
+  .nav { display: grid; gap: 4px; margin-top: 14px; }
+  .nav a {
+    text-decoration: none; color: var(--muted); padding: 9px 11px; border-radius: 8px;
+    font-weight: 600; font-size: 12px; transition: background 0.15s, color 0.15s;
+  }
+  .nav a:hover, .nav a.active { background: var(--surface-2); color: var(--text); }
+  .aside-foot { display: grid; gap: 8px; padding-top: 14px; border-top: 1px solid var(--border); }
+
+  /* Main Content */
+  .content { padding: 20px 24px 50px; display: grid; gap: 16px; max-width: 1280px; width: 100%; }
+  .topbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .page-title { font-size: 18px; font-weight: 700; letter-spacing: -0.02em; }
+
+  .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px; }
+  .card-title { font-size: 11px; text-transform: uppercase; font-weight: 700; color: var(--muted); letter-spacing: 0.04em; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; }
+  .kpi { font-size: 26px; font-weight: 700; font-family: "JetBrains Mono", monospace; }
+
+  #admin-map { height: 340px; width: 100%; border-radius: 10px; border: 1px solid var(--border); z-index: 1; }
+  .leaflet-tile-pane { filter: var(--map-filter); }
+
+  .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .form-row { display: flex; flex-direction: column; gap: 4px; }
+  .form-row.full { grid-column: span 2; }
+  label { font-size: 11px; font-weight: 600; color: var(--muted); }
+  input, select, textarea {
+    font-family: inherit; font-size: 12px; border: 1px solid var(--border); border-radius: 8px;
+    background: var(--surface-2); color: var(--text); padding: 8px 10px; outline: none;
+  }
+  input:focus, select:focus, textarea:focus { border-color: var(--text); }
+  button {
+    font-family: inherit; font-size: 11px; border: 1px solid var(--border); border-radius: 8px;
+    background: var(--surface-2); color: var(--text); padding: 7px 11px; cursor: pointer; font-weight: 600;
+  }
+  button:hover { background: var(--surface-3); }
+  button.primary { background: var(--btn-bg); color: var(--btn-text); border-color: var(--btn-bg); }
+  button.primary:hover { opacity: 0.9; }
+  button.danger { border-color: var(--border-strong); color: var(--text); }
+  button.danger.active { background: var(--text); color: var(--btn-text); }
+
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+  th { font-size: 11px; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+  .badge {
+    display: inline-block; padding: 2px 7px; border-radius: 999px; border: 1px solid var(--border);
+    font-size: 10px; font-weight: 700; font-family: "JetBrains Mono", monospace;
+  }
+  .badge.on { background: var(--btn-bg); color: var(--btn-text); border-color: var(--btn-bg); }
+  .badge.drop { background: var(--surface-3); border-color: var(--text); }
+
+  .token-box {
+    border: 1px solid var(--text); background: var(--surface-2); border-radius: 12px;
+    padding: 14px; display: none;
+  }
+  .token-val {
+    font-size: 13px; font-weight: 700; font-family: "JetBrains Mono", monospace;
+    background: var(--bg); border: 1px solid var(--border); border-radius: 8px;
+    padding: 10px; margin: 8px 0; word-break: break-all;
+  }
+  .inline-input { width: 62px; padding: 4px 6px; }
+
+  .modal-bg {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.55); backdrop-filter: blur(3px);
+    display: none; align-items: center; justify-content: center; z-index: 60; padding: 20px;
+  }
+  .modal {
+    background: var(--surface); border: 1px solid var(--border-strong); border-radius: 14px;
+    padding: 20px; width: 100%; max-width: 720px; display: grid; gap: 10px; max-height: 90vh; overflow-y: auto;
+  }
+  textarea { min-height: 280px; font-family: "JetBrains Mono", monospace; }
+
+  @media (max-width: 980px) {
+    .layout { grid-template-columns: 1fr; }
+    aside { position: static; height: auto; }
+    .grid-4, .grid-2 { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<div class="layout">
+  <aside>
+    <div>
+      <div class="brand"><div class="brand-mark">H</div>Hyperbola Admin</div>
+      <nav class="nav">
+        <a href="#sec-overview" class="active">Ringkasan &amp; Peta</a>
+        <a href="#sec-onboarding">Tambah Tenant &amp; Gateway</a>
+        <a href="#sec-users">Daftar Tenant / User</a>
+        <a href="#sec-gateways">Gateway &amp; Rate Limit</a>
+        <a href="#sec-profiles">File Mapping Register</a>
+      </nav>
+    </div>
+    <div class="aside-foot">
+      <button onclick="toggleTheme()" id="tbtn" class="mono">LIGHT MODE</button>
+      <button onclick="loadOverview()">Refresh Data</button>
+      <button onclick="window.location.href='/api/logout'">Logout</button>
+    </div>
+  </aside>
+
+  <div class="content">
+    <div class="topbar" id="sec-overview">
+      <div class="page-title">Panel Kontrol SaaS &amp; Peta Inverter</div>
+      <div class="mono" style="font-size:11px; color:var(--muted);" id="last-sync">Sync: -</div>
+    </div>
+
+    <div class="token-box" id="token-box">
+      <b>HEADER TOKEN GATEWAY BARU (SIMPAN SEKARANG — TIDAK DITAMPILKAN LAGI):</b>
+      <div class="token-val" id="token-val"></div>
+      <div style="font-size:11px; color:var(--muted); margin-bottom:8px;">Masukkan token ini ke variabel <code>API_KEY</code> pada <code>main.py</code> ESP32.</div>
+      <button class="primary" onclick="copyToken()">Salin Token</button>
+      <button onclick="document.getElementById('token-box').style.display='none'">Tutup</button>
+    </div>
+
+    <div class="grid-4">
+      <div class="card"><div class="card-title">Total Tenant / User</div><div class="kpi" id="kpi-users">0</div></div>
+      <div class="card"><div class="card-title">Total Gateway</div><div class="kpi" id="kpi-gws">0</div></div>
+      <div class="card"><div class="card-title">Gateway Online</div><div class="kpi" id="kpi-online">0</div></div>
+      <div class="card"><div class="card-title">Drop Mode Aktif</div><div class="kpi" id="kpi-drop">0</div></div>
+    </div>
+
+    <!-- PETA LOKASI INVERTER CLIENT -->
+    <div class="card">
+      <div class="card-title">
+        <span>Peta Sebaran Inverter Customer</span>
+        <span class="mono" id="map-count">0 titik</span>
+      </div>
+      <div id="admin-map"></div>
+    </div>
+
+    <!-- ONBOARDING TENANT & GATEWAY -->
+    <div class="grid-2" id="sec-onboarding">
+      <div class="card">
+        <div class="card-title">1. Buat User / Tenant Baru</div>
+        <form onsubmit="createUser(event)" class="form-grid">
+          <div class="form-row"><label>Username</label><input id="u-user" required></div>
+          <div class="form-row"><label>Password</label><input id="u-pass" type="password" required></div>
+          <div class="form-row full"><label>Nama Lengkap / Usaha</label><input id="u-name"></div>
+          <div class="form-row full"><button type="submit" class="primary">Buat User Baru</button></div>
+        </form>
+      </div>
+
+      <div class="card">
+        <div class="card-title">2. Daftarkan Gateway ESP32 + Generate Token</div>
+        <form onsubmit="createGateway(event)" class="form-grid">
+          <div class="form-row">
+            <label>Pilih Pemilik (User)</label>
+            <select id="g-user" required></select>
+          </div>
+          <div class="form-row">
+            <label>Model / Peta Register</label>
+            <select id="g-profile" required></select>
+          </div>
+          <div class="form-row"><label>Device ID (unik)</label><input id="g-devid" placeholder="esp32_rumah_1" required></div>
+          <div class="form-row"><label>Nama Inverter</label><input id="g-name" placeholder="Inverter Utama" required></div>
+          <div class="form-row full"><label>Maks Request / Menit</label><input id="g-limit" type="number" min="0" value="6" required></div>
+          <div class="form-row full"><button type="submit" class="primary">Daftarkan &amp; Generate Token</button></div>
+        </form>
+      </div>
+    </div>
+
+    <!-- DAFTAR TENANT -->
+    <div class="card" id="sec-users">
+      <div class="card-title">
+        <span>Daftar Tenant / User &amp; Jumlah Inverter</span>
+        <input id="q-users" placeholder="Cari username / nama..." oninput="renderAdminTables()" style="width:210px;">
+      </div>
+      <table>
+        <thead>
+          <tr><th>Username</th><th>Nama</th><th>Jumlah Inverter</th><th>Tarif / kWh</th><th>Koordinat</th><th>Status</th><th>Aksi</th></tr>
+        </thead>
+        <tbody id="users-tbody"></tbody>
+      </table>
+    </div>
+
+    <!-- DAFTAR GATEWAY -->
+    <div class="card" id="sec-gateways">
+      <div class="card-title">
+        <span>Daftar Gateway, Model Inverter, Rate Limit &amp; Drop Mode</span>
+        <input id="q-gws" placeholder="Cari device / pemilik..." oninput="renderAdminTables()" style="width:210px;">
+      </div>
+      <table>
+        <thead>
+          <tr><th>Device ID</th><th>Nama</th><th>Pemilik</th><th>Model / Peta Register</th><th>Status</th><th>Token</th><th>Traffic (OK/Lim/Drop)</th><th>Max/Mnt</th><th>Kontrol</th></tr>
+        </thead>
+        <tbody id="gws-tbody"></tbody>
+      </table>
+    </div>
+
+    <!-- FILE MAPPING REGISTER -->
+    <div class="card" id="sec-profiles">
+      <div class="card-title">
+        <span>File Mapping Register Inverter (Multi-Brand)</span>
+        <button class="primary" onclick="openProfileModal(null)">+ Tambah Model Baru</button>
+      </div>
+      <table>
+        <thead><tr><th>Slug</th><th>Nama Model</th><th>Brand</th><th>Terakhir Diubah</th><th>Aksi</th></tr></thead>
+        <tbody id="profs-tbody"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<div class="modal-bg" id="profile-modal">
+  <div class="modal">
+    <div class="card-title" id="pm-title" style="margin-bottom:0;">Edit File Mapping Register</div>
+    <input type="hidden" id="pm-id">
+    <div class="form-grid">
+      <div class="form-row"><label>Slug (unik)</label><input id="pm-slug" placeholder="srne_hf"></div>
+      <div class="form-row"><label>Brand</label><input id="pm-brand" placeholder="SRNE / Deye / Growatt"></div>
+      <div class="form-row full"><label>Nama Model</label><input id="pm-name" placeholder="SRNE HF Series"></div>
+    </div>
+    <label>Mapping JSON (poll, live_fields, settings)</label>
+    <textarea id="pm-json"></textarea>
+    <div style="display:flex;gap:8px;justify-content:flex-end;">
+      <button onclick="document.getElementById('profile-modal').style.display='none'">Batal</button>
+      <button class="primary" onclick="saveProfileModal()">Simpan Mapping</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const savedTheme = localStorage.getItem('hyperbola_theme') || 'dark';
+document.documentElement.setAttribute('data-theme', savedTheme);
+document.getElementById('tbtn').innerText = savedTheme === 'dark' ? 'LIGHT MODE' : 'DARK MODE';
+function toggleTheme() {
+  const cur = document.documentElement.getAttribute('data-theme');
+  const next = cur === 'dark' ? 'light' : 'dark';
+  document.documentElement.setAttribute('data-theme', next);
+  localStorage.setItem('hyperbola_theme', next);
+  document.getElementById('tbtn').innerText = next === 'dark' ? 'LIGHT MODE' : 'DARK MODE';
+}
+
+// Leaflet Map
+const map = L.map('admin-map').setView([-2.5, 118.0], 5);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  maxZoom: 18,
+  attribution: '&copy; OpenStreetMap'
+}).addTo(map);
+let mapMarkers = L.layerGroup().addTo(map);
+let mapInitialized = false;
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+let cachedProfiles = [];
+let cachedOverview = { users: [], gateways: [] };
+
+async function loadOverview() {
+  const res = await fetch('/api/admin/overview');
+  if (res.status === 401 || res.status === 403) { window.location.href = '/login'; return; }
+  const data = await res.json();
+  cachedOverview = data;
+  cachedProfiles = data.profiles || [];
+  document.getElementById('last-sync').innerText = 'Sync: ' + new Date().toLocaleTimeString('id-ID');
+
+  document.getElementById('kpi-users').innerText = data.users.length;
+  document.getElementById('kpi-gws').innerText = data.gateways.length;
+  document.getElementById('kpi-online').innerText = data.gateways.filter(g => g.online).length;
+  document.getElementById('kpi-drop').innerText = data.gateways.filter(g => g.drop_mode).length;
+
+  // Update Map Markers
+  mapMarkers.clearLayers();
+  document.getElementById('map-count').innerText = `${data.gateways.length} gateway`;
+  const bounds = [];
+  for (const g of data.gateways) {
+    if (g.latitude == null || g.longitude == null) continue;
+    const statusTxt = g.drop_mode ? 'DROP MODE' : (g.online ? 'ONLINE' : 'OFFLINE');
+    const marker = L.circleMarker([g.latitude, g.longitude], {
+      radius: 8,
+      color: '#111315',
+      weight: 2,
+      fillColor: g.online && !g.drop_mode ? '#ffffff' : '#6b7280',
+      fillOpacity: 0.95
+    }).bindPopup(`
+      <div style="font-family:'Plus Jakarta Sans',sans-serif;font-size:12px;">
+        <b>${esc(g.name)}</b> (<code>${esc(g.device_id)}</code>)<br>
+        Pemilik: <b>${esc(g.owner_username)}</b><br>
+        Model: ${esc(g.profile_name)}<br>
+        Status: <b>${esc(statusTxt)}</b>
+      </div>
+    `);
+    marker.addTo(mapMarkers);
+    bounds.push([g.latitude, g.longitude]);
+  }
+  if (!mapInitialized && bounds.length > 0) {
+    map.fitBounds(bounds, { padding: [30, 30], maxZoom: 11 });
+    mapInitialized = true;
+  }
+
+  const sel = document.getElementById('g-user');
+  const prev = sel.value;
+  sel.innerHTML = data.users.map(u => `<option value="${esc(u.id)}">${esc(u.username)} (${esc(u.full_name || '-')})</option>`).join('');
+  if (prev) sel.value = prev;
+
+  const psel = document.getElementById('g-profile');
+  const pprev = psel.value;
+  psel.innerHTML = cachedProfiles.map(p => `<option value="${esc(p.id)}">[${esc(p.brand)}] ${esc(p.name)}</option>`).join('');
+  if (pprev) psel.value = pprev;
+
+  renderAdminTables();
+
+  document.getElementById('profs-tbody').innerHTML = cachedProfiles.map(p => `
+    <tr>
+      <td class="mono">${esc(p.slug)}</td>
+      <td><b>${esc(p.name)}</b></td>
+      <td>${esc(p.brand)}</td>
+      <td class="mono">${new Date(p.updated_at).toLocaleString('id-ID')}</td>
+      <td>
+        <button onclick="openProfileModal('${esc(p.id)}')">Edit JSON</button>
+        <button class="danger" onclick="deleteProfile('${esc(p.id)}', '${esc(p.name)}')">Hapus</button>
+      </td>
+    </tr>
+  `).join('');
+}
+
+function renderAdminTables() {
+  const qu = (document.getElementById('q-users')?.value || '').toLowerCase();
+  const qg = (document.getElementById('q-gws')?.value || '').toLowerCase();
+  const users = (cachedOverview.users || []).filter(u => !qu || u.username.toLowerCase().includes(qu) || (u.full_name || '').toLowerCase().includes(qu));
+  const gateways = (cachedOverview.gateways || []).filter(g => !qg || g.device_id.toLowerCase().includes(qg) || g.name.toLowerCase().includes(qg) || g.owner_username.toLowerCase().includes(qg));
+
+  document.getElementById('users-tbody').innerHTML = users.map(u => `
+    <tr>
+      <td><b>${esc(u.username)}</b></td>
+      <td>${esc(u.full_name || '-')}</td>
+      <td><span class="badge on">${Number(u.gateway_count)} INVERTER</span></td>
+      <td class="mono">${esc(u.currency)} ${Number(u.tariff_per_kwh)}</td>
+      <td class="mono">${u.latitude.toFixed(3)}, ${u.longitude.toFixed(3)}</td>
+      <td><span class="badge ${u.is_active ? 'on' : 'drop'}">${u.is_active ? 'AKTIF' : 'NONAKTIF'}</span></td>
+      <td>
+        <button onclick="impersonateUser('${esc(u.id)}')">Masuk sbg User</button>
+        <button onclick="toggleUser('${esc(u.id)}', ${!u.is_active})">${u.is_active ? 'Nonaktifkan' : 'Aktifkan'}</button>
+        <button class="danger" onclick="deleteUser('${esc(u.id)}', '${esc(u.username)}')">Hapus</button>
+      </td>
+    </tr>
+  `).join('') || '<tr><td colspan="7" style="color:var(--muted)">Belum ada tenant/user.</td></tr>';
+
+  document.getElementById('gws-tbody').innerHTML = gateways.map(g => {
+    const profOpts = cachedProfiles.map(p => `<option value="${esc(p.id)}" ${p.id === g.profile_id ? 'selected' : ''}>[${esc(p.brand)}] ${esc(p.name)}</option>`).join('');
+    return `
+    <tr>
+      <td class="mono"><b>${esc(g.device_id)}</b></td>
+      <td>${esc(g.name)}</td>
+      <td>${esc(g.owner_username)}</td>
+      <td>
+        <select id="prof-${esc(g.id)}" style="max-width:155px;">${profOpts}</select>
+        <button onclick="saveGwProfile('${esc(g.id)}')">Ganti</button>
+      </td>
+      <td>
+        <span class="badge ${g.online ? 'on' : ''}">${g.online ? 'ONLINE' : 'OFFLINE'}</span>
+        ${g.drop_mode ? '<span class="badge drop">DROP</span>' : ''}
+      </td>
+      <td class="mono">${esc(g.token_prefix)}...</td>
+      <td class="mono">${g.stats.accepted} / ${g.stats.rate_limited} / ${g.stats.dropped_by_mode}</td>
+      <td>
+        <input class="inline-input mono" type="number" min="0" id="lim-${esc(g.id)}" value="${Number(g.max_req_per_min)}">
+        <button onclick="saveLimit('${esc(g.id)}')">Set</button>
+      </td>
+      <td>
+        <button class="danger ${g.drop_mode ? 'active' : ''}" onclick="toggleDrop('${esc(g.id)}', ${!g.drop_mode})">
+          ${g.drop_mode ? 'Matikan Drop' : 'Drop Mode'}
+        </button>
+        <button onclick="regenToken('${esc(g.id)}', '${esc(g.device_id)}')">Token</button>
+        <button class="danger" onclick="deleteGateway('${esc(g.id)}', '${esc(g.device_id)}')">Hapus</button>
+      </td>
+    </tr>`;
+  }).join('') || '<tr><td colspan="9" style="color:var(--muted)">Belum ada gateway terdaftar.</td></tr>';
+}
+
+async function impersonateUser(id) {
+  const r = await fetch('/api/admin/impersonate/' + id, { method: 'POST' });
+  if (!r.ok) { alert(await r.text()); return; }
+  window.location.href = '/';
+}
+
+function showToken(tok) {
+  document.getElementById('token-val').innerText = tok;
+  document.getElementById('token-box').style.display = 'block';
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+function copyToken() {
+  navigator.clipboard.writeText(document.getElementById('token-val').innerText);
+  alert('Token berhasil disalin!');
+}
+async function createUser(e) {
+  e.preventDefault();
+  const body = {
+    username: document.getElementById('u-user').value,
+    password: document.getElementById('u-pass').value,
+    full_name: document.getElementById('u-name').value
+  };
+  const r = await fetch('/api/admin/users', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
+  if (!r.ok) { alert(await r.text()); return; }
+  e.target.reset();
+  loadOverview();
+}
+async function createGateway(e) {
+  e.preventDefault();
+  const body = {
+    user_id: document.getElementById('g-user').value,
+    profile_id: document.getElementById('g-profile').value,
+    device_id: document.getElementById('g-devid').value,
+    name: document.getElementById('g-name').value,
+    max_req_per_min: parseInt(document.getElementById('g-limit').value)
+  };
+  const r = await fetch('/api/admin/gateways', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
+  if (!r.ok) { alert(await r.text()); return; }
+  const data = await r.json();
+  e.target.reset();
+  showToken(data.token);
+  loadOverview();
+}
+async function saveGwProfile(id) {
+  const profile_id = document.getElementById('prof-' + id).value;
+  await fetch('/api/admin/gateways/' + id, { method: 'PATCH', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ profile_id }) });
+  loadOverview();
+}
+async function saveLimit(id) {
+  const max_req_per_min = parseInt(document.getElementById('lim-' + id).value);
+  await fetch('/api/admin/gateways/' + id, { method: 'PATCH', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ max_req_per_min }) });
+  loadOverview();
+}
+async function toggleDrop(id, drop_mode) {
+  await fetch('/api/admin/gateways/' + id, { method: 'PATCH', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ drop_mode }) });
+  loadOverview();
+}
+async function regenToken(id, devId) {
+  if (!confirm(`Generate token baru untuk ${devId}? Token lama tidak berlaku lagi.`)) return;
+  const r = await fetch(`/api/admin/gateways/${id}/regenerate-token`, { method: 'POST' });
+  const data = await r.json();
+  showToken(data.token);
+  loadOverview();
+}
+async function deleteGateway(id, devId) {
+  if (!confirm(`Hapus gateway ${devId} secara permanen?`)) return;
+  await fetch('/api/admin/gateways/' + id, { method: 'DELETE' });
+  loadOverview();
+}
+async function toggleUser(id, is_active) {
+  await fetch('/api/admin/users/' + id, { method: 'PATCH', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ is_active }) });
+  loadOverview();
+}
+async function deleteUser(id, uname) {
+  if (!confirm(`Hapus user ${uname} beserta semua gateway-nya?`)) return;
+  await fetch('/api/admin/users/' + id, { method: 'DELETE' });
+  loadOverview();
+}
+function openProfileModal(id) {
+  const modal = document.getElementById('profile-modal');
+  if (id) {
+    const p = cachedProfiles.find(x => x.id === id);
+    if (!p) return;
+    document.getElementById('pm-title').innerText = 'Edit File Mapping: ' + p.name;
+    document.getElementById('pm-id').value = p.id;
+    document.getElementById('pm-slug').value = p.slug;
+    document.getElementById('pm-slug').disabled = true;
+    document.getElementById('pm-brand').value = p.brand;
+    document.getElementById('pm-name').value = p.name;
+    document.getElementById('pm-json').value = JSON.stringify(p.mapping_json, null, 2);
+  } else {
+    document.getElementById('pm-title').innerText = 'Tambah File Mapping Inverter Baru';
+    document.getElementById('pm-id').value = '';
+    document.getElementById('pm-slug').value = '';
+    document.getElementById('pm-slug').disabled = false;
+    document.getElementById('pm-brand').value = '';
+    document.getElementById('pm-name').value = '';
+    document.getElementById('pm-json').value = JSON.stringify({
+      poll: { input_fc: 4, input_ranges: [[0, 45]], holding_fc: 3, holding_ranges: [[0, 45]] },
+      live_fields: { pv1_w: { reg: 1, type: "u16", scale: 1 }, soc: { reg: 18, type: "u16", scale: 1 } },
+      settings: []
+    }, null, 2);
+  }
+  modal.style.display = 'flex';
+}
+async function saveProfileModal() {
+  const id = document.getElementById('pm-id').value;
+  let mapping_json;
+  try { mapping_json = JSON.parse(document.getElementById('pm-json').value); }
+  catch (err) { alert('JSON tidak valid: ' + err.message); return; }
+  if (id) {
+    const body = { name: document.getElementById('pm-name').value, brand: document.getElementById('pm-brand').value, mapping_json };
+    const r = await fetch('/api/admin/profiles/' + id, { method: 'PATCH', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
+    if (!r.ok) { alert(await r.text()); return; }
+  } else {
+    const body = { slug: document.getElementById('pm-slug').value, name: document.getElementById('pm-name').value, brand: document.getElementById('pm-brand').value, mapping_json };
+    const r = await fetch('/api/admin/profiles', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
+    if (!r.ok) { alert(await r.text()); return; }
+  }
+  document.getElementById('profile-modal').style.display = 'none';
+  loadOverview();
+}
+async function deleteProfile(id, name) {
+  if (!confirm(`Hapus file mapping ${name}?`)) return;
+  await fetch('/api/admin/profiles/' + id, { method: 'DELETE' });
+  loadOverview();
+}
+
+loadOverview();
+setInterval(loadOverview, 5000);
+</script>
+</body>
+</html>

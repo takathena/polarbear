@@ -1,0 +1,907 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hyperbola — Dashboard</title>
+<script src="/static/echarts.min.js"></script>
+<link rel="stylesheet" href="/static/leaflet/leaflet.css" />
+<script src="/static/leaflet/leaflet.js"></script>
+<style>
+  :root[data-theme="dark"] {
+    --bg: #0b0c0e; --surface: #131518; --surface-2: #1a1d22; --surface-3: #22262d;
+    --border: #262a31; --border-strong: #3a404a; --text: #f3f4f6; --muted: #8c93a0;
+    --accent: #a3e635; --ok: #22c55e; --warn: #f59e0b; --err: #ef4444;
+    --btn-bg: #f3f4f6; --btn-text: #0b0c0e;
+    --canvas-overlay: rgba(13, 15, 18, 0.78);
+    --grid-dot: rgba(255,255,255,0.06);
+    --map-filter: grayscale(100%) invert(92%) contrast(92%);
+  }
+  :root[data-theme="light"] {
+    --bg: #f3f4f6; --surface: #ffffff; --surface-2: #f8f9fa; --surface-3: #eef0f3;
+    --border: #dcdfe5; --border-strong: #b4bac4; --text: #111315; --muted: #646b75;
+    --accent: #4d7c0f; --ok: #16a34a; --warn: #d97706; --err: #dc2626;
+    --btn-bg: #111315; --btn-text: #ffffff;
+    --canvas-overlay: rgba(255, 255, 255, 0.84);
+    --grid-dot: rgba(0,0,0,0.07);
+    --map-filter: grayscale(100%) contrast(105%);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg); color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 13px; line-height: 1.45;
+  }
+  .mono { font-family: ui-monospace, "Cascadia Code", "JetBrains Mono", monospace; font-variant-numeric: tabular-nums; }
+
+  header {
+    position: sticky; top: 0; z-index: 30;
+    display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
+    padding: 12px 20px; background: var(--surface); border-bottom: 1px solid var(--border);
+  }
+  .brand-area { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .brand { font-weight: 700; font-size: 16px; letter-spacing: -0.02em; }
+  .slash { color: var(--muted); }
+  .header-actions { display: flex; align-items: center; gap: 8px; }
+
+  /* Tabs */
+  .tabs-bar {
+    background: var(--surface); border-bottom: 1px solid var(--border);
+    padding: 0 20px; display: flex; gap: 4px; overflow-x: auto;
+  }
+  .tab-btn {
+    background: transparent; border: none; border-bottom: 2px solid transparent; border-radius: 0;
+    padding: 12px 14px; min-height: 44px; color: var(--muted); font-weight: 600; font-size: 13px; white-space: nowrap;
+  }
+  .tab-btn:hover { color: var(--text); background: transparent; }
+  .tab-btn.active { color: var(--text); border-bottom-color: var(--text); }
+  .tab-panel { display: none; gap: 16px; }
+  .tab-panel.active { display: grid; }
+
+  select, input, button {
+    font-family: inherit; font-size: 13px; border-radius: 8px; min-height: 38px;
+    border: 1px solid var(--border); background: var(--surface-2); color: var(--text);
+    padding: 7px 12px; outline: none; transition: border-color 0.15s;
+  }
+  select:focus, input:focus { border-color: var(--border-strong); }
+  button { cursor: pointer; font-weight: 600; }
+  button:hover { background: var(--surface-3); }
+  button.primary { background: var(--btn-bg); color: var(--btn-text); border-color: var(--btn-bg); }
+  button.primary:hover { opacity: 0.9; }
+  button.icon-btn { width: 38px; height: 38px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+
+  .status-pill {
+    display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px;
+    border-radius: 6px; background: var(--surface-2); border: 1px solid var(--border);
+    font-size: 11px; font-weight: 600;
+  }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+  .dot.on { background: var(--ok); }
+  .dot.warn { background: var(--warn); }
+  .dot.err { background: var(--err); }
+
+  main { max-width: 1440px; margin: 0 auto; padding: 16px 20px 48px; display: grid; gap: 16px; }
+
+  /* Headline Status Bar (Bagian 5 #1) */
+  .headline-bar {
+    display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
+    padding: 14px 18px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface);
+  }
+  .headline-main { display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 600; }
+  .anomaly-banner {
+    padding: 10px 14px; border-radius: 10px; border: 1px solid var(--warn);
+    background: var(--surface-2); font-size: 12px; font-weight: 600; display: none;
+  }
+
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px; }
+  .card-hdr {
+    display: flex; justify-content: space-between; align-items: center; gap: 10px;
+    padding-bottom: 12px; margin-bottom: 14px; border-bottom: 1px solid var(--border); flex-wrap: wrap;
+  }
+  .card-title { font-size: 13px; font-weight: 700; }
+  .card-sub { font-size: 12px; color: var(--muted); }
+
+  .hero-grid { display: grid; grid-template-columns: 340px 1fr; gap: 16px; }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+
+  .kv-list { display: grid; gap: 8px; }
+  .kv { display: flex; justify-content: space-between; font-size: 12px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
+  .kv:last-child { border-bottom: none; padding-bottom: 0; }
+  .kv span { color: var(--muted); }
+  .kv b { font-weight: 600; }
+
+  .kpi-box {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px;
+    display: flex; flex-direction: column; gap: 6px;
+  }
+  .kpi-box .lbl { font-size: 12px; color: var(--muted); font-weight: 600; }
+  .kpi-box .val { font-size: 20px; font-weight: 700; }
+  .kpi-box .sub { font-size: 12px; color: var(--muted); }
+
+  /* Interactive Canvas */
+  .canvas-card {
+    position: relative; min-height: 430px; padding: 0; overflow: hidden;
+    background-color: var(--surface);
+    background-image: radial-gradient(var(--grid-dot) 1px, transparent 1px);
+    background-size: 18px 18px;
+  }
+  .canvas-bg-img {
+    position: absolute; inset: 0; border-radius: 12px; overflow: hidden;
+    background-size: cover; background-position: center; opacity: 0.36; pointer-events: none;
+  }
+  .canvas-topbar {
+    position: absolute; top: 0; left: 0; right: 0; z-index: 15;
+    display: flex; justify-content: flex-end; padding: 14px 16px; pointer-events: none;
+  }
+  .canvas-pill {
+    pointer-events: auto; background: var(--canvas-overlay); border: 1px solid var(--border);
+    border-radius: 8px; padding: 6px 10px; font-size: 11px; font-weight: 600;
+  }
+  .canvas-stage { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; cursor: grab; }
+  .canvas-stage:active { cursor: grabbing; }
+  .canvas-world { position: absolute; inset: 0; transform-origin: center center; overflow: visible; }
+  svg.flow-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; z-index: 7; }
+  .flow-line { fill: none; stroke: var(--border-strong); stroke-width: 2; stroke-dasharray: 6 5; opacity: 0.45; transition: stroke 0.25s, filter 0.25s, opacity 0.25s; }
+  .flow-line.active { opacity: 1; stroke-width: 2.5; animation: flowDash 1.2s linear infinite; }
+  .flow-line.active.c-solar { stroke: #f59e0b; filter: drop-shadow(0 0 6px rgba(245, 158, 11, 0.75)); }
+  .flow-line.active.c-grid  { stroke: #a855f7; filter: drop-shadow(0 0 6px rgba(168, 85, 247, 0.75)); }
+  .flow-line.active.c-bat   { stroke: #22c55e; filter: drop-shadow(0 0 6px rgba(34, 197, 94, 0.75)); }
+  .flow-line.active.c-load  { stroke: #3b82f6; filter: drop-shadow(0 0 6px rgba(59, 130, 246, 0.75)); }
+  @keyframes flowDash { to { stroke-dashoffset: -22; } }
+
+  .flow-node {
+    position: absolute; width: 132px; padding: 10px 12px; border-radius: 12px; z-index: 8;
+    background: var(--canvas-overlay); border: 1px solid var(--border-strong); cursor: move; user-select: none; text-align: center;
+  }
+  .flow-node.active.c-solar { border-color: #f59e0b; box-shadow: 0 0 12px rgba(245, 158, 11, 0.2); }
+  .flow-node.active.c-grid  { border-color: #a855f7; box-shadow: 0 0 12px rgba(168, 85, 247, 0.2); }
+  .flow-node.active.c-bat   { border-color: #22c55e; box-shadow: 0 0 12px rgba(34, 197, 94, 0.2); }
+  .flow-node.active.c-load  { border-color: #3b82f6; box-shadow: 0 0 12px rgba(59, 130, 246, 0.2); }
+  .flow-node.active.c-inv   { border-color: #38bdf8; box-shadow: 0 0 12px rgba(56, 189, 248, 0.2); }
+  .fn-lbl { font-size: 10px; text-transform: uppercase; color: var(--muted); font-weight: 700; }
+  .fn-val { font-size: 15px; font-weight: 700; margin-top: 2px; }
+  .fn-sub { font-size: 10px; color: var(--muted); margin-top: 2px; }
+  .canvas-controls { position: absolute; right: 14px; bottom: 14px; z-index: 15; display: flex; gap: 6px; }
+  .canvas-controls button { background: var(--canvas-overlay); }
+
+  .chart-tall { height: 300px; width: 100%; }
+  .settings-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+  .setting-item { border: 1px solid var(--border); background: var(--surface-2); border-radius: 10px; padding: 12px; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+  .setting-item.changed { border-color: var(--text); }
+  .controls { display: flex; gap: 6px; align-items: center; }
+  .controls input { width: 80px; }
+
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  thead tr { background: var(--surface-2); height: 40px; }
+  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+  th { font-size: 11px; color: var(--muted); font-weight: 600; }
+
+  .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .form-row { display: flex; flex-direction: column; gap: 4px; }
+  .form-row.full { grid-column: span 2; }
+  label { font-size: 11px; font-weight: 600; color: var(--muted); }
+
+  .modal-bg { position: fixed; inset: 0; background: rgba(0,0,0,0.6); display: none; align-items: center; justify-content: center; z-index: 60; padding: 16px; }
+  .modal { background: var(--surface); border: 1px solid var(--border-strong); border-radius: 16px; padding: 22px; width: 100%; max-width: 460px; display: grid; gap: 12px; }
+  .modal-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  #user-loc-map { height: 220px; width: 100%; border-radius: 10px; border: 1px solid var(--border); z-index: 1; }
+  .leaflet-tile-pane { filter: var(--map-filter); }
+
+  @media (max-width: 980px) {
+    .hero-grid, .grid-2, .grid-4, .settings-grid, .form-grid { grid-template-columns: 1fr; }
+    .form-row.full { grid-column: span 1; }
+    button, select, input { min-height: 44px; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand-area">
+    <div class="brand">Hyperbola</div>
+    <span class="slash">/</span>
+    <select id="devSelect" onchange="switchDev()"></select>
+    <span class="status-pill mono"><span class="dot" id="ind"></span><span id="conn-status">OFFLINE</span></span>
+  </div>
+  <div class="header-actions">
+    <button class="icon-btn" onclick="openTariffModal()" title="Tarif, Lokasi &amp; Zona Waktu">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.79 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+    </button>
+    <button class="icon-btn" onclick="toggleTheme()" id="tbtn" title="Ganti Tema"></button>
+    <button class="icon-btn" onclick="window.location.href='/api/logout'" title="Logout">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+    </button>
+  </div>
+</header>
+
+<nav class="tabs-bar">
+  <button class="tab-btn active" onclick="switchTab('ringkasan', this)">Ringkasan</button>
+  <button class="tab-btn" onclick="switchTab('energi', this)">Energi &amp; Laporan</button>
+  <button class="tab-btn" onclick="switchTab('kontrol', this)">Kontrol &amp; Otomasi</button>
+  <button class="tab-btn" onclick="switchTab('notifikasi', this)">Notifikasi</button>
+  <button class="tab-btn" onclick="switchTab('akun', this)">Akun &amp; SaaS</button>
+</nav>
+
+<main>
+  <!-- STATUS HEADLINE BAR -->
+  <div class="headline-bar">
+    <div class="headline-main">
+      <span class="dot" id="headline-dot"></span>
+      <span id="headline-text">Memuat status sistem...</span>
+    </div>
+    <span class="card-sub mono" id="fault-plain">-</span>
+  </div>
+  <div class="anomaly-banner" id="anomaly-banner"></div>
+
+  <!-- TAB 1: RINGKASAN -->
+  <section class="tab-panel active" id="tab-ringkasan">
+    <div class="hero-grid">
+      <div class="card" style="display:flex;flex-direction:column;gap:14px;">
+        <div>
+          <div style="font-size:17px;font-weight:700;" id="inv-title">-</div>
+          <div class="card-sub" id="inv-meta">-</div>
+        </div>
+        <div class="kv-list">
+          <div class="kv"><span>Status Sistem</span><b id="sys_status" class="mono">-</b></div>
+          <div class="kv"><span>Baterai</span><b id="bat_summary" class="mono">-</b></div>
+          <div class="kv"><span>Suhu Inverter</span><b id="inv_temp" class="mono">-</b></div>
+          <div class="kv"><span>Tegangan PLN</span><b id="grid_v" class="mono">-</b></div>
+        </div>
+        <div style="padding-top:10px;border-top:1px solid var(--border);display:grid;gap:6px;">
+          <div class="card-title">Cuaca Lokasi</div>
+          <div style="display:flex;justify-content:space-between;align-items:baseline;">
+            <span class="mono" style="font-size:20px;font-weight:700;" id="w-temp">- °C</span>
+            <span id="w-cond" style="font-weight:600;">-</span>
+          </div>
+          <div class="kv"><span>Radiasi / Awan</span><b id="w-rad" class="mono">-</b></div>
+        </div>
+      </div>
+
+      <div class="card canvas-card">
+        <div class="canvas-bg-img" id="canvas-bg-img"></div>
+        <div class="canvas-topbar">
+          <span class="canvas-pill mono" id="canvas-epv">PV Hari Ini: - kWh</span>
+        </div>
+        <div class="canvas-stage" id="canvas-stage">
+          <div class="canvas-world" id="canvas-world">
+            <svg class="flow-svg" id="flow-svg"></svg>
+            <div class="flow-node" id="node-solar" data-node="solar" style="left:7%; top:18%;">
+              <div class="fn-lbl">Solar PV</div>
+              <div class="fn-val mono" id="n-pv">- W</div>
+              <div class="fn-sub mono" id="n-pv-sub">-</div>
+            </div>
+            <div class="flow-node" id="node-grid" data-node="grid" style="left:72%; top:18%;">
+              <div class="fn-lbl">PLN / Grid</div>
+              <div class="fn-val mono" id="n-grid">- W</div>
+              <div class="fn-sub mono" id="n-grid-sub">-</div>
+            </div>
+            <div class="flow-node" id="node-inv" data-node="inv" style="left:40%; top:42%;">
+              <div class="fn-lbl">Inverter</div>
+              <div class="fn-val mono" id="n-inv">- W</div>
+              <div class="fn-sub mono" id="n-inv-sub">-</div>
+            </div>
+            <div class="flow-node" id="node-bat" data-node="bat" style="left:7%; top:66%;">
+              <div class="fn-lbl">Battery</div>
+              <div class="fn-val mono" id="n-bat">- W</div>
+              <div class="fn-sub mono" id="n-bat-sub">-</div>
+            </div>
+            <div class="flow-node" id="node-load" data-node="load" style="left:72%; top:66%;">
+              <div class="fn-lbl">Home Load</div>
+              <div class="fn-val mono" id="n-load">- W</div>
+              <div class="fn-sub mono" id="n-load-sub">-</div>
+            </div>
+          </div>
+        </div>
+        <div class="canvas-controls">
+          <button class="icon-btn" onclick="openBgModal()" title="Gambar Canvas">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+          </button>
+          <button onclick="zoomCanvas(0.1)">+</button>
+          <button onclick="zoomCanvas(-0.1)">−</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-hdr">
+        <div>
+          <div class="card-title">Grafik Utama: Daya PV, Beban &amp; Baterai</div>
+          <div class="card-sub" id="hist-status">Data time-series historis</div>
+        </div>
+        <select id="hist-range" onchange="loadHistory()">
+          <option value="60">1 Jam</option>
+          <option value="360">6 Jam</option>
+          <option value="1440">1 Hari</option>
+          <option value="10080">7 Hari</option>
+          <option value="43200">30 Hari</option>
+          <option value="525600">1 Tahun</option>
+        </select>
+      </div>
+      <div id="chart" class="chart-tall"></div>
+    </div>
+  </section>
+
+  <!-- TAB 2: ENERGI & LAPORAN -->
+  <section class="tab-panel" id="tab-energi">
+    <div class="grid-4">
+      <div class="kpi-box"><div class="lbl">Hemat Hari Ini</div><div class="val mono" id="sav-today">-</div><div class="sub mono" id="sav-today-kwh">- kWh</div></div>
+      <div class="kpi-box"><div class="lbl">Estimasi Hari Ini</div><div class="val mono" id="sav-forecast">-</div><div class="sub mono" id="sav-forecast-kwh">Est. - kWh</div></div>
+      <div class="kpi-box"><div class="lbl">Total Bulan Ini</div><div class="val mono" id="sav-month">-</div><div class="sub mono" id="sav-month-kwh">- kWh</div></div>
+      <div class="kpi-box"><div class="lbl">Jejak Karbon Bulan Ini</div><div class="val mono" id="rep-co2">- kg CO₂</div><div class="sub mono" id="sav-lmonth">Bln lalu: -</div></div>
+    </div>
+
+    <div class="card">
+      <div class="card-hdr">
+        <div class="card-title">Perbandingan Penghematan Harian</div>
+        <div style="display:flex;gap:8px;">
+          <select id="sav-range" onchange="loadSavings()">
+            <option value="7">7 Hari</option>
+            <option value="14" selected>14 Hari</option>
+            <option value="30">30 Hari</option>
+            <option value="90">90 Hari</option>
+            <option value="365">1 Tahun</option>
+          </select>
+          <button onclick="downloadCsv()">Ekspor CSV</button>
+        </div>
+      </div>
+      <div id="savings-chart" class="chart-tall"></div>
+    </div>
+  </section>
+
+  <!-- TAB 3: KONTROL & OTOMASI -->
+  <section class="tab-panel" id="tab-kontrol">
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-hdr"><div class="card-title">Preset Musim (1-Klik)</div></div>
+        <p class="card-sub" style="margin-bottom:12px;">Atur prioritas pengisian baterai dengan cepat tanpa harus menghafal kode register.</p>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;">
+          <button class="primary" onclick="applyPreset('hujan')">Mode Musim Hujan (Panel + PLN)</button>
+          <button onclick="applyPreset('kemarau')">Mode Musim Kemarau (Panel Saja)</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-hdr"><div class="card-title">Tambah Aturan Otomasi (Scheduler)</div></div>
+        <form onsubmit="addRule(event)" class="form-grid">
+          <div class="form-row full"><label>Nama Aturan</label><input id="r-name" placeholder="Stop PLN jika baterai > 80%" required></div>
+          <div class="form-row"><label>Kondisi</label>
+            <select id="r-cond">
+              <option value="soc_lt">SOC Baterai &lt;</option>
+              <option value="soc_gt">SOC Baterai &gt;</option>
+              <option value="hour_eq">Jam Lokal =</option>
+            </select>
+          </div>
+          <div class="form-row"><label>Nilai Ambang (% / Jam)</label><input id="r-thresh" type="number" step="1" value="80" required></div>
+          <div class="form-row"><label>Register Target</label><input id="r-reg" type="number" value="2" required></div>
+          <div class="form-row"><label>Nilai Target</label><input id="r-val" type="number" value="2" required></div>
+          <div class="form-row full"><button type="submit" class="primary">Simpan Aturan</button></div>
+        </form>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-hdr"><div class="card-title">Daftar Aturan Otomasi Aktif</div></div>
+      <div class="table-wrap">
+        <table><thead><tr><th>Nama</th><th>Kondisi</th><th>Target</th><th>Aksi</th></tr></thead><tbody id="rules-body"></tbody></table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-hdr" style="cursor:pointer;" onclick="toggleAdvanced()">
+        <div>
+          <div class="card-title">Mode Lanjutan (Pengaturan Register Mentah &amp; Log Audit)</div>
+          <div class="card-sub">Klik untuk membuka atau menutup kontrol register langsung</div>
+        </div>
+        <button type="button" id="adv-btn">Buka</button>
+      </div>
+      <div id="adv-wrap" style="display:none;gap:16px;">
+        <div class="settings-grid" id="settings-box"></div>
+        <div class="table-wrap">
+          <table><thead><tr><th>Waktu</th><th>Parameter</th><th>Lama</th><th>Baru</th><th>Status</th><th>Detail</th></tr></thead><tbody id="audit-body"></tbody></table>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 4: NOTIFIKASI -->
+  <section class="tab-panel" id="tab-notifikasi">
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-hdr"><div class="card-title">Konfigurasi Alert &amp; Notifikasi</div></div>
+        <form onsubmit="saveAlerts(event)" class="form-grid">
+          <div class="form-row"><label>Telegram Chat ID</label><input id="a-tg" placeholder="123456789"></div>
+          <div class="form-row"><label>Webhook URL (Opsional)</label><input id="a-wh" placeholder="https://..."></div>
+          <div class="form-row"><label>Batas SOC Rendah (%)</label><input id="a-soc" type="number" value="20"></div>
+          <div class="form-row"><label>Batas Suhu Tinggi (°C)</label><input id="a-temp" type="number" step="0.5" value="60"></div>
+          <div class="form-row"><label>Voltase Baterai Drop (V)</label><input id="a-batv" type="number" step="0.1" value="46"></div>
+          <div class="form-row"><label>Jeda Anti-Spam (Menit)</label><input id="a-cd" type="number" value="15"></div>
+          <div class="form-row"><label>Jam Tenang Mulai (0-23)</label><input id="a-qs" type="number" value="22"></div>
+          <div class="form-row"><label>Jam Tenang Selesai (0-23)</label><input id="a-qe" type="number" value="6"></div>
+          <div class="form-row full"><button type="submit" class="primary">Simpan Pengaturan Alert</button></div>
+        </form>
+      </div>
+
+      <div class="card">
+        <div class="card-hdr"><div class="card-title">Riwayat Peringatan &amp; Pemulihan</div></div>
+        <div class="table-wrap">
+          <table><thead><tr><th>Waktu</th><th>Perangkat</th><th>Jenis</th><th>Pesan</th></tr></thead><tbody id="alerts-body"></tbody></table>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 5: AKUN & SAAS -->
+  <section class="tab-panel" id="tab-akun">
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-hdr"><div class="card-title">+ Tambah Perangkat / Gateway</div></div>
+        <form onsubmit="addSelfGateway(event)" class="form-grid">
+          <div class="form-row full"><label>Model Inverter</label><select id="sg-prof" required></select></div>
+          <div class="form-row"><label>Device ID (unik)</label><input id="sg-dev" placeholder="esp32_rumah" required></div>
+          <div class="form-row"><label>Nama Inverter</label><input id="sg-name" placeholder="Inverter Utama" required></div>
+          <div class="form-row full"><button type="submit" class="primary">Daftarkan &amp; Dapatkan Token</button></div>
+        </form>
+        <div id="sg-tok-box" style="display:none;margin-top:12px;padding:10px;border:1px solid var(--text);border-radius:8px;">
+          <div style="font-size:11px;font-weight:700;">Token ESP32 (Simpan sekarang):</div>
+          <div class="mono" id="sg-tok" style="word-break:break-all;margin-top:4px;"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-hdr"><div class="card-title">Paket Langganan &amp; Kuota</div><span class="status-pill mono" id="bill-quota">-</span></div>
+        <div id="plans-list" style="display:grid;gap:8px;margin-bottom:12px;"></div>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-hdr"><div class="card-title">Organisasi &amp; Tim</div></div>
+        <form onsubmit="addOrgMember(event)" style="display:flex;gap:8px;margin-bottom:12px;">
+          <input id="om-user" placeholder="Username anggota" style="flex:1;" required>
+          <select id="om-role"><option value="teknisi">Teknisi</option><option value="viewer">Viewer</option></select>
+          <button type="submit" class="primary">Undang</button>
+        </form>
+        <div class="table-wrap"><table><thead><tr><th>Username</th><th>Nama</th><th>Peran</th></tr></thead><tbody id="org-body"></tbody></table></div>
+      </div>
+
+      <div class="card">
+        <div class="card-hdr"><div class="card-title">Tenant API Key (Read-Only `/api/v1/telemetry`)</div></div>
+        <form onsubmit="createTKey(event)" style="display:flex;gap:8px;margin-bottom:12px;">
+          <input id="tk-name" placeholder="Nama integrasi (mis. HomeAssistant)" style="flex:1;" required>
+          <button type="submit" class="primary">Buat Key</button>
+        </form>
+        <div id="tk-new" class="mono" style="display:none;margin-bottom:10px;padding:8px;border:1px solid var(--text);border-radius:8px;word-break:break-all;"></div>
+        <div class="table-wrap"><table><thead><tr><th>Nama</th><th>Prefix</th></tr></thead><tbody id="tk-body"></tbody></table></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-hdr">
+        <div class="card-title">Sesi Login Aktif &amp; Keamanan Akun (UU PDP)</div>
+        <div style="display:flex;gap:8px;">
+          <button onclick="logoutAll()">Logout Semua Perangkat</button>
+          <button onclick="deleteOwnAccount()" style="border-color:var(--err);color:var(--err);">Hapus Akun &amp; Data</button>
+        </div>
+      </div>
+      <div class="table-wrap"><table><thead><tr><th>IP</th><th>Perangkat</th><th>Masuk</th><th>Kedaluwarsa</th></tr></thead><tbody id="sess-body"></tbody></table></div>
+    </div>
+  </section>
+</main>
+
+<!-- MODAL TARIF & LOKASI -->
+<div class="modal-bg" id="tariff-modal">
+  <div class="modal" style="max-width:500px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <div class="card-title">Tarif, Mata Uang, Zona Waktu &amp; Lokasi</div>
+      <button onclick="document.getElementById('tariff-modal').style.display='none'">&times;</button>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;">
+      <div><label>Mata Uang</label><input id="m-curr" style="width:100%"></div>
+      <div><label>Tarif / kWh</label><input id="m-tariff" type="number" step="0.01" style="width:100%"></div>
+      <div><label>Zona Waktu</label>
+        <select id="m-tz" style="width:100%">
+          <option value="420">WIB (+7)</option><option value="480">WITA (+8)</option>
+          <option value="540">WIT (+9)</option><option value="0">UTC (+0)</option>
+        </select>
+      </div>
+    </div>
+    <div style="display:flex;gap:6px;">
+      <input id="loc-search" placeholder="Cari kota (mis. Bandung)" style="flex:1;" onkeydown="if(event.key==='Enter'){event.preventDefault();searchLocation();}">
+      <button type="button" onclick="searchLocation()">Cari</button>
+    </div>
+    <div id="user-loc-map"></div>
+    <div class="mono" style="font-size:11px;color:var(--muted);" id="loc-coord-lbl">-</div>
+    <input id="m-lat" type="hidden"><input id="m-lon" type="hidden">
+    <div class="modal-actions">
+      <button onclick="document.getElementById('tariff-modal').style.display='none'">Batal</button>
+      <button class="primary" onclick="saveProfile()">Simpan</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL GAMBAR CANVAS -->
+<div class="modal-bg" id="bg-modal">
+  <div class="modal">
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <div class="card-title">Gambar Latar Canvas</div>
+      <button onclick="document.getElementById('bg-modal').style.display='none'">&times;</button>
+    </div>
+    <label>Upload Gambar</label>
+    <input id="bg-file" type="file" accept="image/*" onchange="previewBgFile(event)">
+    <label>Atau URL Gambar</label>
+    <input id="bg-url" placeholder="https://...">
+    <div class="modal-actions">
+      <button onclick="saveBg('')">Reset</button>
+      <button class="primary" onclick="saveBg(document.getElementById('bg-url').value)">Simpan</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const chart = echarts.init(document.getElementById('chart'));
+const savChart = echarts.init(document.getElementById('savings-chart'));
+let currentDev = null, devicesCache = [], renderedForDev = null, pendingChanges = {};
+let canvasScale = 1, panX = 0, panY = 0, advOpen = false;
+let flowState = { solar: false, grid: false, bat: false, load: false, inv: false };
+const STATUS_MAP = {0:'Standby', 1:'-', 2:'Discharge', 3:'Fault', 4:'Flash', 5:'PV Charge', 6:'AC Charge', 7:'Combine', 8:'Combine+Bypass', 9:'PV+Bypass', 10:'AC+Bypass', 11:'Bypass', 12:'PV+AC'};
+
+function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function fmtMoney(c, v) { return `${c} ${Math.round(v).toLocaleString('id-ID')}`; }
+function getThemeColors() {
+  const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+  return { text: dark ? '#f3f4f6' : '#111315', muted: dark ? '#8c93a0' : '#646b75', border: dark ? '#262a31' : '#dcdfe5' };
+}
+const ICON_SUN = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>';
+const ICON_MOON = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
+const savedTheme = localStorage.getItem('hyperbola_theme') || 'dark';
+document.documentElement.setAttribute('data-theme', savedTheme);
+document.getElementById('tbtn').innerHTML = savedTheme === 'dark' ? ICON_SUN : ICON_MOON;
+function toggleTheme() {
+  const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+  document.documentElement.setAttribute('data-theme', next);
+  localStorage.setItem('hyperbola_theme', next);
+  document.getElementById('tbtn').innerHTML = next === 'dark' ? ICON_SUN : ICON_MOON;
+  refreshAll();
+}
+
+function switchTab(id, btn) {
+  document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById('tab-' + id).classList.add('active');
+  btn.classList.add('active');
+  setTimeout(() => { chart.resize(); savChart.resize(); drawFlowLines(); }, 50);
+  if (id === 'notifikasi') loadAlerts();
+  if (id === 'akun') loadAccountTab();
+  if (id === 'kontrol') loadRules();
+}
+
+function toggleAdvanced() {
+  advOpen = !advOpen;
+  document.getElementById('adv-wrap').style.display = advOpen ? 'grid' : 'none';
+  document.getElementById('adv-btn').innerText = advOpen ? 'Tutup' : 'Buka';
+}
+
+// Infinite Canvas Drag/Pan/Zoom
+const DEFAULT_POS = { solar:{left:7,top:18}, grid:{left:72,top:18}, inv:{left:40,top:42}, bat:{left:7,top:66}, load:{left:72,top:66} };
+function applyCanvasTransform() { document.getElementById('canvas-world').style.transform = `translate(${panX}px, ${panY}px) scale(${canvasScale})`; }
+function loadNodePositions() {
+  const saved = JSON.parse(localStorage.getItem('hyperbola_flow_pos') || 'null') || DEFAULT_POS;
+  for (const [k, pos] of Object.entries(saved)) {
+    const el = document.getElementById('node-' + k);
+    if (el) { el.style.left = pos.left + '%'; el.style.top = pos.top + '%'; }
+  }
+  const sp = JSON.parse(localStorage.getItem('hyperbola_flow_pan') || 'null');
+  if (sp) { panX = sp.x || 0; panY = sp.y || 0; canvasScale = sp.s || 1; }
+  applyCanvasTransform(); drawFlowLines();
+}
+function zoomCanvas(d) {
+  canvasScale = Math.max(0.4, Math.min(2.0, +(canvasScale + d).toFixed(2)));
+  applyCanvasTransform();
+  localStorage.setItem('hyperbola_flow_pan', JSON.stringify({ x: panX, y: panY, s: canvasScale }));
+}
+function drawFlowLines() {
+  const svg = document.getElementById('flow-svg');
+  const center = id => { const el = document.getElementById('node-' + id); return { x: el.offsetLeft + el.offsetWidth/2, y: el.offsetTop + el.offsetHeight/2 }; };
+  const s = center('solar'), g = center('grid'), inv = center('inv'), b = center('bat'), l = center('load');
+  const pairs = [{a:s,z:inv,c:'c-solar',on:flowState.solar},{a:g,z:inv,c:'c-grid',on:flowState.grid},{a:b,z:inv,c:'c-bat',on:flowState.bat},{a:inv,z:l,c:'c-load',on:flowState.load}];
+  svg.innerHTML = pairs.map(({a,z,c,on}) => `<path class="flow-line ${c} ${on?'active':''}" d="M ${a.x} ${a.y} C ${(a.x+z.x)/2} ${a.y}, ${(a.x+z.x)/2} ${z.y}, ${z.x} ${z.y}" />`).join('');
+}
+(function initDrag() {
+  let active = null, sx = 0, sy = 0, ol = 0, ot = 0, pan = false, psx = 0, psy = 0, opx = 0, opy = 0;
+  document.querySelectorAll('.flow-node').forEach(n => {
+    n.addEventListener('pointerdown', e => { e.stopPropagation(); active = n; n.setPointerCapture(e.pointerId); sx = e.clientX; sy = e.clientY; ol = n.offsetLeft; ot = n.offsetTop; });
+    n.addEventListener('pointermove', e => {
+      if (!active) return;
+      const w = document.getElementById('canvas-world');
+      active.style.left = (((ol + (e.clientX - sx)/canvasScale) / w.clientWidth) * 100).toFixed(2) + '%';
+      active.style.top = (((ot + (e.clientY - sy)/canvasScale) / w.clientHeight) * 100).toFixed(2) + '%';
+      drawFlowLines();
+    });
+    n.addEventListener('pointerup', () => {
+      if (!active) return;
+      const pos = {}; document.querySelectorAll('.flow-node').forEach(x => pos[x.dataset.node] = { left: parseFloat(x.style.left), top: parseFloat(x.style.top) });
+      localStorage.setItem('hyperbola_flow_pos', JSON.stringify(pos)); active = null;
+    });
+  });
+  const st = document.getElementById('canvas-stage');
+  st.addEventListener('pointerdown', e => { if (e.target.closest('.flow-node')) return; pan = true; st.setPointerCapture(e.pointerId); psx = e.clientX; psy = e.clientY; opx = panX; opy = panY; });
+  st.addEventListener('pointermove', e => { if (!pan) return; panX = opx + (e.clientX - psx); panY = opy + (e.clientY - psy); applyCanvasTransform(); });
+  st.addEventListener('pointerup', () => { if (!pan) return; pan = false; localStorage.setItem('hyperbola_flow_pan', JSON.stringify({ x: panX, y: panY, s: canvasScale })); });
+})();
+
+async function loadDevices() {
+  const res = await fetch('/api/devices');
+  if (res.status === 401 || res.status === 403) { window.location.href = '/login'; return; }
+  devicesCache = await res.json();
+  const sel = document.getElementById('devSelect');
+  if (!devicesCache.length) { sel.innerHTML = '<option value="">Belum ada inverter</option>'; return; }
+  const prev = currentDev;
+  sel.innerHTML = devicesCache.map(d => `<option value="${esc(d.id)}">${esc(d.name)} (${esc(d.brand)})</option>`).join('');
+  if (prev && devicesCache.some(d => d.id === prev)) sel.value = prev;
+  else currentDev = devicesCache[0].id;
+  if (currentDev && !renderedForDev) refreshAll();
+}
+function switchDev() { currentDev = document.getElementById('devSelect').value; renderedForDev = null; pendingChanges = {}; refreshAll(); }
+function refreshAll() { if (!currentDev) return; loadLatest(); loadInsights(); loadHistory(); loadCommands(); loadSavings(); }
+
+async function loadInsights() {
+  if (!currentDev) return;
+  const r = await fetch('/api/insights?gateway_id=' + encodeURIComponent(currentDev));
+  if (!r.ok) return;
+  const d = await r.json();
+  document.getElementById('headline-text').innerText = d.headline;
+  document.getElementById('fault-plain').innerText = d.fault_explanation;
+  document.getElementById('headline-dot').className = 'dot ' + (d.fault_code > 0 ? 'err' : (d.headline.startsWith('Offline') ? 'warn' : 'on'));
+  const ab = document.getElementById('anomaly-banner');
+  if (d.anomaly) { ab.style.display = 'block'; ab.innerText = d.anomaly; } else { ab.style.display = 'none'; }
+  document.getElementById('rep-co2').innerText = `${d.monthly_report.co2_saved_kg} kg CO₂`;
+}
+
+async function loadWeather() {
+  const r = await fetch('/api/weather'); if (!r.ok) return;
+  const w = await r.json();
+  document.getElementById('w-temp').innerText = `${w.temperature_c.toFixed(1)} °C`;
+  document.getElementById('w-cond').innerText = w.condition;
+  document.getElementById('w-rad').innerText = `${w.solar_radiation_wm2} W/m² · ${w.cloud_cover_pct}%`;
+}
+
+async function loadLatest() {
+  if (!currentDev) return;
+  const res = await fetch('/api/latest?gateway_id=' + encodeURIComponent(currentDev)); if (!res.ok) return;
+  const d = await res.json();
+  const meta = devicesCache.find(x => x.id === currentDev);
+  document.getElementById('inv-title').innerText = meta ? meta.name : 'Inverter';
+  document.getElementById('inv-meta').innerText = `${d.profile_name || '-'} · ${meta ? meta.device_id : ''}`;
+  document.getElementById('ind').className = 'dot ' + (d.online ? 'on' : (d.drop_mode ? 'err' : ''));
+  document.getElementById('conn-status').innerText = d.drop_mode ? 'DROP MODE' : (d.online ? `ONLINE (${d.age_s}s)` : 'OFFLINE');
+
+  const L = d.live || {};
+  const pv1 = L.pv1_w || 0, pv2 = L.pv2_w || 0, pv = pv1 + pv2, outW = L.out_w || 0, soc = L.soc || 0, acinW = L.acin_w || 0, batW = L.bat_w || 0;
+  document.getElementById('sys_status').innerText = STATUS_MAP[L.status] || L.status || '-';
+  document.getElementById('bat_summary').innerText = `${soc}% · ${L.bat_v ?? '-'} V`;
+  document.getElementById('inv_temp').innerText = `${L.inv_temp ?? '-'} °C`;
+  document.getElementById('grid_v').innerText = `${L.grid_v ?? '-'} V`;
+
+  document.getElementById('n-pv').innerText = `${Math.round(pv)} W`;
+  document.getElementById('n-pv-sub').innerText = `${Math.round(pv1)}W / ${Math.round(pv2)}W`;
+  document.getElementById('n-grid').innerText = `${Math.round(acinW)} W`;
+  document.getElementById('n-grid-sub').innerText = `${L.grid_v ?? '-'} V`;
+  document.getElementById('n-inv').innerText = `${Math.round(outW)} W`;
+  document.getElementById('n-inv-sub').innerText = `${L.inv_temp ?? '-'} °C`;
+  document.getElementById('n-bat').innerText = `${Math.round(batW)} W`;
+  document.getElementById('n-bat-sub').innerText = `${soc}% · ${L.bat_v ?? '-'} V`;
+  document.getElementById('n-load').innerText = `${Math.round(outW)} W`;
+  document.getElementById('n-load-sub').innerText = `${L.load_pct ?? '-'}%`;
+  document.getElementById('canvas-epv').innerText = `PV Hari Ini: ${((L.epv1_today||0)+(L.epv2_today||0)).toFixed(2)} kWh`;
+
+  flowState = { solar: Math.abs(pv)>5, grid: Math.abs(acinW)>5, bat: Math.abs(batW)>5, load: Math.abs(outW)>5, inv: Math.abs(outW)>5||Math.abs(pv)>5 };
+  document.getElementById('node-solar').className = `flow-node c-solar ${flowState.solar?'active':''}`;
+  document.getElementById('node-grid').className = `flow-node c-grid ${flowState.grid?'active':''}`;
+  document.getElementById('node-bat').className = `flow-node c-bat ${flowState.bat?'active':''}`;
+  document.getElementById('node-load').className = `flow-node c-load ${flowState.load?'active':''}`;
+  document.getElementById('node-inv').className = `flow-node c-inv ${flowState.inv?'active':''}`;
+  drawFlowLines();
+  renderSettings(d.settings || []);
+}
+
+function renderSettings(list) {
+  const box = document.getElementById('settings-box');
+  if (renderedForDev !== currentDev) {
+    box.innerHTML = list.map(s => {
+      const reg = Number(s.reg);
+      const ctrl = s.type === 'enum'
+        ? `<select id="ctrl-${reg}">${Object.entries(s.options).map(([k,v]) => `<option value="${esc(k)}">${esc(v)}</option>`).join('')}</select>`
+        : `<input id="ctrl-${reg}" type="number" step="${Number(s.scale)||1}" min="${Number(s.min)}" max="${Number(s.max)}">`;
+      return `<div class="setting-item"><div><div style="font-weight:600">${esc(s.label)}</div><div class="card-sub">SAAT INI: <b id="cur-${reg}" class="mono">-</b></div></div><div class="controls">${ctrl}<button onclick="applySetting(${reg})">SET</button></div></div>`;
+    }).join('');
+    renderedForDev = currentDev;
+  }
+  for (const s of list) {
+    const curEl = document.getElementById(`cur-${s.reg}`), ctrlEl = document.getElementById(`ctrl-${s.reg}`);
+    if (!curEl || !ctrlEl) continue;
+    curEl.innerText = s.display != null ? `${s.display}${s.unit ? ' '+s.unit : ''}` : '-';
+    const cv = s.type === 'enum' ? s.raw : s.display;
+    if (document.activeElement !== ctrlEl && cv != null) ctrlEl.value = cv;
+  }
+}
+
+async function applySetting(reg) {
+  const val = parseFloat(document.getElementById(`ctrl-${reg}`).value); if (isNaN(val)) return;
+  const r = await fetch('/api/settings', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({gateway_id:currentDev, reg, value:val}) });
+  if (!r.ok) { alert(await r.text()); return; }
+  loadCommands();
+}
+
+async function loadCommands() {
+  if (!currentDev) return;
+  const r = await fetch('/api/commands?gateway_id=' + encodeURIComponent(currentDev)); if (!r.ok) return;
+  const d = await r.json();
+  document.getElementById('audit-body').innerHTML = (d.audit || []).map(a => `<tr><td class="mono">${new Date(a.ts*1000).toLocaleTimeString('id-ID')}</td><td>${esc(a.label)}</td><td class="mono">${esc(a.old)}</td><td class="mono">${esc(a.new)}</td><td>${esc(a.status)}</td><td>${esc(a.detail)}</td></tr>`).join('') || '<tr><td colspan="6" style="color:var(--muted)">Belum ada riwayat.</td></tr>';
+}
+
+async function loadHistory() {
+  if (!currentDev) return;
+  const mins = parseInt(document.getElementById('hist-range').value || '60');
+  const r = await fetch(`/api/history?minutes=${mins}&gateway_id=${encodeURIComponent(currentDev)}`);
+  if (!r.ok) { document.getElementById('hist-status').innerText = 'Gagal memuat data historis'; return; }
+  const rows = await r.json();
+  document.getElementById('hist-status').innerText = rows.length ? `${rows.length} titik data` : 'Belum ada data historis pada rentang ini';
+  const tc = getThemeColors();
+  const fmtTs = ts => {
+    const dt = new Date(ts * 1000);
+    if (mins <= 1440) return dt.toLocaleTimeString('id-ID', { hour:'2-digit', minute:'2-digit' });
+    return dt.toLocaleDateString('id-ID', { day:'2-digit', month:'2-digit' });
+  };
+  chart.setOption({
+    tooltip: { trigger: 'axis' },
+    legend: { data: ['PV (W)', 'Beban (W)', 'SOC (%)'], textStyle: { color: tc.muted } },
+    grid: { top: 35, right: 45, bottom: 25, left: 50 },
+    xAxis: { type: 'category', data: rows.map(r => fmtTs(r.ts)), axisLabel: { color: tc.muted } },
+    yAxis: [{ type: 'value', axisLabel: { color: tc.muted }, splitLine: { lineStyle: { color: tc.border } } }, { type: 'value', min: 0, max: 100, axisLabel: { color: tc.muted }, splitLine: { show: false } }],
+    series: [
+      { name: 'PV (W)', type: 'line', smooth: true, showSymbol: false, areaStyle: { opacity: 0.14 }, data: rows.map(r => r.pv_w), itemStyle: { color: '#f59e0b' } },
+      { name: 'Beban (W)', type: 'line', smooth: true, showSymbol: false, data: rows.map(r => r.load_w), itemStyle: { color: tc.text } },
+      { name: 'SOC (%)', type: 'line', smooth: true, yAxisIndex: 1, showSymbol: false, data: rows.map(r => r.soc), lineStyle: { type: 'dashed', color: '#22c55e' } }
+    ]
+  });
+}
+
+async function loadSavings() {
+  if (!currentDev) return;
+  const days = document.getElementById('sav-range').value || 14;
+  const r = await fetch(`/api/savings?days=${days}&gateway_id=${encodeURIComponent(currentDev)}`); if (!r.ok) return;
+  const s = await r.json(); const c = s.currency || 'Rp'; const tc = getThemeColors();
+  document.getElementById('sav-today').innerText = fmtMoney(c, s.today_savings);
+  document.getElementById('sav-today-kwh').innerText = `${s.today_kwh} kWh`;
+  document.getElementById('sav-forecast').innerText = fmtMoney(c, s.forecast_today_savings);
+  document.getElementById('sav-forecast-kwh').innerText = `Est. ${s.forecast_today_kwh} kWh`;
+  document.getElementById('sav-month').innerText = fmtMoney(c, s.this_month_savings);
+  document.getElementById('sav-month-kwh').innerText = `${s.this_month_kwh} kWh`;
+  document.getElementById('sav-lmonth').innerText = `Bln lalu: ${fmtMoney(c, s.last_month_savings)}`;
+  savChart.setOption({
+    tooltip: { trigger: 'axis' },
+    grid: { top: 20, right: 15, bottom: 25, left: 60 },
+    xAxis: { type: 'category', data: s.daily_history.map(d => d.day.slice(5)), axisLabel: { color: tc.muted } },
+    yAxis: { type: 'value', axisLabel: { color: tc.muted, formatter: v => `${c} ${Math.round(v/1000)}k` }, splitLine: { lineStyle: { color: tc.border } } },
+    series: [{ name: 'Penghematan', type: 'bar', data: s.daily_history.map(d => d.savings_amount), itemStyle: { color: tc.text, borderRadius: [4,4,0,0] } }]
+  });
+}
+function downloadCsv() { if (currentDev) window.location.href = `/api/export?gateway_id=${encodeURIComponent(currentDev)}&minutes=43200`; }
+
+// Automation & Presets
+async function applyPreset(preset) {
+  if (!currentDev) return;
+  const r = await fetch('/api/automation/preset', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({gateway_id:currentDev, preset}) });
+  const d = await r.json(); alert(d.message || 'Preset diterapkan');
+}
+async function loadRules() {
+  if (!currentDev) return;
+  const r = await fetch('/api/automation/rules?gateway_id=' + encodeURIComponent(currentDev)); if (!r.ok) return;
+  const d = await r.json();
+  document.getElementById('rules-body').innerHTML = (d.rules || []).map(x => `<tr><td>${esc(x.name)}</td><td class="mono">${esc(x.condition_type)} ${x.threshold}</td><td class="mono">Reg ${x.reg} = ${x.target_value}</td><td><button onclick="delRule(${x.id})">Hapus</button></td></tr>`).join('') || '<tr><td colspan="4" style="color:var(--muted)">Belum ada aturan.</td></tr>';
+}
+async function addRule(e) {
+  e.preventDefault();
+  const body = { gateway_id:currentDev, name:document.getElementById('r-name').value, condition_type:document.getElementById('r-cond').value, threshold:parseFloat(document.getElementById('r-thresh').value), reg:parseInt(document.getElementById('r-reg').value), target_value:parseInt(document.getElementById('r-val').value) };
+  await fetch('/api/automation/rules', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body) });
+  e.target.reset(); loadRules();
+}
+async function delRule(id) { await fetch('/api/automation/rules/' + id, { method:'DELETE' }); loadRules(); }
+
+// Alerts
+async function loadAlerts() {
+  const r = await fetch('/api/alerts'); if (!r.ok) return;
+  const d = await r.json(); const c = d.config;
+  document.getElementById('a-tg').value = c.telegram_chat_id || '';
+  document.getElementById('a-wh').value = c.webhook_url || '';
+  document.getElementById('a-soc').value = c.soc_low_threshold;
+  document.getElementById('a-temp').value = c.temp_high_threshold;
+  document.getElementById('a-batv').value = c.bat_v_low_threshold;
+  document.getElementById('a-cd').value = c.cooldown_min;
+  document.getElementById('a-qs').value = c.quiet_start_hour;
+  document.getElementById('a-qe').value = c.quiet_end_hour;
+  document.getElementById('alerts-body').innerHTML = (d.events || []).map(ev => `<tr><td class="mono">${new Date(ev.created_at).toLocaleString('id-ID')}</td><td>${esc(ev.gateway_name)}</td><td>${esc(ev.alert_type)} (${esc(ev.severity)})</td><td>${esc(ev.message)}</td></tr>`).join('') || '<tr><td colspan="4" style="color:var(--muted)">Belum ada peringatan.</td></tr>';
+}
+async function saveAlerts(e) {
+  e.preventDefault();
+  const body = { telegram_chat_id:document.getElementById('a-tg').value, webhook_url:document.getElementById('a-wh').value, soc_low_threshold:parseInt(document.getElementById('a-soc').value), temp_high_threshold:parseFloat(document.getElementById('a-temp').value), bat_v_low_threshold:parseFloat(document.getElementById('a-batv').value), cooldown_min:parseInt(document.getElementById('a-cd').value), quiet_start_hour:parseInt(document.getElementById('a-qs').value), quiet_end_hour:parseInt(document.getElementById('a-qe').value), enabled:true };
+  await fetch('/api/alerts/config', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body) });
+  alert('Pengaturan alert disimpan.');
+}
+
+// Account & SaaS Tab
+async function loadAccountTab() {
+  const [pr, pl, bl, og, tk, ss] = await Promise.all([
+    fetch('/api/user/profiles').then(r=>r.json()), fetch('/api/plans').then(r=>r.json()),
+    fetch('/api/billing').then(r=>r.json()), fetch('/api/org').then(r=>r.json()),
+    fetch('/api/tenant-keys').then(r=>r.json()), fetch('/api/sessions').then(r=>r.json())
+  ]);
+  document.getElementById('sg-prof').innerHTML = (pr||[]).map(p => `<option value="${esc(p.id)}">[${esc(p.brand)}] ${esc(p.name)}</option>`).join('');
+  document.getElementById('bill-quota').innerText = `${bl.plan_name} (${bl.used_gateways}/${bl.max_gateways} GW)`;
+  document.getElementById('plans-list').innerHTML = (pl||[]).map(p => `<div style="display:flex;justify-content:space-between;align-items:center;padding:10px;border:1px solid var(--border);border-radius:8px;"><div><b>${esc(p.name)}</b><div class="card-sub">${esc(p.description)}</div></div><button class="${bl.plan_id===p.id?'':'primary'}" onclick="subPlan('${esc(p.id)}')">${bl.plan_id===p.id?'Aktif':'Pilih Rp '+p.price_idr.toLocaleString('id-ID')}</button></div>`).join('');
+  document.getElementById('org-body').innerHTML = (og.members||[]).map(m => `<tr><td>${esc(m.username)}</td><td>${esc(m.full_name||'-')}</td><td>${esc(m.role)}</td></tr>`).join('');
+  document.getElementById('tk-body').innerHTML = (tk.keys||[]).map(k => `<tr><td>${esc(k.name)}</td><td class="mono">${esc(k.key_prefix)}...</td></tr>`).join('') || '<tr><td colspan="2" style="color:var(--muted)">Belum ada API key.</td></tr>';
+  document.getElementById('sess-body').innerHTML = (ss.sessions||[]).map(s => `<tr><td class="mono">${esc(s.ip_addr)}</td><td>${esc(s.user_agent)}</td><td class="mono">${new Date(s.created_at).toLocaleString('id-ID')}</td><td class="mono">${new Date(s.expires_at).toLocaleDateString('id-ID')}</td></tr>`).join('');
+}
+async function addSelfGateway(e) {
+  e.preventDefault();
+  const r = await fetch('/api/user/gateways', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ profile_id:document.getElementById('sg-prof').value, device_id:document.getElementById('sg-dev').value, name:document.getElementById('sg-name').value }) });
+  if (!r.ok) { alert(await r.text()); return; }
+  const d = await r.json(); document.getElementById('sg-tok').innerText = d.token; document.getElementById('sg-tok-box').style.display = 'block';
+  loadDevices(); loadAccountTab();
+}
+async function subPlan(plan_id) {
+  const r = await fetch('/api/billing/subscribe', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({plan_id}) });
+  const d = await r.json();
+  if (d.invoice_id && confirm(`Konfirmasi pembayaran Rp ${d.amount_idr.toLocaleString('id-ID')} untuk paket ${plan_id}?`)) {
+    await fetch('/api/billing/pay/' + d.invoice_id, { method:'POST' });
+  }
+  loadAccountTab();
+}
+async function addOrgMember(e) { e.preventDefault(); const r = await fetch('/api/org/members', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({username:document.getElementById('om-user').value, role:document.getElementById('om-role').value}) }); if(!r.ok) alert(await r.text()); else loadAccountTab(); }
+async function createTKey(e) { e.preventDefault(); const r = await fetch('/api/tenant-keys', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({name:document.getElementById('tk-name').value}) }); const d = await r.json(); document.getElementById('tk-new').innerText = d.api_key; document.getElementById('tk-new').style.display = 'block'; loadAccountTab(); }
+async function logoutAll() { await fetch('/api/sessions/logout-all', { method:'POST' }); window.location.href = '/login'; }
+async function deleteOwnAccount() { if (confirm('Hapus akun beserta seluruh perangkat & data secara permanen?')) { await fetch('/api/account', { method:'DELETE' }); window.location.href = '/login'; } }
+
+// Location Map & Bg Modal
+let locMap = null, locMarker = null;
+function setMapPin(lat, lon) {
+  document.getElementById('m-lat').value = lat.toFixed(6); document.getElementById('m-lon').value = lon.toFixed(6);
+  document.getElementById('loc-coord-lbl').innerText = `${lat.toFixed(4)}, ${lon.toFixed(4)}`;
+  if (locMap) {
+    if (!locMarker) { locMarker = L.marker([lat, lon], { draggable:true }).addTo(locMap); locMarker.on('dragend', () => { const p = locMarker.getLatLng(); setMapPin(p.lat, p.lng); }); }
+    else locMarker.setLatLng([lat, lon]);
+    locMap.setView([lat, lon], Math.max(locMap.getZoom(), 11));
+  }
+}
+async function searchLocation() {
+  const q = document.getElementById('loc-search').value.trim(); if (!q) return;
+  const r = await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&q=' + encodeURIComponent(q));
+  const arr = await r.json(); if (arr && arr.length) setMapPin(parseFloat(arr[0].lat), parseFloat(arr[0].lon)); else alert('Lokasi tidak ditemukan.');
+}
+async function openTariffModal() {
+  let lat = -6.2088, lon = 106.8456;
+  const r = await fetch('/api/profile');
+  if (r.ok) { const p = await r.json(); document.getElementById('m-curr').value = p.currency||'Rp'; document.getElementById('m-tariff').value = p.tariff_per_kwh??1444.7; document.getElementById('m-tz').value = String(p.tz_offset_min??420); lat = p.latitude??lat; lon = p.longitude??lon; }
+  document.getElementById('tariff-modal').style.display = 'flex';
+  if (!locMap) { locMap = L.map('user-loc-map').setView([lat, lon], 11); L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom:18 }).addTo(locMap); locMap.on('click', e => setMapPin(e.latlng.lat, e.latlng.lng)); }
+  setMapPin(lat, lon); setTimeout(() => locMap.invalidateSize(), 120);
+}
+async function saveProfile() {
+  await fetch('/api/profile', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ currency:document.getElementById('m-curr').value, tariff_per_kwh:parseFloat(document.getElementById('m-tariff').value), tz_offset_min:parseInt(document.getElementById('m-tz').value), latitude:parseFloat(document.getElementById('m-lat').value), longitude:parseFloat(document.getElementById('m-lon').value) }) });
+  document.getElementById('tariff-modal').style.display = 'none'; loadWeather(); loadSavings(); loadInsights();
+}
+async function loadProfileBg() { const r = await fetch('/api/profile'); if (r.ok) { const p = await r.json(); document.getElementById('canvas-bg-img').style.backgroundImage = p.dashboard_bg ? `url("${p.dashboard_bg}")` : 'none'; } }
+function openBgModal() { document.getElementById('bg-url').value = ''; document.getElementById('bg-modal').style.display = 'flex'; }
+function previewBgFile(e) { const f = e.target.files[0]; if (!f) return; const rd = new FileReader(); rd.onload = ev => { const img = new Image(); img.onload = () => { const c = document.createElement('canvas'); const s = Math.min(1, 1280/img.width); c.width = img.width*s; c.height = img.height*s; c.getContext('2d').drawImage(img,0,0,c.width,c.height); document.getElementById('bg-url').value = c.toDataURL('image/jpeg', 0.78); }; img.src = ev.target.result; }; rd.readAsDataURL(f); }
+async function saveBg(v) { await fetch('/api/profile', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({dashboard_bg:v}) }); document.getElementById('bg-modal').style.display = 'none'; loadProfileBg(); }
+
+loadNodePositions(); loadProfileBg(); loadDevices(); loadWeather();
+setInterval(() => { loadDevices(); if (currentDev) { loadLatest(); loadInsights(); loadCommands(); } }, 3000);
+setInterval(() => { if (currentDev) { loadHistory(); loadSavings(); } }, 15000);
+setInterval(loadWeather, 300000);
+window.addEventListener('resize', () => { drawFlowLines(); chart.resize(); savChart.resize(); });
+</script>
+</body>
+</html>

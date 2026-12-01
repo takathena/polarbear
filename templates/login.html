@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Login — Hyperbola</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root[data-theme="dark"] {
+    --bg: #0c0d0f; --surface: #141619; --surface-2: #1c1f24;
+    --border: #2a2d34; --text: #f3f4f6; --muted: #8b919d;
+    --btn-bg: #f3f4f6; --btn-text: #0c0d0f;
+  }
+  :root[data-theme="light"] {
+    --bg: #f4f5f6; --surface: #ffffff; --surface-2: #f8f9fa;
+    --border: #d8dce2; --text: #111315; --muted: #646b75;
+    --btn-bg: #111315; --btn-text: #ffffff;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg); color: var(--text);
+    font-family: "Plus Jakarta Sans", system-ui, sans-serif;
+    min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px;
+  }
+  .card {
+    width: 100%; max-width: 400px; background: var(--surface);
+    border: 1px solid var(--border); border-radius: 14px; padding: 32px;
+  }
+  .top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 18px; letter-spacing: -0.02em; }
+  .brand-mark {
+    width: 28px; height: 28px; border-radius: 7px; border: 1px solid var(--border);
+    background: var(--surface-2); display: grid; place-items: center; font-family: "JetBrains Mono", monospace; font-size: 13px;
+  }
+  .theme-btn {
+    background: var(--surface-2); color: var(--text); border: 1px solid var(--border);
+    border-radius: 8px; padding: 6px 10px; font-size: 11px; font-weight: 600; cursor: pointer;
+    font-family: "JetBrains Mono", monospace;
+  }
+  .sub { font-size: 13px; color: var(--muted); margin-bottom: 22px; }
+  label { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 6px; }
+  input {
+    width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border);
+    background: var(--surface-2); color: var(--text); font-family: inherit; font-size: 14px;
+    margin-bottom: 16px; outline: none;
+  }
+  input:focus { border-color: var(--text); }
+  button[type="submit"] {
+    width: 100%; padding: 11px; border-radius: 8px; border: none;
+    background: var(--btn-bg); color: var(--btn-text); font-family: inherit;
+    font-size: 14px; font-weight: 600; cursor: pointer; margin-top: 4px;
+  }
+  button[type="submit"]:hover { opacity: 0.9; }
+  .error {
+    background: var(--surface-2); border: 1px solid var(--text); border-radius: 8px;
+    padding: 10px 12px; margin-bottom: 16px; font-size: 12px; font-weight: 500; display: none;
+  }
+</style>
+</head>
+<body>
+  <div class="card">
+    <div class="top">
+      <div class="brand"><div class="brand-mark">H</div>Hyperbola</div>
+      <button type="button" class="theme-btn" onclick="toggleTheme()" id="tbtn">LIGHT</button>
+    </div>
+    <div class="sub">Masuk ke Portal Monitoring &amp; Manajemen Inverter</div>
+    <div class="error" style="display: {{error}};">Akses ditolak. Periksa username dan password Anda.</div>
+    <form action="/api/login" method="post">
+      <label>Username</label>
+      <input type="text" name="username" required autocomplete="username" placeholder="Masukkan username">
+      <label>Password</label>
+      <input type="password" name="password" required autocomplete="current-password" placeholder="Masukkan password">
+      <button type="submit">Masuk</button>
+    </form>
+    <div style="margin-top:16px;text-align:center;font-size:12px;color:var(--muted);">
+      Belum punya akun? <a href="/register" style="color:var(--text);font-weight:600;">Daftar Gratis</a> ·
+      <a href="/terms" style="color:var(--muted);">Syarat</a> ·
+      <a href="/privacy" style="color:var(--muted);">Privasi</a>
+    </div>
+  </div>
+<script>
+  const saved = localStorage.getItem('hyperbola_theme') || 'dark';
+  document.documentElement.setAttribute('data-theme', saved);
+  document.getElementById('tbtn').innerText = saved === 'dark' ? 'LIGHT' : 'DARK';
+  function toggleTheme() {
+    const cur = document.documentElement.getAttribute('data-theme');
+    const next = cur === 'dark' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', next);
+    localStorage.setItem('hyperbola_theme', next);
+    document.getElementById('tbtn').innerText = next === 'dark' ? 'LIGHT' : 'DARK';
+  }
+</script>
+</body>
+</html>
