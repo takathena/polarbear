@@ -1,0 +1,220 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id              String    @id @default(cuid())
+  name            String
+  email           String    @unique
+  passwordHash    String    // scrypt$N$r$p$salt$hash (node:crypto)
+  role            String    @default("client") // client | admin
+  locale          String    @default("id") // id | en
+  rateRpPerKwh    Float     @default(1444.7) // PLN tariff (F10, DR-26 flat per user)
+  isActive        Boolean   @default(true)
+  botToken        String?   // Telegram bot token (F-7, per user)
+  chatId          String?   // Telegram chat id
+  telegramEnabled Boolean   @default(false)
+  telegramEvents  String    @default("fault,warning,offline,low_soc")
+  createdAt       DateTime  @default(now())
+  devices         Device[]
+  sessions        Session[]
+}
+
+// Inverter communication profile (JSON file per model, repo-based per PRD DR-11)
+model Profile {
+  key          String  @id
+  vendor       String
+  model        String
+  protocol     String  @default("modbus-rtu")
+  baudrate     Int     @default(9600)
+  description  String?
+  writableJson String  // writable settings: id,label,reg,type,options,min,max,step,scale,danger,dangerNote (F-5, DR-24)
+  metricsJson  String  // register map summary (UI table)
+  decoderJson  String  // raw register decoder: input/holding maps with index,type,scale (F-4, DR-01)
+  createdAt    DateTime @default(now())
+}
+
+model Device {
+  id          String    @id @default(cuid())
+  name        String
+  serial      String?   @unique // inverter serial (opsional)
+  tokenHash   String    @unique // SHA-256 of `pb_xxx` token (DR-32)
+  tokenEnc    String    @default("") // AES-256-GCM copy for owner re-display (provisioning), never logged
+  profileKey  String
+  location    String?
+  lat         Float?
+  lon         Float?    // weather location (F-8)
+  ownerUserId String?
+  owner       User?     @relation(fields: [ownerUserId], references: [id])
+  status      String    @default("offline") // online | offline
+  lastSeenAt  DateTime?
+  createdAt   DateTime  @default(now())
+  subscription Subscription?
+  readings    Reading[]
+  alerts      Alert[]
+  settings    DeviceSettings?
+  commands    Command[]
+}
+
+model Subscription {
+  id        String   @id @default(cuid())
+  deviceId  String   @unique
+  device    Device   @relation(fields: [deviceId], references: [id])
+  plan      String   @default("monthly") // m1 | m3 | m6 | m12 | custom
+  status    String   @default("active") // active | expired | revoked
+  startsAt  DateTime
+  expiresAt DateTime
+  priceRp   Float    @default(0)
+  updatedAt DateTime @updatedAt
+}
+
+// Raw telemetry (readings hypertable equivalent; retention 30 days handled by jobs — PRD §8.2)
+model Reading {
+  id              String   @id @default(cuid())
+  deviceId        String
+  device          Device   @relation(fields: [deviceId], references: [id])
+  ts              DateTime
+  pvW             Float    @default(0)
+  loadW           Float    @default(0)
+  battW           Float    @default(0) // + discharging, - charging
+  soc             Float    @default(50)
+  gridW           Float    @default(0) // + importing from grid
+  gridV           Float    @default(0)
+  batV            Float    @default(0)
+  tempC           Float    @default(30)
+  fault           Int      @default(0)
+  pvWh            Float    @default(0) // delta energy in this interval
+  loadWh          Float    @default(0)
+  battChargeWh    Float    @default(0)
+  battDischargeWh Float    @default(0)
+  gridImportWh    Float    @default(0)
+
+  @@index([deviceId, ts])
+}
+
+// Continuous aggregate equivalent (readings_hourly)
+model HourlyEnergy {
+  id              String   @id @default(cuid())
+  deviceId        String
+  hourTs          DateTime
+  pvWh            Float    @default(0)
+  loadWh          Float    @default(0)
+  battChargeWh    Float    @default(0)
+  battDischargeWh Float    @default(0)
+  gridImportWh    Float    @default(0)
+  socAvg          Float    @default(50)
+
+  @@unique([deviceId, hourTs])
+}
+
+// Midnight register snapshot equivalent (permanent — PRD §9 daily_energy)
+model DailyEnergy {
+  id               String  @id @default(cuid())
+  deviceId         String
+  day              String  // "2026-12-02" (Asia/Jakarta, DR-33)
+  pvKwh            Float   @default(0)
+  loadKwh          Float   @default(0)
+  battChargeKwh    Float   @default(0)
+  battDischargeKwh Float   @default(0)
+  gridImportKwh    Float   @default(0)
+  hematKwh         Float   @default(0) // F10: pv + battDischarge - battCharge (clamped >= 0, DR-22)
+  weatherCondition String  @default("-")
+  cloudPct         Float   @default(50)
+
+  @@unique([deviceId, day])
+}
+
+model Alert {
+  id        String    @id @default(cuid())
+  deviceId  String
+  device    Device    @relation(fields: [deviceId], references: [id])
+  type      String // device_offline | subscription_expired | subscription_reminder | low_soc | high_temp | fault | over_load | test | info | setting_changed
+  severity  String // info | warning | critical
+  message   String
+  ts        DateTime  @default(now())
+  readAt    DateTime?
+  delivered Boolean   @default(false) // true = actually delivered via user's Telegram bot
+
+  @@index([deviceId, ts])
+}
+
+model DeviceSettings {
+  id        String   @id @default(cuid())
+  deviceId  String   @unique
+  device    Device   @relation(fields: [deviceId], references: [id])
+  values    String // JSON: current writable settings values
+  updatedAt DateTime @updatedAt
+}
+
+// Write queue server -> device (PRD §10.1: {"id","reg","value"}; DR-24 rate limit 1 cmd/10s)
+model Command {
+  id           String    @id @default(cuid())
+  deviceId     String
+  device       Device    @relation(fields: [deviceId], references: [id])
+  reg          Int
+  value        Int
+  label        String
+  oldRaw       Int?
+  oldShown     String?
+  status       String    @default("pending") // pending | sent | ack_ok | ack_fail | expired
+  detail       String?
+  createdAt    DateTime  @default(now())
+  sentAt       DateTime?
+  resultAt     DateTime?
+  resultDetail String?
+
+  @@index([deviceId, status])
+}
+
+// Insert-only audit trail (PRD §9 audit, F-1, DR-07)
+model Audit {
+  id        String   @id @default(cuid())
+  deviceId  String?
+  userId    String?
+  actor     String // "admin" | "client:<email>" | "device" | "system"
+  action    String // login_ok | login_fail | onboard | assign | renew | expire | revoke | write_setting | token_regen | token_reveal | user_create | user_reset | alert_test | ingest_reject ...
+  target    String?
+  oldVal    String?
+  newVal    String?
+  status    String   @default("ok")
+  detail    String?
+  ts        DateTime @default(now())
+
+  @@index([ts])
+}
+
+model Session {
+  id         String   @id // random 32B hex = cookie value
+  userId     String
+  user       User     @relation(fields: [userId], references: [id])
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  lastSeenAt DateTime @default(now())
+}
+
+model AppSetting {
+  key   String @id
+  value String
+}
+
+// Weather per location (F-8, per-device location via locKey "lat,lon")
+model WeatherDay {
+  id        String  @id @default(cuid())
+  locKey    String  @default("global")
+  day       String
+  cloudPct  Float
+  condition String // clear | partly | cloudy | rain
+  tempMinC  Float
+  tempMaxC  Float
+  humidity  Float   @default(70)
+  windKph   Float   @default(0)
+  precipMm  Float   @default(0)
+  forecast  Boolean @default(false) // true = upcoming forecast, false = recorded
+
+  @@unique([locKey, day])
+}

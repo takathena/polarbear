@@ -1,5 +1,19 @@
-# Contoh Caddyfile untuk HTTPS otomatis (Let's Encrypt)
-# Ganti domain.anda.com dengan domain Anda, lalu set TRUST_PROXY=true & SECURE_COOKIES=true di .env
-domain.anda.com {
-    reverse_proxy hyperbola:8000
+# Caddy — HTTPS otomatis (Let's Encrypt). Ganti YOUR_DOMAIN.COM dengan domain Anda,
+# lalu arahkan DNS A record domain ke IP VPS ini.
+# Komponen backend tidak diubah: Caddy hanya meneruskan ke app:3000.
+
+YOUR_DOMAIN.COM {
+	encode gzip
+
+	reverse_proxy app:3000 {
+		header_up Host {host}
+		header_up X-Forwarded-For {remote_host}
+		header_up X-Forwarded-Proto {scheme}
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+	}
 }

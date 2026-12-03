@@ -1,56 +1,37 @@
+# PolarBear — compose produksi: app + (opsional) Caddy HTTPS
+# Pakai: docker compose up -d        (app saja, port 3000)
+#        docker compose --profile https up -d   (dengan Caddy, port 80/443)
 services:
-  postgres:
-    image: postgres:16-alpine
-    container_name: hyperbola-postgres
-    environment:
-      POSTGRES_DB: ${POSTGRES_DB:-hyperbola}
-      POSTGRES_USER: ${POSTGRES_USER:-hyperbola}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-hyperbola_secret}
-    volumes:
-      - pg_data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-hyperbola}"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-    restart: unless-stopped
-
-  influxdb:
-    image: influxdb:2.7-alpine
-    container_name: hyperbola-influxdb
-    environment:
-      DOCKER_INFLUXDB_INIT_MODE: setup
-      DOCKER_INFLUXDB_INIT_USERNAME: ${INFLUX_ADMIN_USER:-admin}
-      DOCKER_INFLUXDB_INIT_PASSWORD: ${INFLUX_ADMIN_PASS:-admin12345}
-      DOCKER_INFLUXDB_INIT_ORG: ${INFLUX_ORG:-hyperbola}
-      DOCKER_INFLUXDB_INIT_BUCKET: ${INFLUX_BUCKET:-telemetry}
-      DOCKER_INFLUXDB_INIT_ADMIN_TOKEN: ${INFLUX_TOKEN:-hyperbola_influx_token_change_me}
-    volumes:
-      - influx_data:/var/lib/influxdb2
-    healthcheck:
-      test: ["CMD", "influx", "ping"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-    restart: unless-stopped
-
-  hyperbola:
+  app:
     build: .
-    container_name: hyperbola-api
-    depends_on:
-      postgres:
-        condition: service_healthy
-      influxdb:
-        condition: service_healthy
-    ports:
-      - "${SERVER_PORT:-8000}:8000"
-    env_file:
-      - .env
-    environment:
-      DATABASE_URL: postgres://${POSTGRES_USER:-hyperbola}:${POSTGRES_PASSWORD:-hyperbola_secret}@postgres:5432/${POSTGRES_DB:-hyperbola}
-      INFLUX_URL: http://influxdb:8086
+    container_name: polarbear-app
     restart: unless-stopped
+    environment:
+      DATABASE_URL: file:/data/polarbear.db
+      APP_SECRET: ${APP_SECRET:-ubah-dengan-string-acak-panjang}
+      SERVER_URL: ${SERVER_URL:-http://localhost:3000}
+      DISABLE_JOBS: "0"
+      FORCE_INSECURE_COOKIE: ${FORCE_INSECURE_COOKIE:-1}  # set 0 saat di belakang HTTPS
+    volumes:
+      - ./data:/data
+    ports:
+      - "3000:3000"
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: polarbear-caddy
+    profiles: ["https"]
+    restart: unless-stopped
+    depends_on:
+      - app
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
 
 volumes:
-  pg_data:
-  influx_data:
+  caddy_data:
+  caddy_config:

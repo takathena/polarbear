@@ -1,0 +1,565 @@
+"use client";
+// Devices view: cards grid + detail sheet (live stats, token reveal, writable settings 2 seksi DR-24, register map)
+import { useEffect, useMemo, useState } from "react";
+import { toast } from "sonner";
+import {
+  RadioTower, MapPin, User, BatteryMedium, Sun, Home, Thermometer, KeyRound, Copy, Check,
+  AlertTriangle, SlidersHorizontal, ChevronDown, Lock, Eye, EyeOff, RefreshCw, History,
+} from "lucide-react";
+import {
+  Card, CardContent, CardHeader, CardTitle,
+} from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Slider } from "@/components/ui/slider";
+import { Switch } from "@/components/ui/switch";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
+  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { useStore } from "@/lib/store";
+import { t, type DictKey } from "@/lib/i18n";
+import {
+  pbGet, pbPost, fmtW, fmtPct, timeAgo, daysUntil, fmtDate, fmtRp, fmtDateTime,
+  type DeviceRow, type ProfileWritable, type Lang,
+} from "@/lib/pb";
+
+function CopyBtn({ text, lang }: { text: string; lang: Lang }) {
+  const [ok, setOk] = useState(false);
+  return (
+    <Button
+      variant="ghost" size="icon" className="h-7 w-7 rounded-full"
+      aria-label={t(lang, "copy")}
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(text);
+          setOk(true); toast.success(t(lang, "copied"));
+          setTimeout(() => setOk(false), 1600);
+        } catch { toast.error("Clipboard unavailable"); }
+      }}
+    >
+      {ok ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+    </Button>
+  );
+}
+
+function DaysRing({ days, total = 180 }: { days: number; total?: number }) {
+  const pct = Math.max(0, Math.min(1, days / total));
+  const r = 15, circ = 2 * Math.PI * r;
+  return (
+    <svg width="38" height="38" viewBox="0 0 38 38" aria-hidden>
+      <circle cx="19" cy="19" r={r} fill="none" stroke="var(--muted)" strokeWidth="3.5" />
+      <circle
+        cx="19" cy="19" r={r} fill="none" stroke="currentColor" strokeWidth="3.5"
+        strokeDasharray={circ} strokeDashoffset={circ * (1 - pct)}
+        strokeLinecap="round" transform="rotate(-90 19 19)"
+      />
+      <text x="19" y="22" textAnchor="middle" fontSize="10" fontWeight="600" fill="currentColor">{days}</text>
+    </svg>
+  );
+}
+
+type CmdRow = { id: string; label: string; value: number; status: string; oldShown?: string | null; resultDetail?: string | null; createdAt?: string; resultAt?: string | null };
+
+function SettingRow({
+  w, value, onApply, lang,
+}: {
+  w: ProfileWritable; value: string | number | boolean | undefined;
+  onApply: (w: ProfileWritable, v: string | number | boolean) => void; lang: Lang;
+}) {
+  const [draft, setDraft] = useState<string | number | boolean>(value ?? "");
+  useEffect(() => setDraft(value ?? ""), [value]);
+  const changed = String(draft) !== String(value ?? "");
+
+  return (
+    <div className="flex items-center justify-between gap-3 py-1">
+      <div className="flex items-center gap-1.5 text-sm min-w-0">
+        <span className="truncate">{w.label}</span>
+        {w.danger && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span className="inline-flex items-center rounded-full border border-border px-1.5 py-px text-[9px] font-semibold uppercase text-destructive cursor-help shrink-0">
+                {t(lang, "dangerSetting")}
+              </span>
+            </TooltipTrigger>
+            <TooltipContent side="top" className="max-w-56 text-xs">{w.dangerNote}</TooltipContent>
+          </Tooltip>
+        )}
+      </div>
+      <div className="flex items-center gap-2 shrink-0">
+        {w.options ? (
+          <Select value={String(draft)} onValueChange={(v) => setDraft(v)}>
+            <SelectTrigger className="h-8 rounded-full text-xs w-36">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {w.options.map((o) => <SelectItem key={o} value={o}>{o}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        ) : w.type === "bool" ? (
+          <Switch
+            checked={draft === true || draft === "true"}
+            onCheckedChange={(v) => setDraft(v)}
+          />
+        ) : (
+          <div className="flex items-center gap-2">
+            <Slider
+              className="w-24"
+              min={w.min ?? 0} max={w.max ?? 100} step={w.step ?? 1}
+              value={[Number(draft) || w.min || 0]}
+              onValueChange={(v) => setDraft(v[0])}
+            />
+            <span className="text-xs tabular-nums w-7 text-right">{String(draft)}</span>
+          </div>
+        )}
+        <Button size="sm" variant={changed ? "default" : "outline"} className="rounded-full text-[11px] h-8 px-3"
+          disabled={!changed}
+          onClick={() => onApply(w, draft)}>
+          {t(lang, "applyBtn")}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function WritableSettings({ device, lang }: { device: DeviceRow; lang: Lang }) {
+  const { profiles, bumpRefresh } = useStore();
+  const profile = profiles.find((p) => p.key === device.profileKey);
+  const [values, setValues] = useState<Record<string, string | number | boolean>>({});
+  const [pending, setPending] = useState<CmdRow[]>([]);
+  const [recent, setRecent] = useState<CmdRow[]>([]);
+  const [confirmSpec, setConfirmSpec] = useState<{ w: ProfileWritable; v: string | number | boolean } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const reload = () => {
+    pbGet<{ values: Record<string, string | number | boolean>; pending: CmdRow[]; recent: CmdRow[] }>(
+      `/api/device-settings?deviceId=${device.id}`
+    ).then((d) => {
+      setValues(d.values);
+      setPending(d.pending ?? []);
+      setRecent(d.recent ?? []);
+    }).catch(() => {});
+  };
+  useEffect(() => { reload(); }, [device.id]);
+
+  if (!profile || profile.writable.length === 0) {
+    return (
+      <div className="flex items-start gap-2 rounded-xl border border-dashed border-border p-3 text-xs text-muted-foreground">
+        <Lock className="h-3.5 w-3.5 mt-0.5 shrink-0" />
+        {t(lang, "noWritable")}
+      </div>
+    );
+  }
+
+  const send = async (w: ProfileWritable, v: string | number | boolean, confirmDanger = false) => {
+    setBusy(true);
+    try {
+      const r = await fetch("/api/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ deviceId: device.id, key: w.id, value: v, confirmDanger }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (r.ok) {
+        toast.success(t(lang, "appliedQueued"));
+        reload();
+        bumpRefresh();
+      } else if (r.status === 428) {
+        setConfirmSpec({ w, v });
+      } else if (r.status === 429) {
+        toast.error(t(lang, "rateLimitedMsg"));
+      } else if (r.status === 409) {
+        toast.error(t(lang, "queueBusyMsg"));
+      } else if (r.status === 400) {
+        toast.error(`${t(lang, "outOfRangeMsg")}${j?.detail ? `: ${j.detail}` : ""}`);
+      } else {
+        toast.error(`${r.status}`);
+      }
+    } catch {
+      toast.error(lang === "id" ? "Gagal mengirim perintah" : "Failed to send command");
+    }
+    setBusy(false);
+  };
+
+  const common = profile.writable.filter((w) => !w.danger);
+  const danger = profile.writable.filter((w) => w.danger);
+
+  const statusChip = (s: string) => {
+    const map: Record<string, [DictKey, string]> = {
+      pending: ["cmdStatusPending", "text-muted-foreground"],
+      sent: ["cmdStatusSent", "text-foreground"],
+      ack_ok: ["cmdStatusAckOk", "text-foreground"],
+      ack_fail: ["cmdStatusAckFail", "text-destructive"],
+      expired: ["cmdStatusExpired", "text-muted-foreground"],
+    };
+    const [k, cls] = map[s] ?? ["cmdStatusPending", "text-muted-foreground"];
+    return <Badge variant="outline" className={`rounded-full text-[9px] ${cls}`}>{t(lang, k)}</Badge>;
+  };
+
+  return (
+    <TooltipProvider delayDuration={80}>
+      <div className="space-y-4">
+        {common.length > 0 && (
+          <div>
+            <div className="text-[10px] font-semibold tracking-widest uppercase text-muted-foreground/70 mb-1.5">{t(lang, "sectionCommon")}</div>
+            <div className="divide-y divide-border/60 rounded-xl border border-border px-3">
+              {common.map((w) => (
+                <SettingRow key={w.id} w={w} lang={lang} value={values[w.id]} onApply={(w, v) => send(w, v)} />
+              ))}
+            </div>
+          </div>
+        )}
+
+        {danger.length > 0 && (
+          <div>
+            <div className="text-[10px] font-semibold tracking-widest uppercase text-destructive/80 mb-1.5 flex items-center gap-1">
+              <AlertTriangle className="h-3 w-3" />{t(lang, "sectionDanger")}
+            </div>
+            <div className="divide-y divide-border/60 rounded-xl border border-border px-3">
+              {danger.map((w) => (
+                <SettingRow key={w.id} w={w} lang={lang} value={values[w.id]} onApply={(w, v) => send(w, v)} />
+              ))}
+            </div>
+          </div>
+        )}
+
+        {(pending.length > 0 || recent.length > 0) && (
+          <Collapsible>
+            <CollapsibleTrigger className="flex w-full items-center justify-between rounded-xl border border-border px-3 py-2 text-xs font-medium hover:bg-muted/50">
+              <span className="inline-flex items-center gap-1.5"><History className="h-3.5 w-3.5" />{t(lang, "cmdRecent")}</span>
+              <span className="inline-flex items-center gap-2 text-[10px] text-muted-foreground">
+                {pending.length > 0 && <span>{pending.length} {t(lang, "cmdPending")}</span>}
+                <ChevronDown className="h-3.5 w-3.5" />
+              </span>
+            </CollapsibleTrigger>
+            <CollapsibleContent>
+              <div className="mt-2 space-y-1.5">
+                {[...pending, ...recent].map((c) => (
+                  <div key={c.id} className="flex items-center justify-between gap-2 rounded-lg bg-muted/40 px-2.5 py-1.5 text-[11px]">
+                    <span className="font-medium truncate">{c.label}</span>
+                    <span className="text-muted-foreground tabular-nums">{c.oldShown ? `${c.oldShown} → ` : ""}{c.value}</span>
+                    {statusChip(c.status)}
+                  </div>
+                ))}
+              </div>
+            </CollapsibleContent>
+          </Collapsible>
+        )}
+
+        {/* modal konfirmasi danger (DR-24): tampilkan old/new */}
+        <AlertDialog open={!!confirmSpec} onOpenChange={(o) => !o && setConfirmSpec(null)}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle className="flex items-center gap-2">
+                <AlertTriangle className="h-4 w-4 text-destructive" /> {t(lang, "cmdConfirmTitle")}
+              </AlertDialogTitle>
+              <AlertDialogDescription>
+                {confirmSpec?.w.dangerNote} {t(lang, "cmdConfirmBody")}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            {confirmSpec && (
+              <div className="rounded-xl border border-border p-3 text-sm grid grid-cols-2 gap-3 text-center">
+                <div>
+                  <div className="text-[10px] text-muted-foreground mb-1">{t(lang, "cmdOld")}</div>
+                  <div className="font-semibold">{String(values[confirmSpec.w.id] ?? "-")}</div>
+                </div>
+                <div>
+                  <div className="text-[10px] text-muted-foreground mb-1">{t(lang, "cmdNew")}</div>
+                  <div className="font-semibold">{String(confirmSpec.v)}</div>
+                </div>
+              </div>
+            )}
+            <AlertDialogFooter>
+              <AlertDialogCancel className="rounded-full">{t(lang, "cancel")}</AlertDialogCancel>
+              <AlertDialogAction className="rounded-full bg-destructive text-white hover:bg-destructive/90"
+                disabled={busy}
+                onClick={() => {
+                  if (confirmSpec) send(confirmSpec.w, confirmSpec.v, true);
+                  setConfirmSpec(null);
+                }}>
+                {t(lang, "applyBtn")}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      </div>
+    </TooltipProvider>
+  );
+}
+
+function TokenBox({ device, lang }: { device: DeviceRow; lang: Lang }) {
+  const [revealed, setRevealed] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const reveal = async () => {
+    setBusy(true);
+    try {
+      const r = await pbPost<{ token: string }>("/api/admin", { action: "reveal-token", deviceId: device.id });
+      setRevealed(r.token);
+    } catch { toast.error("Failed"); }
+    setBusy(false);
+  };
+  const regen = async () => {
+    if (!window.confirm(lang === "id" ? "Ganti token? Token lama langsung tidak berlaku." : "Regenerate token? The old token is revoked immediately.")) return;
+    setBusy(true);
+    try {
+      const r = await pbPost<{ token: string }>("/api/admin", { action: "regenerate-token", deviceId: device.id });
+      setRevealed(r.token);
+      toast.warning(t(lang, "tokenRegenerated"));
+    } catch { toast.error("Failed"); }
+    setBusy(false);
+  };
+
+  return (
+    <div className="rounded-xl border border-border p-3 space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs font-medium flex items-center gap-1.5"><KeyRound className="h-3 w-3" />{t(lang, "deviceToken")}</span>
+        <div className="flex items-center gap-1">
+          {revealed ? (
+            <>
+              <CopyBtn text={revealed} lang={lang} />
+              <Button variant="ghost" size="icon" className="h-7 w-7 rounded-full" onClick={() => setRevealed(null)} aria-label={t(lang, "hideToken")}>
+                <EyeOff className="h-3.5 w-3.5" />
+              </Button>
+            </>
+          ) : (
+            <Button variant="ghost" size="sm" className="rounded-full text-[11px] h-7" disabled={busy} onClick={reveal}>
+              <Eye className="h-3 w-3 mr-1" />{t(lang, "revealToken")}
+            </Button>
+          )}
+          <Button variant="ghost" size="sm" className="rounded-full text-[11px] h-7" disabled={busy} onClick={regen}>
+            <RefreshCw className="h-3 w-3 mr-1" />{t(lang, "regenerateToken")}
+          </Button>
+        </div>
+      </div>
+      <code className="block rounded-lg bg-muted px-2.5 py-1.5 font-mono text-[11px] break-all select-all">
+        {revealed ?? device.tokenMask}
+      </code>
+      <p className="text-[10px] text-muted-foreground leading-relaxed">{t(lang, "tokenShownOnceNote")}</p>
+    </div>
+  );
+}
+
+function DeviceDetail({ device, lang, open, onOpenChange }: { device: DeviceRow; lang: Lang; open: boolean; onOpenChange: (o: boolean) => void }) {
+  const { session, profiles, refreshTick } = useStore();
+  const [live, setLive] = useState(device.latest ?? null);
+  const isOwner = session?.role === "admin";
+  const profile = profiles.find((p) => p.key === device.profileKey);
+
+  useEffect(() => {
+    if (!open) return;
+    let alive = true;
+    pbGet<{ devices: DeviceRow[] }>("/api/devices").then((d) => {
+      if (!alive) return;
+      const me = d.devices.find((x) => x.id === device.id);
+      if (me) setLive(me.latest ?? null);
+    }).catch(() => {});
+    return () => { alive = false; };
+  }, [open, device.id, refreshTick]);
+
+  const sub = device.subscription;
+  const daysLeft = sub ? (sub.daysLeft ?? daysUntil(sub.expiresAt)) : null;
+
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent className="w-full sm:max-w-lg overflow-y-auto p-0" style={{ scrollbarWidth: "thin" }}>
+        <SheetHeader className="px-5 pt-5 pb-3 border-b">
+          <SheetTitle className="flex items-center gap-2 text-base">
+            {device.name}
+            <Badge variant="outline" className="rounded-full text-[10px] font-semibold">
+              {device.status === "online" ? t(lang, "online") : t(lang, "offline")}
+            </Badge>
+          </SheetTitle>
+          <SheetDescription className="text-xs">
+            {profile?.vendor} {profile?.model} · {device.serial || "—"}
+          </SheetDescription>
+        </SheetHeader>
+
+        <div className="px-5 py-4 space-y-5">
+          {/* live stats */}
+          {live ? (
+            <div className="grid grid-cols-3 gap-2">
+              {[
+                { icon: <Sun className="h-3 w-3" />, l: "PV", v: `${fmtW(live.pvW)} W` },
+                { icon: <Home className="h-3 w-3" />, l: t(lang, "loadPower"), v: `${fmtW(live.loadW)} W` },
+                { icon: <BatteryMedium className="h-3 w-3" />, l: "SOC", v: fmtPct(live.soc) },
+                { icon: <BatteryMedium className="h-3 w-3" />, l: t(lang, "battery"), v: `${live.battW >= 0 ? "+" : "−"}${fmtW(Math.abs(live.battW))} W` },
+                { icon: <RadioTower className="h-3 w-3" />, l: t(lang, "grid"), v: `${fmtW(Math.max(0, live.gridW))} W` },
+                { icon: <Thermometer className="h-3 w-3" />, l: t(lang, "temp"), v: `${live.tempC}°C` },
+              ].map((s) => (
+                <div key={s.l} className="rounded-xl border border-border p-2.5">
+                  <div className="flex items-center gap-1 text-[10px] text-muted-foreground">{s.icon}{s.l}</div>
+                  <div className="text-sm font-semibold tabular-nums mt-0.5">{s.v}</div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="rounded-xl border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
+              {t(lang, "awaitingProvision")}
+            </div>
+          )}
+
+          {/* info rows */}
+          <div className="space-y-2 text-sm">
+            {[
+              [t(lang, "location"), device.location ?? "-"],
+              [t(lang, "owner"), device.owner?.name ?? t(lang, "unassigned")],
+              [t(lang, "lastSeen"), device.lastSeenAt ? timeAgo(device.lastSeenAt) : t(lang, "devicesNever")],
+            ].map(([k, v]) => (
+              <div key={k} className="flex justify-between gap-3">
+                <span className="text-muted-foreground text-xs flex items-center gap-1.5">{k}</span>
+                <span className="text-xs font-medium">{v}</span>
+              </div>
+            ))}
+          </div>
+
+          {/* subscription */}
+          <div className="rounded-xl border border-border p-3 flex items-center justify-between gap-3">
+            <div className="text-xs space-y-1">
+              <div className="flex items-center gap-2">
+                <span className="font-semibold">{sub ? (t(lang, (`plan${sub.plan.toUpperCase()}` as DictKey)) || sub.plan) : t(lang, "noSubscription")}</span>
+                {sub && (
+                  <Badge variant="outline" className={`rounded-full text-[9px] ${sub.status === "active" ? "" : "text-destructive"}`}>
+                    {sub.status === "active" ? t(lang, "active") : t(lang, "expired")}
+                  </Badge>
+                )}
+              </div>
+              {sub && (
+                <div className="text-muted-foreground">
+                  {t(lang, "expires")}: {fmtDate(sub.expiresAt)} · {fmtRp(sub.priceRp)}
+                </div>
+              )}
+            </div>
+            {daysLeft !== null && <DaysRing days={Math.max(0, daysLeft)} />}
+          </div>
+
+          {/* token (admin only, reveal-once + audit) */}
+          {isOwner && <TokenBox device={device} lang={lang} />}
+
+          {/* writable settings */}
+          <div>
+            <div className="text-xs font-semibold mb-2">{t(lang, "writableSettings")}</div>
+            <WritableSettings device={device} lang={lang} />
+          </div>
+
+          {/* register map */}
+          {profile && profile.metrics.length > 0 && (
+            <Collapsible>
+              <CollapsibleTrigger className="flex w-full items-center justify-between rounded-xl border border-border px-3 py-2 text-xs font-medium hover:bg-muted/50">
+                {t(lang, "regMap")}
+                <ChevronDown className="h-3.5 w-3.5" />
+              </CollapsibleTrigger>
+              <CollapsibleContent>
+                <div className="mt-2 rounded-xl border border-border overflow-hidden">
+                  <table className="w-full text-[11px]">
+                    <thead className="bg-muted/60">
+                      <tr>
+                        <th className="text-left px-2.5 py-1.5 font-medium">{t(lang, "register")}</th>
+                        <th className="text-left px-2.5 py-1.5 font-medium">Unit</th>
+                        <th className="text-left px-2.5 py-1.5 font-medium">{t(lang, "access")}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {profile.metrics.map((m) => (
+                        <tr key={m.name} className="border-t border-border">
+                          <td className="px-2.5 py-1.5 font-mono">{m.register}</td>
+                          <td className="px-2.5 py-1.5">{m.unit}</td>
+                          <td className="px-2.5 py-1.5">{m.access}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </CollapsibleContent>
+            </Collapsible>
+          )}
+        </div>
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+export function DevicesView({ lang }: { lang: Lang }) {
+  const { devices, refreshTick, session } = useStore();
+  const [openId, setOpenId] = useState<string | null>(null);
+  const isOwner = session?.role === "admin";
+
+  const visible = useMemo(
+    () => devices.filter((d) => isOwner || d.owner?.id === session?.id),
+    [devices, session, isOwner]
+  );
+
+  if (!visible.length) {
+    return (
+      <div className="grid place-items-center py-24 text-center">
+        <RadioTower className="h-10 w-10 text-muted-foreground/40" />
+        <p className="mt-3 text-sm text-muted-foreground">
+          {isOwner ? (lang === "id" ? "Belum ada perangkat — mulai dari Admin → Onboarding." : "No devices yet — start from Admin → Onboarding.") : (lang === "id" ? "Belum ada perangkat yang ditugaskan ke Anda." : "No devices assigned to you yet.")}
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+      {visible.map((d) => {
+        const daysLeft = d.subscription ? (d.subscription.daysLeft ?? daysUntil(d.subscription.expiresAt)) : null;
+        const expired = d.subscription?.status !== "active";
+        return (
+          <button key={d.id} onClick={() => setOpenId(d.id)} className="text-left">
+            <Card className={`rounded-2xl shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all h-full ${expired ? "opacity-95" : ""}`}>
+              <CardHeader className="pb-2 flex-row items-start justify-between space-y-0">
+                <div>
+                  <CardTitle className="text-sm font-semibold">{d.name}</CardTitle>
+                  <div className="text-[11px] text-muted-foreground mt-0.5 flex items-center gap-1">
+                    <MapPin className="h-3 w-3" /> {d.location ?? "-"}
+                  </div>
+                </div>
+                <span className="inline-flex items-center gap-1.5 text-[10px] font-medium">
+                  <span className={`h-1.5 w-1.5 rounded-full ${d.status === "online" ? "bg-foreground animate-pulse" : "bg-muted-foreground/40"}`} />
+                  {d.status === "online" ? t(lang, "online") : t(lang, "offline")}
+                </span>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <div className="grid grid-cols-3 gap-2 text-center">
+                  <div className="rounded-lg bg-muted/50 py-1.5">
+                    <div className="text-[10px] text-muted-foreground">PV</div>
+                    <div className="text-xs font-semibold tabular-nums">{d.latest ? `${fmtW(d.latest.pvW)}W` : "-"}</div>
+                  </div>
+                  <div className="rounded-lg bg-muted/50 py-1.5">
+                    <div className="text-[10px] text-muted-foreground">{t(lang, "loadPower")}</div>
+                    <div className="text-xs font-semibold tabular-nums">{d.latest ? `${fmtW(d.latest.loadW)}W` : "-"}</div>
+                  </div>
+                  <div className="rounded-lg bg-muted/50 py-1.5">
+                    <div className="text-[10px] text-muted-foreground">SOC</div>
+                    <div className="text-xs font-semibold tabular-nums">{d.latest ? fmtPct(d.latest.soc) : "-"}</div>
+                  </div>
+                </div>
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="flex items-center gap-1 text-muted-foreground">
+                    <User className="h-3 w-3" />{d.owner?.name ?? t(lang, "unassigned")}
+                  </span>
+                  {d.subscription ? (
+                    <span className={`inline-flex items-center gap-1.5 font-medium ${expired ? "text-destructive" : ""}`}>
+                      {expired ? t(lang, "expired") : `${daysLeft} ${t(lang, "daysLeft")}`}
+                      <DaysRing days={Math.max(0, daysLeft ?? 0)} total={d.subscription.plan === "m3" ? 90 : 180} />
+                    </span>
+                  ) : (
+                    <Badge variant="outline" className="rounded-full text-[10px]">{t(lang, "noSubscription")}</Badge>
+                  )}
+                </div>
+              </CardContent>
+            </Card>
+          </button>
+        );
+      })}
+      {visible.filter((d) => d.id === openId).map((d) => (
+        <DeviceDetail key={d.id} device={d} lang={lang} open={true} onOpenChange={(o) => !o && setOpenId(null)} />
+      ))}
+    </div>
+  );
+}
