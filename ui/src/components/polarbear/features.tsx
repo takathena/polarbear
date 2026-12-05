@@ -1,0 +1,716 @@
+"use client";
+// Fitur v1.1 sisi client (FEATURE-PLAN): B4 Perbandingan, B2 Progres & Lencana,
+// C2 Grup Perangkat, C1+C3+C4+B3 di halaman Integrasi (Telegram, share link,
+// API key, webhook, preferensi notifikasi).
+import { useCallback, useEffect, useState } from "react";
+import { toast } from "sonner";
+import {
+  Copy, Check, Plus, Trash2, Flame, Trophy, Target, Send, Link2, KeyRound,
+  Webhook, Share2, BellRing, RefreshCw, Printer, Sparkles, Unplug, Layers,
+} from "lucide-react";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import Plot from "@/components/polarbear/plotly";
+import { Sparkline, Meter } from "@/components/polarbear/viz";
+import { useStore } from "@/lib/store";
+import {
+  pbGet, pbPost, pbDelete, fmtKwh, fmtRp, fmtDate,
+  type DeviceRow, type Lang,
+} from "@/lib/pb";
+
+const L = (lang: Lang, id: string, en: string) => (lang === "id" ? id : en);
+
+function monthsBack(n = 13): string[] {
+  const out: string[] = [];
+  const d = new Date();
+  for (let i = 0; i < n; i++) {
+    const m = new Date(d.getFullYear(), d.getMonth() - i, 1);
+    out.push(`${m.getFullYear()}-${String(m.getMonth() + 1).padStart(2, "0")}`);
+  }
+  return out;
+}
+
+// ------------------------------------------------------------------
+// B4 — Perbandingan bulanan
+// ------------------------------------------------------------------
+type CompareData = {
+  device: { id: string; name: string };
+  month: string; prevMonth: string; partial: boolean; alignedDays: number;
+  current: { day: number; pvKwh: number; loadKwh: number; hematKwh: number; weather: string }[];
+  prev: { day: number; pvKwh: number; loadKwh: number; hematKwh: number; weather: string }[];
+  summary: { pvPct: number | null; loadPct: number | null; hematPct: number | null; pvNow: number; pvPrev: number; loadNow: number; loadPrev: number; hematNow: number; hematPrev: number };
+  best: { day: string; hematKwh: number; weather: string }[];
+  worst: { day: string; hematKwh: number; weather: string }[];
+};
+
+export function CompareView({ lang }: { lang: Lang }) {
+  const { devices, selectedDeviceId, setSelectedDeviceId, session } = useStore();
+  const visible = devices.filter((d) => session?.role === "admin" || d.owner?.id === session?.id);
+  const [month, setMonth] = useState(monthsBack()[0]);
+  const [data, setData] = useState<CompareData | null>(null);
+  const [metric, setMetric] = useState<"pvKwh" | "loadKwh" | "hematKwh">("hematKwh");
+
+  useEffect(() => {
+    if (!selectedDeviceId) return;
+    let alive = true;
+    pbGet<CompareData>(`/api/compare?deviceId=${selectedDeviceId}&month=${month}`)
+      .then((d) => alive && setData(d))
+      .catch(() => alive && setData(null));
+    return () => { alive = false; };
+  }, [selectedDeviceId, month]);
+
+  const metricLabel = { pvKwh: "PV", loadKwh: L(lang, "Beban", "Load"), hematKwh: L(lang, "Hemat", "Savings") }[metric];
+  const traces = [
+    {
+      x: data?.current.map((d) => d.day) ?? [], y: data?.current.map((d) => d[metric]) ?? [],
+      name: data?.month ?? "", type: "scatter", mode: "lines+markers", line: { width: 2.5 },
+    },
+    {
+      x: data?.prev.map((d) => d.day) ?? [], y: data?.prev.map((d) => d[metric]) ?? [],
+      name: data?.prevMonth ?? "", type: "scatter", mode: "lines", line: { width: 1.8, dash: "dot" },
+    },
+  ];
+
+  const pctChip = (v: number | null) => {
+    if (v === null || v === undefined) return <Badge variant="outline">-</Badge>;
+    const up = v >= 0;
+    return (
+      <Badge variant="outline" className={up ? "text-emerald-600 dark:text-emerald-400" : "text-red-600 dark:text-red-400"}>
+        {up ? "▲" : "▼"} {Math.abs(v).toFixed(0)}%
+      </Badge>
+    );
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="w-44">
+          <Select value={selectedDeviceId ?? undefined} onValueChange={setSelectedDeviceId}>
+            <SelectTrigger className="h-9 rounded-xl text-xs"><SelectValue placeholder={L(lang, "Pilih perangkat", "Select device")} /></SelectTrigger>
+            <SelectContent>{visible.map((d) => <SelectItem key={d.id} value={d.id}>{d.name}</SelectItem>)}</SelectContent>
+          </Select>
+        </div>
+        <div className="w-36">
+          <Select value={month} onValueChange={setMonth}>
+            <SelectTrigger className="h-9 rounded-xl text-xs"><SelectValue /></SelectTrigger>
+            <SelectContent>{monthsBack().map((m) => <SelectItem key={m} value={m}>{m}</SelectItem>)}</SelectContent>
+          </Select>
+        </div>
+        {data?.partial && (
+          <Badge variant="outline" className="text-[11px]">
+            {L(lang, `adil: ${data.alignedDays} hari pertama saja`, `fair: first ${data.alignedDays} days only`)}
+          </Badge>
+        )}
+      </div>
+
+      {!data ? (
+        <Skeleton className="h-72 rounded-2xl" />
+      ) : (
+        <>
+          <div className="grid gap-3 md:grid-cols-3">
+            {(["pvKwh", "loadKwh", "hematKwh"] as const).map((m) => {
+              const nowV = m === "pvKwh" ? data.summary.pvNow : m === "loadKwh" ? data.summary.loadNow : data.summary.hematNow;
+              const prevV = m === "pvKwh" ? data.summary.pvPrev : m === "loadKwh" ? data.summary.loadPrev : data.summary.hematPrev;
+              const pctV = m === "pvKwh" ? data.summary.pvPct : m === "loadKwh" ? data.summary.loadPct : data.summary.hematPct;
+              const label = m === "pvKwh" ? "PV" : m === "loadKwh" ? L(lang, "Beban", "Load") : L(lang, "Hemat", "Savings");
+              const tone = m === "pvKwh" ? "var(--solar)" : m === "loadKwh" ? "var(--battery)" : "var(--energy)";
+              const series = data.current.map((d) => d[m]);
+              return (
+                <button
+                  key={m}
+                  onClick={() => setMetric(m)}
+                  className={`pb-card group relative overflow-hidden p-4 text-left transition-all ${m === metric ? "ring-1 ring-energy/50" : ""}`}
+                >
+                  <div className="absolute inset-x-0 top-0 h-0.5 opacity-80" style={{ background: `linear-gradient(90deg, ${tone}, transparent)` }} />
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+                        <span className="h-1.5 w-1.5 rounded-full" style={{ background: tone }} />{label}
+                      </div>
+                      <div className="stat-num mt-1.5 text-2xl font-bold leading-none" style={{ color: tone }}>{fmtKwh(nowV)}<span className="ml-1 text-xs font-medium text-muted-foreground">kWh</span></div>
+                      <div className="mt-1 text-[11px] text-muted-foreground">{L(lang, "vs", "vs")} {fmtKwh(prevV)} kWh</div>
+                    </div>
+                    <div className="shrink-0 opacity-90 transition-opacity group-hover:opacity-100">
+                      <Sparkline data={series} color={tone} width={84} height={38} />
+                    </div>
+                  </div>
+                  <div className="mt-3 flex items-center justify-between">
+                    {pctChip(pctV)}
+                    <span className="text-[10px] font-medium text-muted-foreground">
+                      {m === metric ? L(lang, "sedang ditampilkan", "shown in chart") : L(lang, "lihat grafik", "view chart")}
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          <Card>
+            <CardHeader className="pb-0"><CardTitle className="text-sm">{metricLabel} — {data.month} vs {data.prevMonth}</CardTitle></CardHeader>
+            <CardContent><Plot data={traces} height={300} /></CardContent>
+          </Card>
+
+          <div className="grid gap-4 md:grid-cols-2">
+            {([["best", L(lang, "5 hari terbaik", "Best 5 days")], ["worst", L(lang, "5 hari terlemah", "Worst 5 days")]] as const).map(([key, label]) => (
+              <Card key={key}>
+                <CardHeader className="pb-2"><CardTitle className="text-sm">{label}</CardTitle></CardHeader>
+                <CardContent className="space-y-1.5">
+                  {(data[key] as { day: string; hematKwh: number; weather: string }[]).length === 0 && (
+                    <p className="text-xs text-muted-foreground">{L(lang, "Belum ada data bulan ini.", "No data this month yet.")}</p>
+                  )}
+                  {(data[key] as { day: string; hematKwh: number; weather: string }[]).map((r) => (
+                    <div key={r.day} className="flex items-center justify-between text-sm border-b border-border/60 pb-1.5 last:border-0">
+                      <span>{fmtDate(r.day)}</span>
+                      <span className="flex items-center gap-2">
+                        <Badge variant="outline" className="text-[10px]">{r.weather}</Badge>
+                        <span className="font-medium">{fmtKwh(r.hematKwh)} kWh</span>
+                      </span>
+                    </div>
+                  ))}
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------
+// B2 — Progres & Lencana
+// ------------------------------------------------------------------
+type GoalsData = {
+  device: { id: string; name: string };
+  goalKwh: number; goalAuto: boolean; dailyTargetKwh: number;
+  monthTotalKwh: number; todayHematKwh: number; streak: number;
+  days: { day: string; hematKwh: number; targetKwh: number; state: string }[];
+  badges: { code: string; label: string; unlockedAt: string }[];
+  badgeCatalog: { code: string; label: string }[];
+};
+
+export function ProgressView({ lang }: { lang: Lang }) {
+  const { devices, selectedDeviceId, setSelectedDeviceId, session, bumpRefresh } = useStore();
+  const visible = devices.filter((d) => session?.role === "admin" || d.owner?.id === session?.id);
+  const [data, setData] = useState<GoalsData | null>(null);
+  const [goal, setGoal] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(() => {
+    if (!selectedDeviceId) return;
+    pbGet<GoalsData>(`/api/goals?deviceId=${selectedDeviceId}`).then((d) => {
+      setData(d);
+      setGoal(String(d.goalKwh));
+    }).catch(() => setData(null));
+  }, [selectedDeviceId]);
+
+  useEffect(load, [load]);
+
+  const saveGoal = async (reset = false) => {
+    setBusy(true);
+    try {
+      await pbPost("/api/goals", reset
+        ? { deviceId: selectedDeviceId, action: "reset" }
+        : { deviceId: selectedDeviceId, monthlyKwh: Number(goal) });
+      toast.success(reset ? L(lang, "Target dikembalikan otomatis", "Goal reset to auto") : L(lang, "Target tersimpan", "Goal saved"));
+      load(); bumpRefresh();
+    } catch { toast.error(L(lang, "Gagal menyimpan target", "Failed to save goal")); }
+    setBusy(false);
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="w-44">
+          <Select value={selectedDeviceId ?? undefined} onValueChange={setSelectedDeviceId}>
+            <SelectTrigger className="h-9 rounded-xl text-xs"><SelectValue placeholder={L(lang, "Pilih perangkat", "Select device")} /></SelectTrigger>
+            <SelectContent>{visible.map((d) => <SelectItem key={d.id} value={d.id}>{d.name}</SelectItem>)}</SelectContent>
+          </Select>
+        </div>
+      </div>
+      {!data ? <Skeleton className="h-64 rounded-2xl" /> : (
+        <>
+          <div className="grid gap-3 md:grid-cols-4">
+            <Card><CardContent className="p-4">
+              <div className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground"><Flame className="h-3.5 w-3.5 text-solar" /> Streak</div>
+              <div className="stat-num mt-1.5 text-2xl font-bold leading-none text-solar">{data.streak} <span className="text-xs font-medium text-muted-foreground">{L(lang, "hari", "days")}</span></div>
+            </CardContent></Card>
+            <Card><CardContent className="p-4">
+              <div className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground"><Target className="h-3.5 w-3.5 text-energy" /> {L(lang, "Bulan ini", "This month")}</div>
+              <div className="stat-num mt-1.5 text-2xl font-bold leading-none text-energy">{fmtKwh(data.monthTotalKwh)}<span className="text-xs font-medium text-muted-foreground"> / {fmtKwh(data.goalKwh)} kWh</span></div>
+              <div className="mt-2"><Meter pct={data.goalKwh ? (data.monthTotalKwh / data.goalKwh) * 100 : 0} color="var(--energy)" height={5} /></div>
+              <div className="mt-1.5 text-[10px] text-muted-foreground">{L(lang, "target harian", "daily target")} {fmtKwh(data.dailyTargetKwh)} kWh{data.goalAuto ? ` · ${L(lang, "otomatis", "auto")}` : ""}</div>
+            </CardContent></Card>
+            <Card className="md:col-span-2"><CardContent className="p-4">
+              <div className="mb-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">{L(lang, "Target hemat bulanan (kWh)", "Monthly savings goal (kWh)")}</div>
+              <div className="flex gap-2">
+                <Input className="rounded-xl h-9" value={goal} onChange={(e) => setGoal(e.target.value)} inputMode="decimal" />
+                <Button size="sm" className="rounded-xl h-9" disabled={busy} onClick={() => saveGoal(false)}>{L(lang, "Simpan", "Save")}</Button>
+                <Button size="sm" variant="outline" className="rounded-xl h-9" disabled={busy} onClick={() => saveGoal(true)}>{L(lang, "Otomatis", "Auto")}</Button>
+              </div>
+            </CardContent></Card>
+          </div>
+
+          <Card>
+            <CardHeader className="pb-2"><CardTitle className="text-sm">{L(lang, "Kalender 30 hari", "30-day calendar")}</CardTitle></CardHeader>
+            <CardContent>
+              <div className="flex flex-wrap gap-1.5">
+                {data.days.map((d) => (
+                  <div key={d.day} title={`${d.day}: ${fmtKwh(d.hematKwh)} kWh`}
+                    className={`h-7 w-7 rounded-lg border text-[9px] flex items-center justify-center font-semibold ${
+                      d.state === "green" ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-700 dark:text-emerald-400"
+                      : d.state === "yellow" ? "bg-amber-500/15 border-amber-500/40 text-amber-700 dark:text-amber-400"
+                      : "bg-muted border-border text-muted-foreground"
+                    }`}>
+                    {d.day.slice(8)}
+                  </div>
+                ))}
+                {data.days.length === 0 && <p className="text-xs text-muted-foreground">{L(lang, "Belum ada data bulan ini.", "No data this month yet.")}</p>}
+              </div>
+              <p className="mt-2 text-[11px] text-muted-foreground">
+                <span className="inline-block h-2.5 w-2.5 rounded bg-emerald-500/40 mr-1" />{L(lang, "target tercapai", "goal met")} ·
+                <span className="inline-block h-2.5 w-2.5 rounded bg-amber-500/40 mx-1" />{L(lang, "mendekati (≥80%)", "close (≥80%)")} ·
+                <span className="inline-block h-2.5 w-2.5 rounded bg-muted mx-1" />{L(lang, "belum", "missed")}
+              </p>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><Trophy className="h-4 w-4" /> {L(lang, "Lencana", "Badges")}</CardTitle></CardHeader>
+            <CardContent className="grid gap-2 md:grid-cols-2">
+              {data.badgeCatalog.map((b) => {
+                const earned = data.badges.find((x) => x.code === b.code);
+                return (
+                  <div key={b.code} className={`flex items-start gap-2 rounded-xl border p-3 ${earned ? "border-foreground/30" : "border-border opacity-60"}`}>
+                    <Sparkles className={`mt-0.5 h-4 w-4 shrink-0 ${earned ? "text-amber-500" : "text-muted-foreground/40"}`} />
+                    <div>
+                      <div className="text-sm font-medium">{b.label}</div>
+                      {earned && <div className="text-[11px] text-muted-foreground">{L(lang, "diraih", "earned")} {fmtDate(earned.unlockedAt)}</div>}
+                    </div>
+                  </div>
+                );
+              })}
+            </CardContent>
+          </Card>
+        </>
+      )}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------
+// C2 — Grup perangkat
+// ------------------------------------------------------------------
+type GroupRow = { id: string; name: string; members: number };
+type GroupDash = {
+  group: { id: string; name: string };
+  totals: { pvTodayKwh: number; loadTodayKwh: number; hematTodayKwh: number; hematMonthKwh: number; socAvg: number | null; online: number; offline: number };
+  devices: { deviceId: string; name: string; status: string; today: { pvKwh: number; loadKwh: number; hematKwh: number }; monthHematKwh: number; soc: number }[];
+  series7: { day: string; pvKwh: number; hematKwh: number }[];
+};
+
+export function GroupsView({ lang }: { lang: Lang }) {
+  const { devices, session, bumpRefresh } = useStore();
+  const visible = devices.filter((d) => session?.role === "admin" || d.owner?.id === session?.id);
+  const [groups, setGroups] = useState<GroupRow[]>([]);
+  const [name, setName] = useState("");
+  const [active, setActive] = useState<string | null>(null);
+  const [dash, setDash] = useState<GroupDash | null>(null);
+  const [addDev, setAddDev] = useState("none");
+
+  const load = useCallback(() => {
+    pbGet<{ groups: GroupRow[] }>("/api/groups").then((d) => {
+      setGroups(d.groups);
+      setActive((a) => (a && d.groups.some((g) => g.id === a) ? a : d.groups[0]?.id ?? null));
+    }).catch(() => setGroups([]));
+  }, []);
+  useEffect(load, [load]);
+  useEffect(() => {
+    if (!active) { setDash(null); return; }
+    pbGet<GroupDash>(`/api/groups/dashboard?groupId=${active}`).then(setDash).catch(() => setDash(null));
+  }, [active, groups.length]);
+
+  const act = async (body: Record<string, unknown>, ok: string) => {
+    try { await pbPost("/api/groups", body); toast.success(ok); load(); bumpRefresh(); }
+    catch (e) { toast.error((e as { data?: { error?: string } }).data?.error ?? "Gagal"); }
+  };
+
+  return (
+    <div className="space-y-4">
+      <Card>
+        <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><Layers className="h-4 w-4" /> {L(lang, "Grup Saya", "My Groups")}</CardTitle></CardHeader>
+        <CardContent className="space-y-3">
+          <div className="flex flex-wrap gap-2">
+            <Input className="rounded-xl h-9 w-56" placeholder={L(lang, "Nama grup baru", "New group name")} value={name} onChange={(e) => setName(e.target.value)} />
+            <Button size="sm" className="rounded-xl h-9" disabled={!name.trim()}
+              onClick={async () => { await act({ action: "create", name }, L(lang, "Grup dibuat", "Group created")); setName(""); }}>
+              <Plus className="h-3.5 w-3.5" /> {L(lang, "Buat", "Create")}
+            </Button>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {groups.map((g) => (
+              <button key={g.id} onClick={() => setActive(g.id)}
+                className={`rounded-full border px-3 py-1.5 text-xs transition-colors ${active === g.id ? "bg-primary text-primary-foreground" : "hover:bg-muted"}`}>
+                {g.name} · {g.members}
+              </button>
+            ))}
+            {groups.length === 0 && <p className="text-xs text-muted-foreground">{L(lang, "Belum ada grup — buat satu untuk menggabungkan banyak inverter.", "No groups yet — create one to combine inverters.")}</p>}
+          </div>
+        </CardContent>
+      </Card>
+
+      {dash && (
+        <>
+          <div className="grid gap-3 md:grid-cols-4">
+            <Card><CardContent className="p-4"><div className="text-xs text-muted-foreground">PV {L(lang, "hari ini", "today")}</div><div className="text-xl font-semibold">{fmtKwh(dash.totals.pvTodayKwh)} kWh</div></CardContent></Card>
+            <Card><CardContent className="p-4"><div className="text-xs text-muted-foreground">{L(lang, "Hemat bulan ini", "Savings this month")}</div><div className="text-xl font-semibold">{fmtKwh(dash.totals.hematMonthKwh)} kWh</div></CardContent></Card>
+            <Card><CardContent className="p-4"><div className="text-xs text-muted-foreground">SoC {L(lang, "rata-rata", "average")}</div><div className="text-xl font-semibold">{dash.totals.socAvg === null ? "-" : `${dash.totals.socAvg.toFixed(0)}%`}</div></CardContent></Card>
+            <Card><CardContent className="p-4"><div className="text-xs text-muted-foreground">{L(lang, "Status", "Status")}</div><div className="text-xl font-semibold">{dash.totals.online} online · {dash.totals.offline} off</div></CardContent></Card>
+          </div>
+
+          <Card>
+            <CardHeader className="pb-2"><CardTitle className="text-sm">{L(lang, "Anggota & rincian", "Members & breakdown")}</CardTitle></CardHeader>
+            <CardContent className="space-y-2">
+              {dash.devices.map((d) => (
+                <div key={d.deviceId} className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-2 last:border-0">
+                  <span className="flex items-center gap-2 text-sm">
+                    <span className={`h-1.5 w-1.5 rounded-full ${d.status === "online" ? "bg-emerald-500" : "bg-muted-foreground/40"}`} />
+                    {d.name}
+                    <span className="text-[11px] text-muted-foreground">SoC {d.soc.toFixed(0)}%</span>
+                  </span>
+                  <span className="flex items-center gap-2 text-xs text-muted-foreground">
+                    PV {fmtKwh(d.today.pvKwh)} · {L(lang, "hemat bulan", "month savings")} {fmtKwh(d.monthHematKwh)} kWh
+                    <Button size="sm" variant="ghost" className="h-7 rounded-full px-2" onClick={() => act({ action: "remove-device", groupId: dash.group.id, deviceId: d.deviceId }, L(lang, "Dikeluarkan dari grup", "Removed"))}>
+                      <Trash2 className="h-3 w-3" />
+                    </Button>
+                  </span>
+                </div>
+              ))}
+              <div className="flex items-center gap-2 pt-1">
+                <div className="w-56">
+                  <Select value={addDev} onValueChange={setAddDev}>
+                    <SelectTrigger className="h-8 rounded-xl text-xs"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">{L(lang, "Pilih perangkat…", "Pick a device…")}</SelectItem>
+                      {visible.map((d) => <SelectItem key={d.id} value={d.id}>{d.name}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <Button size="sm" variant="outline" className="h-8 rounded-xl" disabled={addDev === "none"}
+                  onClick={async () => { await act({ action: "add-device", groupId: dash.group.id, deviceId: addDev }, L(lang, "Ditambahkan", "Added")); setAddDev("none"); }}>
+                  <Plus className="h-3.5 w-3.5" /> {L(lang, "Masukkan ke grup", "Add to group")}
+                </Button>
+                <Button size="sm" variant="ghost" className="h-8 rounded-xl text-red-600 hover:text-red-700 ml-auto"
+                  onClick={() => act({ action: "delete", groupId: dash.group.id }, L(lang, "Grup dihapus", "Group deleted"))}>
+                  <Trash2 className="h-3.5 w-3.5" /> {L(lang, "Hapus grup", "Delete group")}
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="pb-0"><CardTitle className="text-sm">{L(lang, "7 hari terakhir (jumlah grup)", "Last 7 days (group total)")}</CardTitle></CardHeader>
+            <CardContent>
+              <Plot data={[
+                { x: dash.series7.map((s) => s.day), y: dash.series7.map((s) => s.pvKwh), name: "PV kWh", type: "bar", marker: { opacity: 0.85 } },
+                { x: dash.series7.map((s) => s.day), y: dash.series7.map((s) => s.hematKwh), name: L(lang, "Hemat kWh", "Savings kWh"), type: "scatter", mode: "lines+markers", line: { width: 2.5 } },
+              ]} height={260} />
+            </CardContent>
+          </Card>
+        </>
+      )}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------
+// C1 + C3 + C4 + B3 — Integrasi (Telegram, share, API key, webhook, prefs)
+// ------------------------------------------------------------------
+type Prefs = { morningOn: boolean; pvAnomalyOn: boolean; nightLoadOn: boolean; batteryOn: boolean; goodNewsOn: boolean; linkedTelegram: boolean };
+type TgStatus = { linked: boolean; chatId: string | null; linkedAt: string | null; pendingCode: string | null; pendingExpiresAt: string | null; botConfigured: boolean };
+type ApiKeyRow = { id: string; name: string; prefix: string; deviceIds: string; expiresAt: string | null; revokedAt: string | null; lastUsedAt: string | null; createdAt: string };
+type WebhookRow = { id: string; url: string; events: string; active: boolean; createdAt: string };
+type ShareRow = { id: string; token: string; deviceId: string; label: string | null; expiresAt: string | null; revokedAt: string | null; createdAt: string };
+
+const RULE_LABELS: { key: keyof Prefs; id: string; en: string }[] = [
+  { key: "morningOn", id: "Selamat pagi (prediksi harian, 07:30)", en: "Good morning (daily forecast, 07:30)" },
+  { key: "pvAnomalyOn", id: "PV turun tidak wajar vs cuaca serupa", en: "PV unusually low vs similar weather" },
+  { key: "nightLoadOn", id: "Beban malam tidak biasa", en: "Unusual night-time load" },
+  { key: "batteryOn", id: "Baterai sering terkeringkatan", en: "Battery hitting low threshold often" },
+  { key: "goodNewsOn", id: "Kabar bagus (target tercapai)", en: "Good news (goal reached)" },
+];
+
+export function IntegrationsView({ lang }: { lang: Lang }) {
+  const { devices, session, bumpRefresh } = useStore();
+  const visible = devices.filter((d) => session?.role === "admin" || d.owner?.id === session?.id);
+  const [prefs, setPrefs] = useState<Prefs | null>(null);
+  const [tg, setTg] = useState<TgStatus | null>(null);
+  const [sim, setSim] = useState("");
+  const [simReply, setSimReply] = useState<string | null>(null);
+  const [keys, setKeys] = useState<ApiKeyRow[]>([]);
+  const [newKey, setNewKey] = useState<string | null>(null);
+  const [keyName, setKeyName] = useState("");
+  const [hooks, setHooks] = useState<WebhookRow[]>([]);
+  const [hookUrl, setHookUrl] = useState("");
+  const [hookSecret, setHookSecret] = useState<string | null>(null);
+  const [shares, setShares] = useState<ShareRow[]>([]);
+  const [shareDev, setShareDev] = useState("none");
+  const [shareDays, setShareDays] = useState("7");
+  const [lastShare, setLastShare] = useState<string | null>(null);
+
+  const loadAll = useCallback(() => {
+    pbGet<Prefs>("/api/notification-prefs").then(setPrefs).catch(() => {});
+    pbGet<TgStatus>("/api/telegram/link").then(setTg).catch(() => {});
+    pbGet<{ keys: ApiKeyRow[] }>("/api/api-keys").then((d) => setKeys(d.keys)).catch(() => {});
+    pbGet<{ webhooks: WebhookRow[] }>("/api/webhooks").then((d) => setHooks(d.webhooks)).catch(() => {});
+    pbGet<{ links: ShareRow[] }>("/api/share-links").then((d) => setShares(d.links)).catch(() => {});
+  }, []);
+  useEffect(loadAll, [loadAll]);
+
+  const togglePref = async (key: keyof Prefs) => {
+    if (!prefs) return;
+    const next = { ...prefs, [key]: !prefs[key] } as Prefs;
+    setPrefs(next);
+    await pbPost("/api/notification-prefs", { [key]: next[key] }).catch(() => toast.error(L(lang, "Gagal menyimpan", "Save failed")));
+  };
+
+  const genKey = async () => {
+    try {
+      const r = await pbPost<{ key: string }>("/api/api-keys", { name: keyName || "API key", expiresInDays: 365 });
+      setNewKey(r.key); setKeyName(""); loadAll(); bumpRefresh();
+    } catch { toast.error(L(lang, "Gagal membuat kunci", "Failed to create key")); }
+  };
+
+  const createHook = async () => {
+    try {
+      const r = await pbPost<{ secret: string }>("/api/webhooks", { url: hookUrl });
+      setHookSecret(r.secret); setHookUrl(""); loadAll();
+    } catch (e) { toast.error((e as { data?: { error?: string } }).data?.error ?? "Gagal"); }
+  };
+
+  const createShare = async () => {
+    if (shareDev === "none") return;
+    try {
+      const r = await pbPost<{ url: string }>("/api/share-links", { deviceId: shareDev, expiresInDays: Number(shareDays) || 0, label: "tautan bagikan" });
+      setLastShare(`${window.location.origin}${r.url}`);
+      loadAll();
+    } catch { toast.error(L(lang, "Gagal membuat tautan", "Failed to create link")); }
+  };
+
+  return (
+    <div className="space-y-4">
+      <Tabs defaultValue="telegram" className="space-y-4">
+        <TabsList className="rounded-full bg-muted/50 h-9 flex-wrap">
+          <TabsTrigger value="telegram" className="rounded-full text-xs">Telegram</TabsTrigger>
+          <TabsTrigger value="notif" className="rounded-full text-xs"><BellRing className="h-3 w-3 mr-1" />{L(lang, "Notifikasi Pintar", "Smart Alerts")}</TabsTrigger>
+          <TabsTrigger value="share" className="rounded-full text-xs"><Share2 className="h-3 w-3 mr-1" />{L(lang, "Share Link", "Share Link")}</TabsTrigger>
+          <TabsTrigger value="api" className="rounded-full text-xs"><KeyRound className="h-3 w-3 mr-1" />API & Webhook</TabsTrigger>
+        </TabsList>
+
+        {/* C1 Telegram */}
+        <TabsContent value="telegram">
+          <Card>
+            <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><Send className="h-4 w-4" /> {L(lang, "Hubungkan Telegram", "Connect Telegram")}</CardTitle></CardHeader>
+            <CardContent className="space-y-3">
+              {!tg ? <Skeleton className="h-24 rounded-xl" /> : tg.linked ? (
+                <div className="space-y-2">
+                  <Badge variant="outline" className="text-emerald-600 dark:text-emerald-400">✓ {L(lang, "Tersambung", "Connected")} — chat {tg.chatId}</Badge>
+                  <p className="text-xs text-muted-foreground">{L(lang, "Chat ini menerima kabar inverter dan bisa menjawab perintah: hari ini · bulan ini · streak · status · langganan · bantuan.", "This chat receives device updates and answers commands: hari ini · bulan ini · streak · status · langganan · bantuan.")}</p>
+                  <div className="flex flex-wrap gap-2">
+                    <Input className="rounded-xl h-9 w-64" placeholder={L(lang, "Coba perintah: hari ini", "Try a command: hari ini")} value={sim} onChange={(e) => setSim(e.target.value)} />
+                    <Button size="sm" variant="outline" className="h-9 rounded-xl" onClick={async () => {
+                      try {
+                        const r = await pbPost<{ reply: string }>("/api/telegram/simulate", { text: sim });
+                        setSimReply(r.reply);
+                      } catch { toast.error("Gagal"); }
+                    }}>{L(lang, "Uji jawaban bot", "Test bot reply")}</Button>
+                    <Button size="sm" variant="ghost" className="h-9 rounded-xl text-red-600" onClick={async () => {
+                      await pbDelete("/api/telegram/link").catch(() => {});
+                      loadAll(); toast.success(L(lang, "Terputus", "Disconnected"));
+                    }}><Unplug className="h-3.5 w-3.5" /> {L(lang, "Putuskan", "Disconnect")}</Button>
+                  </div>
+                  {simReply && <pre className="whitespace-pre-wrap rounded-xl border border-border bg-muted/40 p-3 text-xs">{simReply}</pre>}
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <p className="text-xs text-muted-foreground">{L(lang, "Kirim perintah /start di bawah ini ke bot Telegram milikmu (yang bot token-nya diatur di Pengaturan), maka chat itu akan tersambung ke akunmu.", "Send the /start command below to your own Telegram bot (the one whose bot token is set in Settings) to link this account.")}</p>
+                  <div className="flex items-center gap-2">
+                    <Button size="sm" className="rounded-xl h-9" onClick={async () => {
+                      try { await pbPost("/api/telegram/link", {}); loadAll(); } catch { toast.error("Gagal"); }
+                    }}><Link2 className="h-3.5 w-3.5" /> {L(lang, "Buat kode penghubung", "Create link code")}</Button>
+                    {tg.pendingCode && (
+                      <div className="flex items-center gap-2 rounded-xl border border-border bg-muted/40 px-3 py-1.5">
+                        <code className="font-mono text-sm font-bold">{tg.pendingCode}</code>
+                        <Button variant="ghost" size="icon" className="h-6 w-6" onClick={() => { navigator.clipboard.writeText(`/start ${tg.pendingCode}`).catch(() => {}); toast.success(L(lang, "Perintah disalin", "Command copied")); }}>
+                          <Copy className="h-3 w-3" />
+                        </Button>
+                      </div>
+                    )}
+                    {tg.pendingCode && <span className="text-[11px] text-muted-foreground">{L(lang, "berlaku 15 menit", "valid for 15 minutes")}</span>}
+                  </div>
+                  {!tg.botConfigured && <p className="text-[11px] text-amber-600">{L(lang, "Catatan: atur dulu Bot Token di menu Pengaturan, lalu buat kode.", "Note: set your Bot Token in Settings first, then create the code.")}</p>}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* B3 prefs */}
+        <TabsContent value="notif">
+          <Card>
+            <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><BellRing className="h-4 w-4" /> {L(lang, "Preferensi Notifikasi Pintar", "Smart Notification Preferences")}</CardTitle></CardHeader>
+            <CardContent className="space-y-2">
+              <p className="text-xs text-muted-foreground">{L(lang, "Setiap aturan maksimal 1 pesan per hari — anti-banjir pesan.", "Each rule sends at most 1 message per day — anti-spam.")}</p>
+              {!prefs ? <Skeleton className="h-24 rounded-xl" /> : RULE_LABELS.map((r) => (
+                <label key={r.key} className="flex items-center justify-between gap-3 rounded-xl border border-border px-3 py-2.5">
+                  <span className="text-sm">{lang === "id" ? r.id : r.en}</span>
+                  <input type="checkbox" className="h-4 w-4 accent-[var(--primary)]" checked={Boolean(prefs[r.key])} onChange={() => togglePref(r.key)} />
+                </label>
+              ))}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* C3 share */}
+        <TabsContent value="share">
+          <Card>
+            <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><Share2 className="h-4 w-4" /> {L(lang, "Tautan Baca-Saja", "Read-only Links")}</CardTitle></CardHeader>
+            <CardContent className="space-y-3">
+              <div className="flex flex-wrap gap-2">
+                <div className="w-52">
+                  <Select value={shareDev} onValueChange={setShareDev}>
+                    <SelectTrigger className="h-9 rounded-xl text-xs"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">{L(lang, "Pilih perangkat", "Select device")}</SelectItem>
+                      {visible.map((d) => <SelectItem key={d.id} value={d.id}>{d.name}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="w-28">
+                  <Select value={shareDays} onValueChange={setShareDays}>
+                    <SelectTrigger className="h-9 rounded-xl text-xs"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="1">1 {L(lang, "hari", "day")}</SelectItem>
+                      <SelectItem value="7">7 {L(lang, "hari", "days")}</SelectItem>
+                      <SelectItem value="30">30 {L(lang, "hari", "days")}</SelectItem>
+                      <SelectItem value="0">{L(lang, "tanpa batas", "no expiry")}</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <Button size="sm" className="h-9 rounded-xl" disabled={shareDev === "none"} onClick={createShare}><Plus className="h-3.5 w-3.5" /> {L(lang, "Buat tautan", "Create link")}</Button>
+              </div>
+              {lastShare && (
+                <div className="flex items-center gap-2 rounded-xl border border-foreground/30 bg-muted/40 px-3 py-2">
+                  <code className="flex-1 text-xs break-all">{lastShare}</code>
+                  <Button variant="ghost" size="icon" className="h-6 w-6" onClick={() => { navigator.clipboard.writeText(lastShare).catch(() => {}); toast.success("Disalin"); }}><Copy className="h-3 w-3" /></Button>
+                </div>
+              )}
+              <div className="space-y-1.5">
+                {shares.map((s) => (
+                  <div key={s.id} className="flex items-center justify-between gap-2 text-sm border-b border-border/60 pb-1.5 last:border-0">
+                    <span className="truncate font-mono text-xs">/share/{s.token.slice(0, 12)}… {s.label ? `· ${s.label}` : ""}</span>
+                    <span className="flex items-center gap-2 text-[11px] text-muted-foreground">
+                      {s.expiresAt ? fmtDate(s.expiresAt) : L(lang, "tanpa batas", "no expiry")}
+                      {s.revokedAt ? <Badge variant="outline">{L(lang, "dicabut", "revoked")}</Badge> : (
+                        <Button size="sm" variant="ghost" className="h-7 rounded-full px-2 text-red-600"
+                          onClick={async () => { await pbPost("/api/share-links", { action: "revoke", id: s.id }); loadAll(); }}>
+                          <Trash2 className="h-3 w-3" />
+                        </Button>
+                      )}
+                    </span>
+                  </div>
+                ))}
+                {shares.length === 0 && <p className="text-xs text-muted-foreground">{L(lang, "Belum ada tautan.", "No links yet.")}</p>}
+              </div>
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* C4 API & webhook */}
+        <TabsContent value="api" className="space-y-4">
+          <Card>
+            <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><KeyRound className="h-4 w-4" /> API Key {L(lang, "(baca-saja)", "(read-only)")}</CardTitle></CardHeader>
+            <CardContent className="space-y-3">
+              <p className="text-xs text-muted-foreground">
+                GET /api/v1/status?deviceId=… · /api/v1/daily · /api/v1/readings — header <code className="font-mono">X-API-Key</code>, {L(lang, "batas 60 permintaan/menit", "rate limit 60 req/min")}
+              </p>
+              <div className="flex gap-2">
+                <Input className="rounded-xl h-9 w-56" placeholder={L(lang, "Nama kunci", "Key name")} value={keyName} onChange={(e) => setKeyName(e.target.value)} />
+                <Button size="sm" className="h-9 rounded-xl" onClick={genKey}><Plus className="h-3.5 w-3.5" /> {L(lang, "Buat kunci", "Create key")}</Button>
+              </div>
+              {newKey && (
+                <div className="space-y-1 rounded-xl border border-foreground/30 bg-muted/40 p-3">
+                  <div className="text-[11px] font-semibold text-amber-600">{L(lang, "TAMPIL SEKALI — salin sekarang:", "SHOWN ONCE — copy now:")}</div>
+                  <div className="flex items-center gap-2">
+                    <code className="flex-1 font-mono text-xs break-all">{newKey}</code>
+                    <Button variant="ghost" size="icon" className="h-6 w-6" onClick={() => { navigator.clipboard.writeText(newKey).catch(() => {}); toast.success("Disalin"); }}><Copy className="h-3 w-3" /></Button>
+                    <Button variant="ghost" size="icon" className="h-6 w-6" onClick={() => setNewKey(null)}><Check className="h-3 w-3" /></Button>
+                  </div>
+                </div>
+              )}
+              <div className="space-y-1.5">
+                {keys.map((k) => (
+                  <div key={k.id} className="flex items-center justify-between gap-2 text-sm border-b border-border/60 pb-1.5 last:border-0">
+                    <span className="flex items-center gap-2">
+                      <span className="font-mono text-xs">{k.prefix}…</span>
+                      <span className="text-xs text-muted-foreground">{k.name}</span>
+                    </span>
+                    <span className="flex items-center gap-2 text-[11px] text-muted-foreground">
+                      {k.lastUsedAt ? L(lang, `terakhir dipakai ${fmtDate(k.lastUsedAt)}`, `last used ${fmtDate(k.lastUsedAt)}`) : L(lang, "belum dipakai", "never used")}
+                      {k.revokedAt ? <Badge variant="outline">{L(lang, "dicabut", "revoked")}</Badge> : (
+                        <Button size="sm" variant="ghost" className="h-7 rounded-full px-2 text-red-600"
+                          onClick={async () => { await pbPost("/api/api-keys", { action: "revoke", id: k.id }); loadAll(); }}>
+                          <Trash2 className="h-3 w-3" />
+                        </Button>
+                      )}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><Webhook className="h-4 w-4" /> Webhook</CardTitle></CardHeader>
+            <CardContent className="space-y-3">
+              <p className="text-xs text-muted-foreground">
+                {L(lang, "Kejadian: device_offline · subscription_expired · daily_goal. Kiriman ditandatangani HMAC-SHA256 di header X-PolarBear-Signature.", "Events: device_offline · subscription_expired · daily_goal. Deliveries are signed with HMAC-SHA256 in the X-PolarBear-Signature header.")}
+              </p>
+              <div className="flex gap-2">
+                <Input className="rounded-xl h-9 flex-1" placeholder="https://app-lain.example.com/hook" value={hookUrl} onChange={(e) => setHookUrl(e.target.value)} />
+                <Button size="sm" className="h-9 rounded-xl" disabled={!/^https?:\/\//.test(hookUrl)} onClick={createHook}><Plus className="h-3.5 w-3.5" /> {L(lang, "Daftarkan", "Register")}</Button>
+              </div>
+              {hookSecret && (
+                <div className="space-y-1 rounded-xl border border-foreground/30 bg-muted/40 p-3">
+                  <div className="text-[11px] font-semibold text-amber-600">{L(lang, "SECRET VERIFIKASI (simpan):", "VERIFICATION SECRET (save it):")}</div>
+                  <code className="block font-mono text-xs break-all">{hookSecret}</code>
+                  <Button size="sm" variant="outline" className="h-7 rounded-full" onClick={() => { navigator.clipboard.writeText(hookSecret).catch(() => {}); toast.success("Disalin"); }}><Copy className="h-3 w-3" /> Copy</Button>
+                </div>
+              )}
+              <div className="space-y-1.5">
+                {hooks.map((h) => (
+                  <div key={h.id} className="flex items-center justify-between gap-2 text-sm border-b border-border/60 pb-1.5 last:border-0">
+                    <span className="truncate text-xs font-mono">{h.url}</span>
+                    <span className="flex items-center gap-2">
+                      <Badge variant="outline" className="text-[10px]">{h.events}</Badge>
+                      <Button size="sm" variant="ghost" className="h-7 rounded-full px-2 text-red-600"
+                        onClick={async () => { await pbPost("/api/webhooks", { action: "delete", id: h.id }); loadAll(); }}>
+                        <Trash2 className="h-3 w-3" />
+                      </Button>
+                    </span>
+                  </div>
+                ))}
+                {hooks.length === 0 && <p className="text-xs text-muted-foreground">{L(lang, "Belum ada webhook.", "No webhooks yet.")}</p>}
+              </div>
+            </CardContent>
+          </Card>
+        </TabsContent>
+      </Tabs>
+    </div>
+  );
+}

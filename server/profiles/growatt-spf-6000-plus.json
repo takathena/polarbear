@@ -1,0 +1,428 @@
+{
+  "key": "growatt-spf-6000-plus",
+  "vendor": "Growatt",
+  "model": "SPF 6000 Plus",
+  "protocol": "modbus-rtu",
+  "baudrate": 9600,
+  "description": "Off-grid hybrid 6 kW. Fisik terpasang; write diaktifkan bertahap setelah cocok LCD (DR-17).",
+  "writable": [
+    {
+      "id": "output_source_priority",
+      "label": "Prioritas Sumber Output",
+      "reg": 1,
+      "options": [
+        "SBU",
+        "SOL",
+        "UTI"
+      ],
+      "danger": false,
+      "dangerNote": "SOL = hanya PV; malam hari output mati."
+    },
+    {
+      "id": "charger_source_priority",
+      "label": "Prioritas Sumber Charger",
+      "reg": 2,
+      "options": [
+        "PV first",
+        "PV+Utility",
+        "PV only"
+      ],
+      "danger": false
+    },
+    {
+      "id": "uti_out_start",
+      "label": "Jam Mulai PLN (output)",
+      "reg": 3,
+      "min": 0,
+      "max": 23,
+      "step": 1,
+      "scale": 1,
+      "danger": false
+    },
+    {
+      "id": "uti_out_end",
+      "label": "Jam Selesai PLN (output)",
+      "reg": 4,
+      "min": 0,
+      "max": 23,
+      "step": 1,
+      "scale": 1,
+      "danger": false
+    },
+    {
+      "id": "buzzer",
+      "label": "Buzzer Alarm",
+      "reg": 22,
+      "type": "bool",
+      "danger": false
+    },
+    {
+      "id": "ac_charge_max_a",
+      "label": "Batas Arus AC Charge (A)",
+      "reg": 34,
+      "min": 10,
+      "max": 130,
+      "step": 1,
+      "scale": 1,
+      "danger": true,
+      "dangerNote": "Arus charge dari PLN. Terlalu tinggi dapat memicu breaker dan merusak baterai."
+    },
+    {
+      "id": "bulk_v",
+      "label": "Voltase Bulk (V)",
+      "reg": 35,
+      "min": 50.0,
+      "max": 58.0,
+      "step": 0.1,
+      "scale": 0.1,
+      "danger": true,
+      "dangerNote": "Voltase charge cepat. Salah set = overcharge baterai."
+    },
+    {
+      "id": "float_v",
+      "label": "Voltase Float (V)",
+      "reg": 36,
+      "min": 50.0,
+      "max": 56.0,
+      "step": 0.1,
+      "scale": 0.1,
+      "danger": true,
+      "dangerNote": "Voltase jaga. Salah set memperpendek umur baterai."
+    },
+    {
+      "id": "low_v",
+      "label": "Voltase Cut-off Low (V)",
+      "reg": 37,
+      "min": 44.4,
+      "max": 51.4,
+      "step": 0.1,
+      "scale": 0.1,
+      "danger": true,
+      "dangerNote": "Terlalu rendah = deep discharge baterai rusak."
+    }
+  ],
+  "decoder": {
+    "input": [
+      {
+        "i": 0,
+        "k": "status",
+        "t": "u16",
+        "s": 1
+      },
+      {
+        "i": 1,
+        "k": "pv1_v",
+        "t": "u16",
+        "s": 0.1
+      },
+      {
+        "i": 2,
+        "k": "pv2_v",
+        "t": "u16",
+        "s": 0.1
+      },
+      {
+        "i": 3,
+        "k": "pv1_w",
+        "t": "u32",
+        "s": 0.1
+      },
+      {
+        "i": 5,
+        "k": "pv2_w",
+        "t": "u32",
+        "s": 0.1
+      },
+      {
+        "i": 7,
+        "k": "pv1_a",
+        "t": "u16",
+        "s": 0.1
+      },
+      {
+        "i": 8,
+        "k": "pv2_a",
+        "t": "u16",
+        "s": 0.1
+      },
+      {
+        "i": 9,
+        "k": "out_w",
+        "t": "u32",
+        "s": 0.1
+      },
+      {
+        "i": 11,
+        "k": "out_va",
+        "t": "u32",
+        "s": 0.1
+      },
+      {
+        "i": 13,
+        "k": "acchr_w",
+        "t": "u32",
+        "s": 0.1
+      },
+      {
+        "i": 17,
+        "k": "bat_v",
+        "t": "u16",
+        "s": 0.01
+      },
+      {
+        "i": 18,
+        "k": "soc",
+        "t": "u16",
+        "s": 1
+      },
+      {
+        "i": 19,
+        "k": "bus_v",
+        "t": "u16",
+        "s": 0.1
+      },
+      {
+        "i": 20,
+        "k": "grid_v",
+        "t": "u16",
+        "s": 0.1
+      },
+      {
+        "i": 22,
+        "k": "out_v",
+        "t": "u16",
+        "s": 0.1
+      },
+      {
+        "i": 25,
+        "k": "inv_temp",
+        "t": "u16",
+        "s": 0.1
+      },
+      {
+        "i": 26,
+        "k": "dcdc_temp",
+        "t": "u16",
+        "s": 0.1
+      },
+      {
+        "i": 27,
+        "k": "load_pct",
+        "t": "u16",
+        "s": 0.1
+      },
+      {
+        "i": 34,
+        "k": "out_a",
+        "t": "s16",
+        "s": 0.1
+      },
+      {
+        "i": 36,
+        "k": "acin_w",
+        "t": "s32",
+        "s": 0.1
+      },
+      {
+        "i": 40,
+        "k": "fault",
+        "t": "u16",
+        "s": 1
+      },
+      {
+        "i": 41,
+        "k": "warning",
+        "t": "u16",
+        "s": 1
+      },
+      {
+        "i": 48,
+        "k": "epv1_today",
+        "t": "u32",
+        "s": 0.1
+      },
+      {
+        "i": 52,
+        "k": "epv2_today",
+        "t": "u32",
+        "s": 0.1
+      },
+      {
+        "i": 56,
+        "k": "acchr_kwh_today",
+        "t": "u32",
+        "s": 0.1
+      },
+      {
+        "i": 60,
+        "k": "bat_dis_kwh_today",
+        "t": "u32",
+        "s": 0.1
+      },
+      {
+        "i": 64,
+        "k": "acdis_kwh_today",
+        "t": "u32",
+        "s": 0.1
+      },
+      {
+        "i": 68,
+        "k": "acchr_a",
+        "t": "u16",
+        "s": 0.1
+      },
+      {
+        "i": 77,
+        "k": "bat_w",
+        "t": "s32",
+        "s": 0.1
+      },
+      {
+        "i": 80,
+        "k": "overcharge",
+        "t": "u16",
+        "s": 1
+      }
+    ],
+    "holding": [
+      {
+        "i": 1,
+        "k": "output_source_priority"
+      },
+      {
+        "i": 2,
+        "k": "charger_source_priority"
+      },
+      {
+        "i": 22,
+        "k": "buzzer"
+      },
+      {
+        "i": 34,
+        "k": "ac_charge_max_a"
+      },
+      {
+        "i": 35,
+        "k": "bulk_v"
+      },
+      {
+        "i": 36,
+        "k": "float_v"
+      },
+      {
+        "i": 37,
+        "k": "low_v"
+      }
+    ]
+  },
+  "metrics": [
+    {
+      "name": "PV1 Voltage",
+      "register": "0x0001",
+      "unit": "V",
+      "access": "R"
+    },
+    {
+      "name": "PV Power (1+2)",
+      "register": "0x0003-6",
+      "unit": "W",
+      "access": "R"
+    },
+    {
+      "name": "Output Power",
+      "register": "0x0009-A",
+      "unit": "W",
+      "access": "R"
+    },
+    {
+      "name": "AC Charge Power",
+      "register": "0x000D-E",
+      "unit": "W",
+      "access": "R"
+    },
+    {
+      "name": "Battery Voltage",
+      "register": "0x0011",
+      "unit": "V",
+      "access": "R"
+    },
+    {
+      "name": "Battery SOC",
+      "register": "0x0012",
+      "unit": "%",
+      "access": "R"
+    },
+    {
+      "name": "Grid Voltage",
+      "register": "0x0014",
+      "unit": "V",
+      "access": "R"
+    },
+    {
+      "name": "Inverter Temp",
+      "register": "0x0019",
+      "unit": "C",
+      "access": "R"
+    },
+    {
+      "name": "Grid Import Power",
+      "register": "0x0024-5",
+      "unit": "W",
+      "access": "R"
+    },
+    {
+      "name": "Fault Code",
+      "register": "0x0028",
+      "unit": "-",
+      "access": "R"
+    },
+    {
+      "name": "EPV Today",
+      "register": "0x0030-7",
+      "unit": "kWh",
+      "access": "R"
+    },
+    {
+      "name": "AC Charge Today",
+      "register": "0x0038-9",
+      "unit": "kWh",
+      "access": "R"
+    },
+    {
+      "name": "Bat Discharge Today",
+      "register": "0x003C-D",
+      "unit": "kWh",
+      "access": "R"
+    },
+    {
+      "name": "Battery Power",
+      "register": "0x004D-E",
+      "unit": "W",
+      "access": "R"
+    },
+    {
+      "name": "Output Source Priority",
+      "register": "H 0x0001",
+      "unit": "-",
+      "access": "R/W"
+    },
+    {
+      "name": "Charger Source Priority",
+      "register": "H 0x0002",
+      "unit": "-",
+      "access": "R/W"
+    },
+    {
+      "name": "Max Charge Current",
+      "register": "H 0x0022",
+      "unit": "A",
+      "access": "R/W"
+    },
+    {
+      "name": "Bulk / Float / Low V",
+      "register": "H 0x0023-5",
+      "unit": "V",
+      "access": "R/W"
+    }
+  ]
+}

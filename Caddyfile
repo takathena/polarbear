@@ -1,0 +1,51 @@
+# Caddy — reverse proxy satu domain:
+#   /api/*  → server Rust (ingest, auth, dashboard API, dst.)
+#   lainnya → UI Next.js
+#
+# LAN (HTTP): biarkan blok :80 di bawah.
+# Produksi (HTTPS otomatis Let's Encrypt): ganti :80 menjadi domain Anda,
+# mis.  polarbear.domainanda.com { ... }  dan arahkan DNS ke VPS ini.
+# Saat HTTPS aktif, set FORCE_INSECURE_COOKIE=0 di .env.
+
+:80 {
+	encode gzip
+
+	handle /api/* {
+		reverse_proxy server:8080 {
+			header_up X-Forwarded-For {remote_host}
+			header_up X-Forwarded-Proto {scheme}
+		}
+	}
+
+	handle {
+		reverse_proxy ui:3000 {
+			header_up X-Forwarded-For {remote_host}
+			header_up X-Forwarded-Proto {scheme}
+		}
+	}
+
+	header {
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		X-Frame-Options "DENY"
+	}
+}
+
+# Contoh produksi HTTPS (hapus komentar + ganti domain):
+# polarbear.domainanda.com {
+# 	encode gzip
+#
+# 	handle /api/* {
+# 		reverse_proxy server:8080
+# 	}
+# 	handle {
+# 		reverse_proxy ui:3000
+# 	}
+#
+# 	header {
+# 		Strict-Transport-Security "max-age=31536000"
+# 		X-Content-Type-Options "nosniff"
+# 		Referrer-Policy "strict-origin-when-cross-origin"
+# 		X-Frame-Options "DENY"
+# 	}
+# }
