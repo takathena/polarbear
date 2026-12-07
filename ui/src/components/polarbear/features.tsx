@@ -160,11 +160,11 @@ export function CompareView({ lang }: { lang: Lang }) {
           ))}
         </div>
         {mode === "all" && (
-          <div className="ml-auto flex flex-wrap items-center gap-2">
+          <div className="ml-auto flex flex-wrap items-center rounded-xl border border-border bg-card p-[3px]">
             {(["pvKwh", "loadKwh", "hematKwh"] as const).map((m) => (
               <button
                 key={m} type="button" onClick={() => setMetric(m)}
-                className={`flex h-7 items-center rounded-full border px-3 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--solar)] ${m === metric ? "border-energy/60 bg-energy/10 text-foreground" : "border-border text-muted-foreground hover:text-foreground"}`}
+                className={`flex h-7 items-center rounded-lg px-3 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--solar)] ${m === metric ? "bg-muted text-foreground" : "text-muted-foreground hover:text-foreground"}`}
               >
                 {m === "pvKwh" ? "PV" : m === "loadKwh" ? L(lang, "Beban", "Load") : L(lang, "Hemat", "Savings")}
               </button>
