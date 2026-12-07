@@ -683,10 +683,16 @@ export function ProgressView({ lang }: { lang: Lang }) {
                           onClick={() => setSelDay(dateStr)}
                         >
                           {(green || yellow) && (
-                            <span
-                              aria-hidden
-                              className={`absolute top-1/2 h-[62%] -translate-y-1/2 ${prevSame ? "-left-[3px]" : "left-0"} ${nextSame ? "-right-[3px]" : "right-0"} ${green ? "bg-[var(--solar)]" : "bg-amber-400/45"} ${prevSame ? "" : "rounded-l-full"} ${nextSame ? "" : "rounded-r-full"}`}
-                            />
+                            <>
+                              <span
+                                aria-hidden
+                                className={`absolute top-1/2 h-[94%] -translate-y-1/2 ${prevSame ? "-left-[3px]" : "left-0"} ${nextSame ? "-right-[3px]" : "right-0"} ${green ? "bg-[var(--solar)]/25" : "bg-amber-400/20"} ${prevSame ? "" : "rounded-l-full"} ${nextSame ? "" : "rounded-r-full"}`}
+                              />
+                              <span
+                                aria-hidden
+                                className={`absolute top-1/2 h-[62%] -translate-y-1/2 ${prevSame ? "-left-[3px]" : "left-0"} ${nextSame ? "-right-[3px]" : "right-0"} ${green ? "bg-[var(--solar)]" : "bg-amber-400/45"} ${prevSame ? "" : "rounded-l-full"} ${nextSame ? "" : "rounded-r-full"}`}
+                              />
+                            </>
                           )}
                           {isToday ? (
                             <Flame className={`relative h-5 w-5 ${green ? "text-white" : "text-[var(--solar)]"}`} />
