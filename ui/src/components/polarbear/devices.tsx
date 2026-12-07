@@ -730,9 +730,6 @@ export function DevicesView({ lang }: { lang: Lang }) {
                     <span className="stat-num min-w-0 truncate text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
                       {(() => { const prof = profiles.find((p) => p.key === d.profileKey); return prof ? [prof.vendor, prof.model].filter(Boolean).join(" ") : `Code #${d.serial ?? d.id.slice(0, 8).toUpperCase()}`; })()}
                     </span>
-                    <span className="stat-num shrink-0 text-xl font-bold leading-none">
-                      {d.latest ? fmtW(d.latest.pvW) : "–"}<span className="ml-0.5 text-[11px] font-medium text-muted-foreground">W</span>
-                    </span>
                   </div>
 
                   <div className="mt-1.5 truncate text-sm font-semibold tracking-tight">{d.name}</div>
@@ -768,12 +765,9 @@ export function DevicesView({ lang }: { lang: Lang }) {
                         <Badge variant="outline" className="shrink-0 rounded-full text-[10px]">{t(lang, "noSubscription")}</Badge>
                       )}
                     </div>
-                    <div className="mt-3 flex items-center gap-2">
-                      <span className="flex h-9 flex-1 items-center justify-center rounded-full bg-[var(--energy)] text-xs font-semibold text-primary-foreground transition group-hover:opacity-90">
-                        {lang === "id" ? "Lihat Detail" : "View Details"}
-                      </span>
-                      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-border text-muted-foreground transition group-hover:border-[var(--energy)]/50 group-hover:text-foreground">
-                        <ChevronRight className="h-4 w-4" />
+                    <div className="mt-1.5 flex justify-end">
+                      <span className="stat-num text-xl font-bold leading-none">
+                        {d.latest ? fmtW(d.latest.pvW) : "–"}<span className="ml-0.5 text-[11px] font-medium text-muted-foreground">W</span>
                       </span>
                     </div>
                   </div>
