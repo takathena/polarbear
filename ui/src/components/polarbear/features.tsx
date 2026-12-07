@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import {
   Copy, Check, Plus, Trash2, Flame, Trophy, Target, Send, Link2, KeyRound,
   Webhook, Share2, BellRing, RefreshCw, Printer, Sparkles, Unplug, Layers,
-  CalendarCheck2, Sunrise, Zap, Lock, CalendarDays, ChevronRight,
+  CalendarCheck2, Sunrise, Zap, Lock, ChevronRight,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -547,10 +547,6 @@ export function ProgressView({ lang }: { lang: Lang }) {
           <div className="flex flex-col gap-4">
             <Card className="flex-1">
               <CardContent className="flex flex-1 flex-col justify-center p-4">
-                <div className="mb-2 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
-                  <CalendarDays className="h-3.5 w-3.5 text-energy" /> {L(lang, "Kalender Tahunan", "Yearly calendar")}
-                  <span className="stat-num ml-auto text-[11px] font-semibold normal-case tracking-normal text-muted-foreground">{yearData?.year ?? ""}</span>
-                </div>
                 {!yearData ? <Skeleton className="h-40 rounded-xl" /> : (
                   <div className="grid flex-1 grid-cols-3 grid-rows-4 gap-x-1.5 gap-y-3">
                     {yearData.months.map((mo, mi) => {
@@ -588,7 +584,6 @@ export function ProgressView({ lang }: { lang: Lang }) {
                     })}
                   </div>
                 )}
-                <p className="mt-2 text-center text-[10px] text-muted-foreground">{L(lang, "Klik bulan untuk membuka kalender streak-nya", "Click a month to open its streak calendar")}</p>
               </CardContent>
             </Card>
           <Card>
@@ -601,52 +596,53 @@ export function ProgressView({ lang }: { lang: Lang }) {
                 </span>
               </CardTitle>
             </CardHeader>
-            <CardContent className="grid gap-2">
-              {data.badgeCatalog.map((b) => {
-                const earned = data.badges.find((x) => x.code === b.code);
-                const meta = BADGE_META[b.code];
-                const Icon = meta?.icon ?? Sparkles;
-                const [title, desc] = b.label.split(" — ");
-                const open = selBadge === b.code;
-                const prog = badgeProgress(b.code, data, lang);
-                return (
-                  <button
-                    key={b.code}
-                    type="button"
-                    aria-expanded={open}
-                    onClick={() => setSelBadge(open ? null : b.code)}
-                    className={`flex items-start gap-3 rounded-2xl border p-3 text-left transition hover:border-[var(--solar)]/60 hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--solar)] ${open ? "border-[var(--solar)]/70 bg-muted/40" : "border-border/70"} ${earned ? "" : "opacity-80"}`}
-                  >
-                    <span className={`relative flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl shadow-sm ${earned ? "bg-gradient-to-br from-amber-300 to-amber-500 text-amber-900" : "bg-muted text-muted-foreground/60"}`}>
-                      <Icon className="h-7 w-7" />
-                      <span className={`absolute -bottom-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full border-2 border-card ${earned ? "bg-emerald-500 text-white" : "bg-muted-foreground/50 text-white"}`}>
-                        {earned ? <Check className="h-3 w-3" /> : <Lock className="h-3 w-3" />}
-                      </span>
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-sm font-semibold">{title}</span>
-                      <span className="mt-0.5 block text-[11px] leading-snug text-muted-foreground">{desc}</span>
-                      {open && (
-                        <span className="mt-2 block">
-                          {earned ? (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
-                              <Check className="h-3 w-3" />{L(lang, "diraih", "earned")} {fmtDate(earned.unlockedAt)}
-                            </span>
-                          ) : meta?.hint ? (
-                            <span className="block text-[11px] text-muted-foreground">{L(lang, meta.hint.id, meta.hint.en)}</span>
-                          ) : null}
-                          {prog && (
-                            <span className="mt-2 block">
-                              <Meter pct={prog.pct} color="var(--solar)" height={5} />
-                              <span className="mt-1 block text-[10px] text-muted-foreground">{prog.label}</span>
-                            </span>
-                          )}
+            <CardContent>
+              <div className="grid grid-cols-3 gap-3 px-1 py-1">
+                {data.badgeCatalog.map((b, bi) => {
+                  const earned = data.badges.find((x) => x.code === b.code);
+                  const meta = BADGE_META[b.code];
+                  const Icon = meta?.icon ?? Sparkles;
+                  const [title, desc] = b.label.split(" — ");
+                  const open = selBadge === b.code;
+                  const prog = badgeProgress(b.code, data, lang);
+                  const col = bi % 3;
+                  return (
+                    <div key={b.code} className="group relative flex justify-center">
+                      <button
+                        type="button"
+                        aria-expanded={open}
+                        aria-label={`${title} — ${desc}`}
+                        onClick={() => setSelBadge(open ? null : b.code)}
+                        className="rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--solar)]"
+                      >
+                        <span className={`relative flex h-16 w-16 items-center justify-center rounded-full shadow-sm transition-transform group-hover:scale-105 ${earned ? "bg-gradient-to-br from-amber-300 to-amber-500 text-amber-900" : "bg-muted text-muted-foreground/50"}`}>
+                          <Icon className="h-8 w-8" />
+                          <span className={`absolute -bottom-0.5 -right-0.5 flex h-5 w-5 items-center justify-center rounded-full border-2 border-card ${earned ? "bg-emerald-500 text-white" : "bg-muted-foreground/50 text-white"}`}>
+                            {earned ? <Check className="h-3 w-3" /> : <Lock className="h-3 w-3" />}
+                          </span>
                         </span>
-                      )}
-                    </span>
-                  </button>
-                );
-              })}
+                      </button>
+                      <div className={`pointer-events-none absolute bottom-full z-30 mb-2 w-52 rounded-xl border border-border bg-card p-3 text-left shadow-lg transition-opacity ${open ? "block opacity-100" : "hidden opacity-0 group-hover:block group-hover:opacity-100 group-focus-within:block group-focus-within:opacity-100"} ${col === 0 ? "left-0" : col === 2 ? "right-0" : "left-1/2 -translate-x-1/2"}`}>
+                        <div className="text-xs font-semibold">{title}</div>
+                        <div className="mt-0.5 text-[11px] leading-snug text-muted-foreground">{desc}</div>
+                        {earned ? (
+                          <div className="mt-2 inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
+                            <Check className="h-3 w-3" />{L(lang, "diraih", "earned")} {fmtDate(earned.unlockedAt)}
+                          </div>
+                        ) : meta?.hint ? (
+                          <div className="mt-2 text-[11px] text-muted-foreground">{L(lang, meta.hint.id, meta.hint.en)}</div>
+                        ) : null}
+                        {prog && (
+                          <div className="mt-2">
+                            <Meter pct={prog.pct} color="var(--solar)" height={5} />
+                            <div className="mt-1 text-[10px] text-muted-foreground">{prog.label}</div>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             </CardContent>
           </Card>
           </div>
