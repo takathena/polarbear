@@ -707,12 +707,12 @@ export function DevicesView({ lang }: { lang: Lang }) {
               <div className={`pb-card flex h-full overflow-hidden p-0 ${expired ? "opacity-90" : ""}`}>
                 <div
                   className="relative w-[36%] shrink-0 overflow-hidden"
-                  style={{ background: "radial-gradient(130% 130% at 25% 15%, #7dd3fc 0%, #2563eb 48%, #172554 100%)" }}
+                  style={{ background: d.imageUrl ? "#0b1220" : "radial-gradient(130% 130% at 25% 15%, #7dd3fc 0%, #2563eb 48%, #172554 100%)" }}
                 >
                   {d.imageUrl ? (
                     <img
                       src={d.imageUrl} alt="" referrerPolicy="no-referrer"
-                      className={`absolute inset-0 h-full w-full object-cover ${isOnline ? "" : "opacity-70 saturate-50"}`}
+                      className="absolute inset-0 h-full w-full object-cover"
                     />
                   ) : (
                     <div className="flex h-full items-center justify-center p-3">
@@ -752,22 +752,22 @@ export function DevicesView({ lang }: { lang: Lang }) {
                   </div>
 
                   <div className="mt-auto">
-                    <div className="mt-3 flex items-center justify-between gap-2 border-t border-border/50 pt-2.5 text-[11px]">
-                      <span className="flex min-w-0 items-center gap-1 text-muted-foreground">
+                    <div className="mt-3 flex items-end justify-between gap-3 border-t border-border/50 pt-2.5">
+                      <span className="flex min-w-0 items-center gap-1 self-end text-[11px] leading-none text-muted-foreground">
                         <User className="h-3 w-3 shrink-0" />
                         <span className="truncate">{d.owner?.name ?? t(lang, "unassigned")}</span>
                       </span>
-                      {d.subscription ? (
-                        <span className={`shrink-0 font-medium ${expired ? "text-destructive" : ""}`}>
-                          {expired ? t(lang, "expired") : `${daysLeft} ${t(lang, "daysLeft")}`}
+                      <span className="flex shrink-0 flex-col items-end gap-0.5">
+                        {d.subscription ? (
+                          <span className={`text-[11px] font-medium ${expired ? "text-destructive" : ""}`}>
+                            {expired ? t(lang, "expired") : `${daysLeft} ${t(lang, "daysLeft")}`}
+                          </span>
+                        ) : (
+                          <Badge variant="outline" className="rounded-full text-[10px]">{t(lang, "noSubscription")}</Badge>
+                        )}
+                        <span className="stat-num text-xl font-bold leading-none">
+                          {d.latest ? fmtW(d.latest.pvW) : "–"}<span className="ml-0.5 text-[11px] font-medium text-muted-foreground">W</span>
                         </span>
-                      ) : (
-                        <Badge variant="outline" className="shrink-0 rounded-full text-[10px]">{t(lang, "noSubscription")}</Badge>
-                      )}
-                    </div>
-                    <div className="mt-1.5 flex justify-end">
-                      <span className="stat-num text-xl font-bold leading-none">
-                        {d.latest ? fmtW(d.latest.pvW) : "–"}<span className="ml-0.5 text-[11px] font-medium text-muted-foreground">W</span>
                       </span>
                     </div>
                   </div>
