@@ -25,6 +25,9 @@ export type DeviceRow = {
 export type ProfileWritable = {
   id: string; label: string; options?: string[]; min?: number; max?: number; step?: number;
   type?: string; danger?: boolean; dangerNote?: string;
+  choices?: { label: string; value: number }[];
+  flags?: { key: string; label: string; bit: number }[];
+  hint?: string;
 };
 
 export type ProfileRow = {

@@ -483,6 +483,10 @@ pub async fn process_ingest(state: &AppState, token: &str, body: &Value) -> Inge
                         opts.get(raw as usize % opts.len()).cloned().map(Value::String).unwrap_or(Value::Null)
                     } else if spec.r#type.as_deref() == Some("bool") {
                         Value::Bool(raw == 1)
+                    } else if spec.choices.is_some() {
+                        // Pilihan eksplisit disimpan sebagai angka agar UI bisa
+                        // mencocokkan label tanpa kehilangan nilai register.
+                        Value::from(raw)
                     } else {
                         Value::from(fin(raw as f64 * spec.scale.unwrap_or(1.0)))
                     };
@@ -541,6 +545,9 @@ pub async fn process_ingest(state: &AppState, token: &str, body: &Value) -> Inge
                 } else if sp.r#type.as_deref() == Some("bool") {
                     mn = Some(0.0);
                     mx = Some(1.0);
+                } else if let Some(chs) = &sp.choices {
+                    mn = chs.iter().map(|c| c.value as f64).reduce(f64::min);
+                    mx = chs.iter().map(|c| c.value as f64).reduce(f64::max);
                 }
                 if let Some(mn) = mn {
                     o["min"] = Value::from(js_round(mn / scale) as i64);

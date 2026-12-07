@@ -11,6 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Input } from "@/components/ui/input";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import {
@@ -64,6 +65,19 @@ function DaysRing({ days, total = 180 }: { days: number; total?: number }) {
 
 type CmdRow = { id: string; label: string; value: number; status: string; oldShown?: string | null; resultDetail?: string | null; createdAt?: string; resultAt?: string | null };
 
+// Nilai register TOU disimpan sebagai angka HHMM (mis. 1730 = 17:30).
+function hhmmToTime(n: number): string {
+  if (!Number.isFinite(n)) return "";
+  const h = Math.floor(n / 100) % 24;
+  const m = n % 100;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+}
+function timeToHhmm(s: string): number {
+  const [h, m] = s.split(":").map(Number);
+  if (!Number.isFinite(h) || !Number.isFinite(m)) return 0;
+  return h * 100 + m;
+}
+
 function SettingRow({
   w, value, onApply, lang,
 }: {
@@ -74,20 +88,38 @@ function SettingRow({
   useEffect(() => setDraft(value ?? ""), [value]);
   const changed = String(draft) !== String(value ?? "");
 
+  const flagMask = (w.flags ?? []).reduce((a, f) => a | (1 << f.bit), 0);
+  const currentNum = Number(draft) || 0;
+  const currentBits = currentNum & flagMask;
+  const flagCombos = (w.flags ?? []).length
+    ? Array.from({ length: 1 << (w.flags?.length ?? 0) }, (_, i) => {
+        const bits = (w.flags ?? []).reduce((acc, f, idx) => acc | (((i >> idx) & 1) ? (1 << f.bit) : 0), 0);
+        const label = i === 0
+          ? "Off"
+          : (w.flags ?? []).filter((_, idx) => (i >> idx) & 1).map((f) => f.label).join(" + ");
+        return { bits, label };
+      })
+    : [];
+  const selectedChoice = w.choices?.find((c) => String(c.value) === String(draft));
+  const emptyDraft = draft === "";
+
   return (
     <div className="flex items-center justify-between gap-3 py-1">
-      <div className="flex items-center gap-1.5 text-sm min-w-0">
-        <span className="truncate">{w.label}</span>
-        {w.danger && (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <span className="inline-flex items-center rounded-full border border-border px-1.5 py-px text-[9px] font-semibold uppercase text-destructive cursor-help shrink-0">
-                {t(lang, "dangerSetting")}
-              </span>
-            </TooltipTrigger>
-            <TooltipContent side="top" className="max-w-56 text-xs">{w.dangerNote}</TooltipContent>
-          </Tooltip>
-        )}
+      <div className="min-w-0">
+        <div className="flex items-center gap-1.5 text-sm">
+          <span className="truncate">{w.label}</span>
+          {w.danger && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span className="inline-flex items-center rounded-full border border-border px-1.5 py-px text-[9px] font-semibold uppercase text-destructive cursor-help shrink-0">
+                  {t(lang, "dangerSetting")}
+                </span>
+              </TooltipTrigger>
+              <TooltipContent side="top" className="max-w-56 text-xs">{w.dangerNote}</TooltipContent>
+            </Tooltip>
+          )}
+        </div>
+        {w.hint && <div className="mt-0.5 text-[10px] leading-tight text-muted-foreground/80">{w.hint}</div>}
       </div>
       <div className="flex items-center gap-2 shrink-0">
         {w.options ? (
@@ -99,11 +131,55 @@ function SettingRow({
               {w.options.map((o) => <SelectItem key={o} value={o}>{o}</SelectItem>)}
             </SelectContent>
           </Select>
+        ) : w.choices ? (
+          <Select
+            value={selectedChoice ? String(selectedChoice.value) : ""}
+            onValueChange={(v) => setDraft(Number(v))}
+          >
+            <SelectTrigger className="h-8 rounded-full text-xs w-44">
+              <SelectValue placeholder="—" />
+            </SelectTrigger>
+            <SelectContent>
+              {w.choices.map((c) => (
+                <SelectItem key={c.value} value={String(c.value)}>{c.label}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         ) : w.type === "bool" ? (
           <Switch
             checked={draft === true || draft === "true"}
             onCheckedChange={(v) => setDraft(v)}
           />
+        ) : w.type === "time" ? (
+          <Input
+            type="time"
+            className="h-8 w-28 rounded-full text-xs"
+            value={emptyDraft ? "" : hhmmToTime(Number(draft))}
+            onChange={(e) => setDraft(timeToHhmm(e.target.value))}
+          />
+        ) : w.type === "number" ? (
+          <Input
+            type="number"
+            inputMode="numeric"
+            className="h-8 w-24 rounded-full text-right text-xs tabular-nums"
+            min={w.min} max={w.max} step={w.step}
+            value={emptyDraft ? "" : String(draft)}
+            onChange={(e) => setDraft(e.target.value === "" ? "" : Number(e.target.value))}
+          />
+        ) : w.type === "flags" && w.flags ? (
+          <Select
+            value={String(currentBits)}
+            onValueChange={(v) => setDraft((currentNum & ~flagMask) | Number(v))}
+          >
+            <SelectTrigger className="h-8 rounded-full text-xs w-36">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {flagCombos.map((c) => (
+                <SelectItem key={c.bits} value={String(c.bits)}>{c.label}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         ) : (
           <div className="flex items-center gap-2">
             <Slider
@@ -129,16 +205,18 @@ function WritableSettings({ device, lang }: { device: DeviceRow; lang: Lang }) {
   const { profiles, bumpRefresh } = useStore();
   const profile = profiles.find((p) => p.key === device.profileKey);
   const [values, setValues] = useState<Record<string, string | number | boolean>>({});
+  const [syncedAt, setSyncedAt] = useState<string | null>(null);
   const [pending, setPending] = useState<CmdRow[]>([]);
   const [recent, setRecent] = useState<CmdRow[]>([]);
   const [confirmSpec, setConfirmSpec] = useState<{ w: ProfileWritable; v: string | number | boolean } | null>(null);
   const [busy, setBusy] = useState(false);
 
   const reload = () => {
-    pbGet<{ values: Record<string, string | number | boolean>; pending: CmdRow[]; recent: CmdRow[] }>(
+    pbGet<{ values: Record<string, string | number | boolean>; syncedAt: string | null; pending: CmdRow[]; recent: CmdRow[] }>(
       `/api/device-settings?deviceId=${device.id}`
     ).then((d) => {
       setValues(d.values);
+      setSyncedAt(d.syncedAt ?? null);
       setPending(d.pending ?? []);
       setRecent(d.recent ?? []);
     }).catch(() => {});
@@ -202,6 +280,16 @@ function WritableSettings({ device, lang }: { device: DeviceRow; lang: Lang }) {
   return (
     <TooltipProvider delayDuration={80}>
       <div className="space-y-4">
+        {!syncedAt && (
+          <div className="flex items-start gap-2 rounded-xl border border-dashed border-border p-3 text-xs text-muted-foreground">
+            <RefreshCw className="h-3.5 w-3.5 mt-0.5 shrink-0" />
+            <span>
+              {lang === "id"
+                ? "Belum ada pembacaan dari inverter. Dashboard akan menampilkan nilai asli inverter setelah device terhubung. Tidak ada nilai yang dikirim ke inverter sampai Anda menekan Terapkan."
+                : "No reading from the inverter yet. The dashboard will show the inverter's actual values once the device connects. Nothing is sent to the inverter until you press Apply."}
+            </span>
+          </div>
+        )}
         {common.length > 0 && (
           <div>
             <div className="text-[10px] font-semibold tracking-widest uppercase text-muted-foreground/70 mb-1.5">{t(lang, "sectionCommon")}</div>

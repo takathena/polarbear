@@ -160,28 +160,10 @@ pub async fn post_admin(
                 }
             }
 
-            let profile: Option<String> =
-                sqlx::query_scalar("SELECT writable_json FROM profiles WHERE key = $1")
-                    .bind(&profile_key)
-                    .fetch_optional(&state.pool)
-                    .await?;
-            let mut defaults = serde_json::Map::new();
-            if let Some(wj) = profile {
-                if let Ok(list) = serde_json::from_str::<Vec<crate::contract::WritableSpec>>(&wj) {
-                    for w in list {
-                        if let Some(opts) = &w.options {
-                            if let Some(first) = opts.first() {
-                                defaults.insert(w.id, Value::String(first.clone()));
-                            }
-                        } else if w.r#type.as_deref() == Some("bool") {
-                            defaults.insert(w.id, Value::Bool(true));
-                        } else if let Some(mn) = w.min {
-                            defaults.insert(w.id, json!(mn));
-                        }
-                    }
-                }
-            }
-
+            // Jangan isi `values` dengan default profil. `values` HANYA boleh
+            // berisi hasil pembacaan inverter (holding_raw). Sebelum device
+            // terhubung, biarkan kosong agar dashboard tidak menampilkan angka
+            // yang bukan setelan asli inverter.
             let token = crypto::gen_device_token();
             let device_id = gen_id();
             let lk = match (lat, lon) {
@@ -206,9 +188,8 @@ pub async fn post_admin(
             .execute(&state.pool)
             .await?;
 
-            sqlx::query("INSERT INTO device_settings (device_id, values) VALUES ($1, $2)")
+            sqlx::query("INSERT INTO device_settings (device_id, values) VALUES ($1, '{}')")
                 .bind(&device_id)
-                .bind(Value::Object(defaults).to_string())
                 .execute(&state.pool)
                 .await?;
 

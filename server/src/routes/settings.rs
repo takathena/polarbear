@@ -65,6 +65,30 @@ pub async fn queue_setting(
                     .with("detail", "nilai tidak ada di daftar opsi profil"))
             }
         }
+    } else if let Some(chs) = &spec.choices {
+        // Pilihan dengan nilai register eksplisit. Terima angka atau label.
+        let picked = match &value {
+            Value::Number(n) => n
+                .as_i64()
+                .filter(|v| chs.iter().any(|c| c.value == *v)),
+            Value::String(s) => chs
+                .iter()
+                .find(|c| c.label == *s)
+                .map(|c| c.value)
+                .or_else(|| {
+                    s.parse::<i64>()
+                        .ok()
+                        .filter(|v| chs.iter().any(|c| c.value == *v))
+                }),
+            _ => None,
+        };
+        match picked {
+            Some(v) => v,
+            None => {
+                return Err(ApiError::bad("bad_value")
+                    .with("detail", "nilai tidak ada di daftar pilihan profil"))
+            }
+        }
     } else {
         let scale = spec.scale.unwrap_or(1.0);
         let raw = value.as_f64().unwrap_or(f64::NAN) / scale;
@@ -135,6 +159,8 @@ pub async fn queue_setting(
         Value::String(opts[numeric as usize % opts.len()].clone())
     } else if spec.r#type.as_deref() == Some("bool") {
         Value::Bool(numeric == 1)
+    } else if spec.choices.is_some() {
+        Value::from(numeric)
     } else {
         Value::from(numeric as f64 * scale)
     };

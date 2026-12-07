@@ -28,15 +28,36 @@ pub struct DecoderSpec {
 }
 
 #[derive(Debug, Deserialize, Clone)]
+pub struct WritableChoice {
+    pub label: String,
+    pub value: i64,
+}
+
+#[derive(Debug, Deserialize, Clone)]
+pub struct WritableFlag {
+    pub key: String,
+    pub label: String,
+    pub bit: u32,
+}
+
+#[derive(Debug, Deserialize, Clone)]
 #[allow(non_snake_case)]
 pub struct WritableSpec {
     pub id: String,
     pub label: String,
     pub reg: i64,
     #[serde(default)]
-    pub r#type: Option<String>, // "bool" dsb.
+    pub r#type: Option<String>, // "bool" | "time" | "number" | "flags" dsb.
     #[serde(default)]
     pub options: Option<Vec<String>>,
+    /// Pilihan dengan nilai register eksplisit (bukan indeks seperti `options`).
+    #[serde(default)]
+    pub choices: Option<Vec<WritableChoice>>,
+    /// Bitmask: bit yang bisa dinyalakan/dimatikan tanpa menghapus bit lain.
+    #[serde(default)]
+    pub flags: Option<Vec<WritableFlag>>,
+    #[serde(default)]
+    pub hint: Option<String>,
     #[serde(default)]
     pub min: Option<f64>,
     #[serde(default)]
