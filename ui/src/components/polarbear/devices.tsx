@@ -660,6 +660,7 @@ function InverterArt({ soc, online }: { soc: number; online: boolean }) {
 export function DevicesView({ lang }: { lang: Lang }) {
   const { devices, refreshTick, session, profiles } = useStore();
   const [openId, setOpenId] = useState<string | null>(null);
+  const [statusFilter, setStatusFilter] = useState<"up" | "offline" | null>(null);
   const isOwner = session?.role === "admin";
 
   const visible = useMemo(
@@ -679,6 +680,9 @@ export function DevicesView({ lang }: { lang: Lang }) {
   }
 
   const online = visible.filter((d) => d.status === "online").length;
+  const shown = visible.filter((d) =>
+    statusFilter === "up" ? d.status === "online" : statusFilter === "offline" ? d.status !== "online" : true
+  );
 
   return (
     <div className="space-y-4 fade-up">
@@ -693,17 +697,32 @@ export function DevicesView({ lang }: { lang: Lang }) {
           </p>
         </div>
         <span className="inline-flex items-center gap-1.5">
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-400">
+          <button
+            type="button" aria-pressed={statusFilter === "up"}
+            onClick={() => setStatusFilter((f) => (f === "up" ? null : "up"))}
+            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--solar)] ${statusFilter === "up" ? "border-emerald-400/70 bg-emerald-500/25 text-emerald-300" : "border-emerald-500/25 bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20"}`}
+          >
             <Activity className="h-3.5 w-3.5" /> {online} up
-          </span>
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-border/60 bg-muted/40 px-2.5 py-1 text-[11px] font-semibold text-muted-foreground">
+          </button>
+          <button
+            type="button" aria-pressed={statusFilter === "offline"}
+            onClick={() => setStatusFilter((f) => (f === "offline" ? null : "offline"))}
+            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--solar)] ${statusFilter === "offline" ? "border-border bg-muted text-foreground" : "border-border/60 bg-muted/40 text-muted-foreground hover:bg-muted/70 hover:text-foreground"}`}
+          >
             {visible.length - online} offline
-          </span>
+          </button>
         </span>
       </div>
 
+      {shown.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
+          {statusFilter === "up"
+            ? (lang === "id" ? "Tidak ada perangkat yang up saat ini." : "No up devices right now.")
+            : (lang === "id" ? "Semua perangkat up, tidak ada yang offline." : "All devices are up, none offline.")}
+        </div>
+      ) : (
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-        {visible.map((d) => {
+        {shown.map((d) => {
           const daysLeft = d.subscription ? (d.subscription.daysLeft ?? daysUntil(d.subscription.expiresAt)) : null;
           const expired = d.subscription?.status !== "active";
           const isOnline = d.status === "online";
@@ -782,6 +801,7 @@ export function DevicesView({ lang }: { lang: Lang }) {
           );
         })}
       </div>
+      )}
       {visible.filter((d) => d.id === openId).map((d) => (
         <DeviceDetail key={d.id} device={d} lang={lang} open={true} onOpenChange={(o) => !o && setOpenId(null)} />
       ))}
