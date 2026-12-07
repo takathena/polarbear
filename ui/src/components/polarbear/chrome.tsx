@@ -265,6 +265,20 @@ export function Topbar({ title }: { title: string }) {
       </div>
 
       <div className="flex items-center gap-2">
+        <ThemeToggle />
+        <LangToggle compact />
+        <Button
+          variant="ghost" size="icon" aria-label={t(lang, "navAlerts")}
+          className="relative rounded-full border border-border/60 bg-background/40"
+          onClick={() => setView("alerts")}
+        >
+          <Bell className="h-4 w-4" />
+          {unread > 0 && (
+            <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-bold leading-none text-white">
+              {unread > 9 ? "9+" : unread}
+            </span>
+          )}
+        </Button>
         <div className="hidden md:block w-56">
           <Select value={selectedDeviceId ?? ""} onValueChange={setSelectedDeviceId}>
             <SelectTrigger className="h-9 w-full min-w-0 rounded-full border-border/60 bg-background/50 text-xs" aria-label={t(lang, "selectDevice")}>
@@ -283,21 +297,6 @@ export function Topbar({ title }: { title: string }) {
             </SelectContent>
           </Select>
         </div>
-
-        <Button
-          variant="ghost" size="icon" aria-label={t(lang, "navAlerts")}
-          className="relative rounded-full border border-border/60 bg-background/40"
-          onClick={() => setView("alerts")}
-        >
-          <Bell className="h-4 w-4" />
-          {unread > 0 && (
-            <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-bold leading-none text-white">
-              {unread > 9 ? "9+" : unread}
-            </span>
-          )}
-        </Button>
-        <LangToggle compact />
-        <ThemeToggle />
       </div>
     </header>
   );
