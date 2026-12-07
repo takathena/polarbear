@@ -69,7 +69,7 @@ export function ThemeToggle() {
   const toggle = () => setTheme(resolvedTheme === "dark" ? "light" : "dark");
   return (
     <Button variant="ghost" size="icon" aria-label="Toggle theme" onClick={toggle}
-      className="relative overflow-hidden rounded-full border border-border/60 bg-background/40">
+      className="relative overflow-hidden rounded-full">
       <Sun className="absolute inset-0 m-auto h-4 w-4 transition-all duration-300 dark:scale-0 dark:-rotate-90 dark:opacity-0" />
       <Moon className="absolute inset-0 m-auto h-4 w-4 hidden transition-all duration-300 dark:block" />
     </Button>
@@ -106,7 +106,7 @@ export function LangToggle({ compact = false }: { compact?: boolean }) {
       onClick={() => setLang(next)}
       aria-label={lang === "id" ? "Switch to English" : "Ganti ke Bahasa Indonesia"}
       title={lang === "id" ? "English" : "Bahasa Indonesia"}
-      className="inline-flex h-8 w-10 items-center justify-center rounded-full border border-border/60 bg-background/40 transition hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--solar)]"
+      className="inline-flex h-8 w-10 items-center justify-center rounded-full transition hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--solar)]"
     >
       {lang === "id" ? <FlagId /> : <FlagGb />}
     </button>
