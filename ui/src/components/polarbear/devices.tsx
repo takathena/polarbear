@@ -692,8 +692,13 @@ export function DevicesView({ lang }: { lang: Lang }) {
             {online} {lang === "id" ? "online" : "online"} · {visible.length - online} {lang === "id" ? "offline" : "offline"}
           </p>
         </div>
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-3 py-1.5 text-[11px] font-semibold text-emerald-400">
-          <Activity className="h-3.5 w-3.5" /> {online} live
+        <span className="inline-flex items-center gap-1.5">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-400">
+            <Activity className="h-3.5 w-3.5" /> {online} up
+          </span>
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-border/60 bg-muted/40 px-2.5 py-1 text-[11px] font-semibold text-muted-foreground">
+            {visible.length - online} offline
+          </span>
         </span>
       </div>
 
