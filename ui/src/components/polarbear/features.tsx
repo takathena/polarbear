@@ -149,11 +149,11 @@ export function CompareView({ lang }: { lang: Lang }) {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <div className="flex rounded-xl border border-border p-0.5">
+        <div className="flex items-center rounded-xl border border-border bg-card p-1">
           {(["compare", "all"] as const).map((m) => (
             <button
               key={m} type="button" onClick={() => setMode(m)}
-              className={`rounded-lg px-3 py-1.5 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--solar)] ${mode === m ? "bg-muted text-foreground" : "text-muted-foreground hover:text-foreground"}`}
+              className={`flex h-9 items-center rounded-lg px-4 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--solar)] ${mode === m ? "bg-muted text-foreground" : "text-muted-foreground hover:text-foreground"}`}
             >
               {m === "compare" ? L(lang, "Dua Bulan", "Two Months") : L(lang, "Semua Bulan", "All Months")}
             </button>
@@ -258,7 +258,7 @@ export function CompareView({ lang }: { lang: Lang }) {
           </p>
 
           <div className="grid gap-4 md:grid-cols-2">
-            {([["best", L(lang, "5 hari terbaik", "Best 5 days")], ["worst", L(lang, "5 hari terlemah", "Worst 5 days")]] as const).map(([key, label]) => (
+            {([["best", L(lang, "9 hari terbaik", "Best 9 days")], ["worst", L(lang, "9 hari terlemah", "Worst 9 days")]] as const).map(([key, label]) => (
               <Card key={key}>
                 <CardHeader className="pb-2"><CardTitle className="text-sm">{label}</CardTitle></CardHeader>
                 <CardContent className="space-y-1.5">

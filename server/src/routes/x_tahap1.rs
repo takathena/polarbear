@@ -532,15 +532,20 @@ pub async fn get_compare(
             .collect()
     };
 
-    // 5 hari terbaik & terlemah bulan terpilih (berdasar hemat, dengan cuaca)
-    let mut ranked: Vec<&(NaiveDate, f64, f64, f64, String)> = cur_rows.iter().collect();
+    // 9 hari terbaik & terlemah dari GABUNGAN kedua bulan yang diadu,
+    // masing-masing dibatasi hari yang setara (align) supaya adil.
+    let mut ranked: Vec<&(NaiveDate, f64, f64, f64, String)> = cur_rows
+        .iter()
+        .take(align)
+        .chain(prev_rows.iter().take(align))
+        .collect();
     ranked.sort_by(|a, b| b.3.partial_cmp(&a.3).unwrap_or(std::cmp::Ordering::Equal));
-    let best = ranked.iter().take(5).map(|r| json!({
+    let best = ranked.iter().take(9).map(|r| json!({
         "day": r.0.to_string(), "hematKwh": round2(r.3), "weather": r.4,
     })).collect::<Vec<_>>();
     let mut asc = ranked.clone();
     asc.sort_by(|a, b| a.3.partial_cmp(&b.3).unwrap_or(std::cmp::Ordering::Equal));
-    let worst = asc.iter().take(5).map(|r| json!({
+    let worst = asc.iter().take(9).map(|r| json!({
         "day": r.0.to_string(), "hematKwh": round2(r.3), "weather": r.4,
     })).collect::<Vec<_>>();
 
