@@ -159,6 +159,18 @@ export function CompareView({ lang }: { lang: Lang }) {
             </button>
           ))}
         </div>
+        {mode === "all" && (
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            {(["pvKwh", "loadKwh", "hematKwh"] as const).map((m) => (
+              <button
+                key={m} type="button" onClick={() => setMetric(m)}
+                className={`flex h-7 items-center rounded-full border px-3 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--solar)] ${m === metric ? "border-energy/60 bg-energy/10 text-foreground" : "border-border text-muted-foreground hover:text-foreground"}`}
+              >
+                {m === "pvKwh" ? "PV" : m === "loadKwh" ? L(lang, "Beban", "Load") : L(lang, "Hemat", "Savings")}
+              </button>
+            ))}
+          </div>
+        )}
         {mode === "compare" && (
           <div className="ml-auto flex items-stretch gap-2">
             <button
@@ -188,16 +200,6 @@ export function CompareView({ lang }: { lang: Lang }) {
         <Skeleton className="h-72 rounded-2xl" />
       ) : mode === "all" && allData ? (
         <>
-          <div className="flex flex-wrap gap-2">
-            {(["pvKwh", "loadKwh", "hematKwh"] as const).map((m) => (
-              <button
-                key={m} type="button" onClick={() => setMetric(m)}
-                className={`rounded-full border px-3 py-1 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--solar)] ${m === metric ? "border-energy/60 bg-energy/10 text-foreground" : "border-border text-muted-foreground hover:text-foreground"}`}
-              >
-                {m === "pvKwh" ? "PV" : m === "loadKwh" ? L(lang, "Beban", "Load") : L(lang, "Hemat", "Savings")}
-              </button>
-            ))}
-          </div>
           <Card>
             <CardHeader className="pb-0"><CardTitle className="text-sm">{metricLabel} — {L(lang, "12 bulan terakhir", "Last 12 months")}</CardTitle></CardHeader>
             <CardContent><Plot data={traces} layout={chartLayout} height={320} /></CardContent>
