@@ -50,33 +50,60 @@ type CompareData = {
   worst: { day: string; hematKwh: number; weather: string }[];
 };
 
+type AllMonthsData = {
+  device: { id: string; name: string };
+  months: { month: string; pvKwh: number; loadKwh: number; hematKwh: number }[];
+};
+
 export function CompareView({ lang }: { lang: Lang }) {
-  const { devices, selectedDeviceId, setSelectedDeviceId, session } = useStore();
-  const visible = devices.filter((d) => session?.role === "admin" || d.owner?.id === session?.id);
-  const [month, setMonth] = useState(monthsBack()[0]);
+  const { selectedDeviceId } = useStore();
+  const monthList = monthsBack(13);
+  const [mode, setMode] = useState<"compare" | "all">("compare");
+  const [month, setMonth] = useState(monthList[0]);
+  const [vsMonth, setVsMonth] = useState(monthList[1]);
   const [data, setData] = useState<CompareData | null>(null);
+  const [allData, setAllData] = useState<AllMonthsData | null>(null);
   const [metric, setMetric] = useState<"pvKwh" | "loadKwh" | "hematKwh">("hematKwh");
 
   useEffect(() => {
     if (!selectedDeviceId) return;
     let alive = true;
-    pbGet<CompareData>(`/api/compare?deviceId=${selectedDeviceId}&month=${month}`)
-      .then((d) => alive && setData(d))
-      .catch(() => alive && setData(null));
+    if (mode === "all") {
+      pbGet<AllMonthsData>(`/api/compare?deviceId=${selectedDeviceId}&range=all`)
+        .then((d) => alive && setAllData(d))
+        .catch(() => alive && setAllData(null));
+    } else {
+      pbGet<CompareData>(`/api/compare?deviceId=${selectedDeviceId}&month=${month}&vs=${vsMonth}`)
+        .then((d) => alive && setData(d))
+        .catch(() => alive && setData(null));
+    }
     return () => { alive = false; };
-  }, [selectedDeviceId, month]);
+  }, [selectedDeviceId, month, vsMonth, mode]);
 
+  const monthLabel = (m: string) => {
+    const [y, mo] = m.split("-").map(Number);
+    return `${MONTH_SHORT[lang][mo - 1]} ${y}`;
+  };
   const metricLabel = { pvKwh: "PV", loadKwh: L(lang, "Beban", "Load"), hematKwh: L(lang, "Hemat", "Savings") }[metric];
-  const traces = [
-    {
-      x: data?.current.map((d) => d.day) ?? [], y: data?.current.map((d) => d[metric]) ?? [],
-      name: data?.month ?? "", type: "scatter", mode: "lines+markers", line: { width: 2.5 },
-    },
-    {
-      x: data?.prev.map((d) => d.day) ?? [], y: data?.prev.map((d) => d[metric]) ?? [],
-      name: data?.prevMonth ?? "", type: "scatter", mode: "lines", line: { width: 1.8, dash: "dot" },
-    },
-  ];
+  const traces = mode === "all"
+    ? [{
+        x: allData?.months.map((d) => monthLabel(d.month)) ?? [],
+        y: allData?.months.map((d) => d[metric]) ?? [],
+        name: metricLabel, type: "bar",
+        marker: { line: { width: 0 } },
+      }]
+    : [
+        {
+          x: data?.current.map((d) => d.day) ?? [], y: data?.current.map((d) => d[metric]) ?? [],
+          name: data ? monthLabel(data.month) : "", type: "bar",
+          marker: { line: { width: 0 } },
+        },
+        {
+          x: data?.prev.map((d) => d.day) ?? [], y: data?.prev.map((d) => d[metric]) ?? [],
+          name: data ? monthLabel(data.prevMonth) : "", type: "bar",
+          marker: { line: { width: 0 } },
+        },
+      ];
 
   const pctChip = (v: number | null) => {
     if (v === null || v === undefined) return <Badge variant="outline">-</Badge>;
@@ -88,31 +115,89 @@ export function CompareView({ lang }: { lang: Lang }) {
     );
   };
 
+  const monthSelect = (value: string, onChange: (v: string) => void, label: string) => (
+    <div className="w-40" aria-label={label}>
+      <Select value={value} onValueChange={onChange}>
+        <SelectTrigger className="h-9 rounded-xl text-xs"><SelectValue /></SelectTrigger>
+        <SelectContent>{monthList.map((m) => <SelectItem key={m} value={m}>{monthLabel(m)}</SelectItem>)}</SelectContent>
+      </Select>
+    </div>
+  );
+
+  const loading = mode === "all" ? !allData : !data;
+
   return (
     <div className="space-y-4">
+      <Card>
+        <CardContent className="space-y-1.5 py-4">
+          <div className="text-sm font-semibold">{L(lang, "Bandingkan pemakaian antar bulan", "Compare usage across months")}</div>
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            {L(lang,
+              "Section ini menjawab satu pertanyaan: bulan mana yang lebih hemat atau lebih boros? Pilih dua bulan bebas (misalnya Januari vs Agustus), grafik batang menunjukkan pemakaian per tanggal di kedua bulan berdampingan. Bila salah satu bulan masih berjalan, perbandingan dipotong ke jumlah hari yang sama di kedua bulan supaya adil, tidak membandingkan 7 hari melawan 30 hari. Mode Semua Bulan menampilkan total tiap metrik per bulan selama 12 bulan terakhir dalam satu diagram. Perangkat yang dibandingkan mengikuti pemilih perangkat di header atas.",
+              "This section answers one question: which month saved more (or used more)? Pick any two months (e.g. January vs August); the bar chart shows daily usage in both months side by side. If one month is still running, the comparison is trimmed to the same number of elapsed days in both months so it stays fair instead of comparing 7 days against 30. All Months mode shows monthly totals for each metric over the last 12 months in a single chart. The compared device follows the device picker in the top header.")}
+          </p>
+        </CardContent>
+      </Card>
+
       <div className="flex flex-wrap items-center gap-2">
-        <div className="w-44">
-          <Select value={selectedDeviceId ?? undefined} onValueChange={setSelectedDeviceId}>
-            <SelectTrigger className="h-9 rounded-xl text-xs"><SelectValue placeholder={L(lang, "Pilih perangkat", "Select device")} /></SelectTrigger>
-            <SelectContent>{visible.map((d) => <SelectItem key={d.id} value={d.id}>{d.name}</SelectItem>)}</SelectContent>
-          </Select>
+        <div className="flex rounded-xl border border-border p-0.5">
+          {(["compare", "all"] as const).map((m) => (
+            <button
+              key={m} type="button" onClick={() => setMode(m)}
+              className={`rounded-lg px-3 py-1.5 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--solar)] ${mode === m ? "bg-muted text-foreground" : "text-muted-foreground hover:text-foreground"}`}
+            >
+              {m === "compare" ? L(lang, "Dua Bulan", "Two Months") : L(lang, "Semua Bulan", "All Months")}
+            </button>
+          ))}
         </div>
-        <div className="w-36">
-          <Select value={month} onValueChange={setMonth}>
-            <SelectTrigger className="h-9 rounded-xl text-xs"><SelectValue /></SelectTrigger>
-            <SelectContent>{monthsBack().map((m) => <SelectItem key={m} value={m}>{m}</SelectItem>)}</SelectContent>
-          </Select>
-        </div>
-        {data?.partial && (
-          <Badge variant="outline" className="text-[11px]">
-            {L(lang, `adil: ${data.alignedDays} hari pertama saja`, `fair: first ${data.alignedDays} days only`)}
-          </Badge>
+        {mode === "compare" && (
+          <>
+            {monthSelect(month, setMonth, L(lang, "Bulan pertama", "First month"))}
+            <span className="text-xs font-medium text-muted-foreground">vs</span>
+            {monthSelect(vsMonth, setVsMonth, L(lang, "Bulan pembanding", "Comparison month"))}
+            <button
+              type="button" title={L(lang, "Tukar bulan", "Swap months")} aria-label={L(lang, "Tukar bulan", "Swap months")}
+              onClick={() => { setMonth(vsMonth); setVsMonth(month); }}
+              className="grid h-9 w-9 place-items-center rounded-xl border border-border text-muted-foreground transition hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--solar)]"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+            </button>
+          </>
         )}
       </div>
+      {mode === "compare" && data?.partial && (
+        <p className="text-xs leading-relaxed text-muted-foreground">
+          {L(lang,
+            `Perbandingan adil: salah satu bulan baru berjalan ${data.alignedDays} hari, jadi bulan pembanding juga dipotong ke ${data.alignedDays} hari pertama. Karena itu angka pada kartu ringkasan hanya menghitung ${data.alignedDays} hari di kedua bulan.`,
+            `Fair comparison: one of the months has only run for ${data.alignedDays} days, so the other month is also trimmed to its first ${data.alignedDays} days. That is why the summary cards only count ${data.alignedDays} days in both months.`)}
+        </p>
+      )}
 
-      {!data ? (
+      {loading ? (
         <Skeleton className="h-72 rounded-2xl" />
-      ) : (
+      ) : mode === "all" && allData ? (
+        <>
+          <div className="flex flex-wrap gap-2">
+            {(["pvKwh", "loadKwh", "hematKwh"] as const).map((m) => (
+              <button
+                key={m} type="button" onClick={() => setMetric(m)}
+                className={`rounded-full border px-3 py-1 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--solar)] ${m === metric ? "border-energy/60 bg-energy/10 text-foreground" : "border-border text-muted-foreground hover:text-foreground"}`}
+              >
+                {m === "pvKwh" ? "PV" : m === "loadKwh" ? L(lang, "Beban", "Load") : L(lang, "Hemat", "Savings")}
+              </button>
+            ))}
+          </div>
+          <Card>
+            <CardHeader className="pb-0"><CardTitle className="text-sm">{metricLabel} — {L(lang, "12 bulan terakhir", "Last 12 months")}</CardTitle></CardHeader>
+            <CardContent><Plot data={traces} layout={{ barmode: "group" }} height={320} /></CardContent>
+          </Card>
+          <p className="text-xs text-muted-foreground">
+            {L(lang,
+              "Satu batang = total satu bulan penuh. Bulan berjalan hanya terisi sampai hari ini, jadi batangnya masih bisa tumbuh. Arahkan kursor ke batang untuk nilai persisnya.",
+              "One bar = one full month total. The current month only includes days up to today, so its bar can still grow. Hover a bar for its exact value.")}
+          </p>
+        </>
+      ) : data ? (
         <>
           <div className="grid gap-3 md:grid-cols-3">
             {(["pvKwh", "loadKwh", "hematKwh"] as const).map((m) => {
@@ -153,8 +238,8 @@ export function CompareView({ lang }: { lang: Lang }) {
           </div>
 
           <Card>
-            <CardHeader className="pb-0"><CardTitle className="text-sm">{metricLabel} — {data.month} vs {data.prevMonth}</CardTitle></CardHeader>
-            <CardContent><Plot data={traces} height={300} /></CardContent>
+            <CardHeader className="pb-0"><CardTitle className="text-sm">{metricLabel} — {monthLabel(data.month)} vs {monthLabel(data.prevMonth)}</CardTitle></CardHeader>
+            <CardContent><Plot data={traces} layout={{ barmode: "group" }} height={320} /></CardContent>
           </Card>
 
           <div className="grid gap-4 md:grid-cols-2">
@@ -179,10 +264,13 @@ export function CompareView({ lang }: { lang: Lang }) {
             ))}
           </div>
         </>
+      ) : (
+        <Skeleton className="h-72 rounded-2xl" />
       )}
     </div>
   );
 }
+
 
 // ------------------------------------------------------------------
 // B2 — Progres & Lencana

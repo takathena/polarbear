@@ -439,13 +439,52 @@ pub async fn get_compare(
     .ok_or_else(ApiError::not_found)?;
     let device_name = vis.name;
 
+    // Mode semua bulan: total per metrik untuk 12 bulan terakhir (satu diagram).
+    if q.get("range").map(|s| s.as_str()) == Some("all") {
+        let today = crate::util::jakarta_date(Utc::now());
+        let mut start_m = today.format("%Y-%m").to_string();
+        for _ in 0..11 {
+            start_m = prev_month(&start_m);
+        }
+        let (s, _e) = month_bounds(&start_m);
+        let (_s2, e) = month_bounds(&today.format("%Y-%m").to_string());
+        let rows: Vec<(String, f64, f64, f64)> = sqlx::query_as(
+            "SELECT to_char(day, 'YYYY-MM') AS m, COALESCE(sum(pv_kwh), 0), COALESCE(sum(load_kwh), 0), COALESCE(sum(hemat_kwh), 0) \
+             FROM daily_energy WHERE device_id = $1 AND day >= $2 AND day < $3 \
+             GROUP BY m ORDER BY m ASC",
+        )
+        .bind(&device_id)
+        .bind(s)
+        .bind(e)
+        .fetch_all(&state.pool)
+        .await?;
+        let months: Vec<Value> = rows
+            .iter()
+            .map(|r| {
+                json!({
+                    "month": r.0, "pvKwh": round2(r.1), "loadKwh": round2(r.2), "hematKwh": round2(r.3),
+                })
+            })
+            .collect();
+        return Ok(Json(json!({
+            "device": { "id": device_id, "name": device_name },
+            "months": months,
+            "generatedAt": iso(Utc::now()),
+        })));
+    }
+
     let today = crate::util::jakarta_date(Utc::now());
     let month = match q.get("month") {
         Some(m) if m.len() == 7 && !m.is_empty() => m.clone(),
         _ => today.format("%Y-%m").to_string(),
     };
-    let prev = prev_month(&month);
-    let is_current = month == today.format("%Y-%m").to_string();
+    // Bulan pembanding bebas via `vs` (default: bulan sebelumnya).
+    let prev = match q.get("vs") {
+        Some(m) if m.len() == 7 && !m.is_empty() => m.clone(),
+        _ => prev_month(&month),
+    };
+    let cur_str = today.format("%Y-%m").to_string();
+    let is_current = month == cur_str || prev == cur_str;
 
     async fn fetch_month(
         state: &AppState,
@@ -469,7 +508,7 @@ pub async fn get_compare(
     // perbandingan adil: hanya rentang tanggal yang tersedia di kedua bulan
     let cur_len = cur_rows.len();
     let mut align = cur_len.min(prev_rows.len());
-    if is_current {
+    if month == cur_str || prev == cur_str {
         align = align.min(today.day() as usize);
     }
     let sum = |rows: &[(NaiveDate, f64, f64, f64, String)], n: usize| -> (f64, f64, f64) {
