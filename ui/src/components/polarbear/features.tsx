@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import {
   Copy, Check, Plus, Trash2, Flame, Trophy, Target, Send, Link2, KeyRound,
   Webhook, Share2, BellRing, RefreshCw, Printer, Sparkles, Unplug, Layers,
-  CalendarCheck2, Sunrise, Zap, Lock, ChevronRight,
+  CalendarCheck2, Sunrise, Zap, Lock, ChevronRight, MoreHorizontal,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -237,6 +237,8 @@ export function ProgressView({ lang }: { lang: Lang }) {
   const [data, setData] = useState<GoalsData | null>(null);
   const [selDay, setSelDay] = useState<string | null>(null);
   const [selBadge, setSelBadge] = useState<string | null>(null);
+  const [goalMenuOpen, setGoalMenuOpen] = useState(false);
+  const [goalDraft, setGoalDraft] = useState("");
   const [hoverPct, setHoverPct] = useState<number | null>(null);
   const [selMonth, setSelMonth] = useState<string | null>(null);
   const [yearData, setYearData] = useState<YearData | null>(null);
@@ -249,12 +251,39 @@ export function ProgressView({ lang }: { lang: Lang }) {
     pbGet<GoalsData>(`/api/goals?deviceId=${selectedDeviceId}${qs}`).then(setData).catch(() => setData(null));
   }, [selectedDeviceId, selMonth]);
 
-  useEffect(() => {
+  const loadYear = useCallback(() => {
     if (!selectedDeviceId) return;
     pbGet<YearData>(`/api/goals/year?deviceId=${selectedDeviceId}`).then(setYearData).catch(() => setYearData(null));
   }, [selectedDeviceId]);
 
+  useEffect(loadYear, [loadYear]);
   useEffect(load, [load]);
+
+  const saveGoal = async () => {
+    const v = parseFloat(goalDraft.replace(",", "."));
+    if (!selectedDeviceId || !Number.isFinite(v) || v < 5 || v > 10000) {
+      toast.error(L(lang, "Goal harus 5 sampai 10.000 kWh", "Goal must be between 5 and 10,000 kWh"));
+      return;
+    }
+    try {
+      await pbPost("/api/goals", { deviceId: selectedDeviceId, monthlyKwh: v });
+      toast.success(L(lang, "Goal diperbarui", "Goal updated"));
+      setGoalMenuOpen(false);
+      load();
+      loadYear();
+    } catch (e) { toast.error((e as { data?: { error?: string } }).data?.error ?? "Gagal"); }
+  };
+
+  const resetGoal = async () => {
+    if (!selectedDeviceId) return;
+    try {
+      await pbPost("/api/goals", { deviceId: selectedDeviceId, action: "reset" });
+      toast.success(L(lang, "Goal kembali otomatis", "Goal reset to auto"));
+      setGoalMenuOpen(false);
+      load();
+      loadYear();
+    } catch (e) { toast.error((e as { data?: { error?: string } }).data?.error ?? "Gagal"); }
+  };
 
   // Animasi angka streak count-up (gaya Duolingo): naik dari 0 dengan ease-out kubik.
   const runCountUp = useCallback((target: number) => {
@@ -389,10 +418,51 @@ export function ProgressView({ lang }: { lang: Lang }) {
                 </div>
               </CardContent>
             </Card>
-            <Card>
-              <CardContent className="flex h-full flex-col justify-center px-4 py-5">
+            <Card className="gap-3">
+              <CardHeader className="pb-2">
+                <CardTitle className="flex items-center gap-2 text-sm">
+                  <Target className="h-4 w-4 text-energy" />
+                  {L(lang, "Hemat Bulan Ini", "Monthly savings")}
+                  <div className="relative ml-auto">
+                    <button
+                      type="button"
+                      aria-haspopup="menu"
+                      aria-expanded={goalMenuOpen}
+                      aria-label={L(lang, "Atur goal", "Set goal")}
+                      onClick={() => { setGoalDraft(String(data.goalKwh)); setGoalMenuOpen((o) => !o); }}
+                      className="grid h-7 w-7 place-items-center rounded-full text-muted-foreground transition hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--solar)]"
+                    >
+                      <MoreHorizontal className="h-4 w-4" />
+                    </button>
+                    {goalMenuOpen && (
+                      <>
+                        <button type="button" aria-label={L(lang, "Tutup", "Close")} className="fixed inset-0 z-30 cursor-default" onClick={() => setGoalMenuOpen(false)} />
+                        <div className="absolute right-0 top-full z-40 mt-1 w-60 rounded-xl border border-border bg-card p-3 shadow-lg" role="menu">
+                          <label className="text-[11px] font-semibold text-muted-foreground">{L(lang, "Goal bulanan (kWh)", "Monthly goal (kWh)")}</label>
+                          <input
+                            type="number" inputMode="decimal" min={5} max={10000} step="any" value={goalDraft}
+                            onChange={(e) => setGoalDraft(e.target.value)}
+                            onKeyDown={(e) => { if (e.key === "Enter") void saveGoal(); if (e.key === "Escape") setGoalMenuOpen(false); }}
+                            className="mt-1 w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--solar)]"
+                          />
+                          {data.goalAuto && <div className="mt-1 text-[10px] text-muted-foreground">{L(lang, "Saat ini otomatis dari rata-rata hemat", "Currently auto from savings average")}</div>}
+                          <div className="mt-2 flex items-center gap-3">
+                            <Button size="sm" className="h-7 rounded-full px-3 text-[11px]" onClick={() => void saveGoal()}>{L(lang, "Simpan", "Save")}</Button>
+                            {!data.goalAuto && (
+                              <button type="button" onClick={() => void resetGoal()} className="text-[11px] font-medium text-muted-foreground transition hover:text-foreground">
+                                {L(lang, "Kembali otomatis", "Reset to auto")}
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="flex flex-1 flex-col justify-between px-4 py-5">
                 <div
-                  className="group relative mx-auto mt-2 w-full max-w-[320px]"
+                  className="group relative mx-auto w-full max-w-[320px]"
                   onMouseMove={(e) => {
                     const r = e.currentTarget.getBoundingClientRect();
                     const cx = r.width / 2;
