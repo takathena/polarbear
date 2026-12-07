@@ -7,6 +7,7 @@ pub mod auth_routes;
 pub mod devices;
 pub mod me_routes;
 pub mod meta;
+pub mod plans;
 pub mod reports;
 pub mod settings;
 pub mod x_tahap1;
@@ -37,6 +38,10 @@ pub fn build_router(state: crate::state::AppState) -> Router {
         .route("/api/me", axum::routing::patch(me_routes::patch_me))
         .route("/api/me/password", post(me_routes::change_password))
         .route("/api/admin", get(admin::get_admin).post(admin::post_admin))
+        // Fase 0: paket harga + pembayaran manual
+        .route("/api/plans", get(plans::get_plans))
+        .route("/api/admin/plans", post(plans::admin_update_plan))
+        .route("/api/admin/payments", get(plans::admin_payments))
         .route("/api/health", get(health))
         .route("/api", get(api_index))
         // ---------- fitur baru v1.1 ----------
@@ -52,6 +57,7 @@ pub fn build_router(state: crate::state::AppState) -> Router {
         .route("/api/compare", get(x_tahap1::get_compare))
         // B2 gamifikasi
         .route("/api/goals", get(x_tahap2::get_goals).post(x_tahap2::post_goals))
+        .route("/api/goals/year", get(x_tahap2::get_goals_year))
         .route("/api/achievements", get(x_tahap2::get_achievements))
         // A2 kupon
         .route("/api/admin/coupons", get(x_tahap2::get_coupons).post(x_tahap2::post_coupons))

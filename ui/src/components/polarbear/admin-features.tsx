@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import {
   Plus, TicketPercent, Send, Megaphone, LifeBuoy, TrendingUp, TrendingDown,
-  Wallet, Radar, Copy, Check, Trash2, Search, Eye, RefreshCw,
+  Wallet, Radar, Copy, Check, Trash2, Search, Eye, RefreshCw, Receipt, Save, MessageCircle,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -14,7 +14,10 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useStore } from "@/lib/store";
-import { pbGet, pbPost, fmtRp, fmtDate, fmtDateTime, type Lang } from "@/lib/pb";
+import {
+  pbGet, pbPost, fmtRp, fmtDate, fmtDateTime,
+  type Lang, type PlanRow, type PaymentRow,
+} from "@/lib/pb";
 
 const L = (lang: Lang, id: string, en: string) => (lang === "id" ? id : en);
 
@@ -48,7 +51,7 @@ export function BusinessTab({ lang }: { lang: Lang }) {
           </div>
         </CardContent></Card>
         <Card><CardContent className="p-4">
-          <div className="text-xs text-muted-foreground">{L(lang, "Pendapatan bulan lalu", "Last month revenue")}</div>
+          <div className="text-xs text-muted-foreground">{L(lang, "MRR bulan lalu", "Last month MRR")}</div>
           <div className="text-xl font-semibold">{fmtRp(stats.mrrPrev)}</div>
         </CardContent></Card>
         <Card><CardContent className="p-4">
@@ -81,7 +84,7 @@ export function BusinessTab({ lang }: { lang: Lang }) {
       </Card>
 
       <Card>
-        <CardHeader className="pb-2"><CardTitle className="text-sm">{L(lang, "Pendapatan 12 bulan terakhir (langganan aktif per bulan)", "Revenue, last 12 months (active subs per month)")}</CardTitle></CardHeader>
+        <CardHeader className="pb-2"><CardTitle className="text-sm">{L(lang, "Pembayaran diterima 12 bulan terakhir", "Payments received, last 12 months")}</CardTitle></CardHeader>
         <CardContent>
           <div className="flex items-end gap-1.5 h-40">
             {stats.revenue12.map((r) => (
@@ -414,6 +417,278 @@ export function AssistTab({ lang }: { lang: Lang }) {
                     </Button>
                   )}
                 </span>
+              </div>
+            ))}
+          </div>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------
+// A5 — Paket & Harga + Pembayaran Manual (Fase 0)
+// Semua harga disimpan di tabel plans; tidak ada harga hardcoded di UI.
+// ------------------------------------------------------------------
+export function PlansTab({ lang }: { lang: Lang }) {
+  const { devices } = useStore();
+  const [plans, setPlans] = useState<PlanRow[]>([]);
+  const [draft, setDraft] = useState<Record<string, PlanRow>>({});
+  const [savingKey, setSavingKey] = useState<string | null>(null);
+  const [payments, setPayments] = useState<PaymentRow[]>([]);
+  const [totalMonth, setTotalMonth] = useState(0);
+  const [wa, setWa] = useState("");
+  const [savingWa, setSavingWa] = useState(false);
+  const [payBusy, setPayBusy] = useState(false);
+  const [form, setForm] = useState({
+    deviceId: "", plan: "m1", amount: "", method: "transfer", note: "",
+    paidAt: new Date().toISOString().slice(0, 10),
+  });
+
+  const load = useCallback(async () => {
+    const r = await pbGet<{ plans: PlanRow[]; adminWhatsapp: string }>("/api/plans").catch(() => null);
+    if (r) {
+      setPlans(r.plans ?? []);
+      setDraft(Object.fromEntries((r.plans ?? []).map((p) => [p.key, { ...p }])));
+      setWa(r.adminWhatsapp ?? "");
+    }
+    const pay = await pbGet<{ payments: PaymentRow[]; totalThisMonth: number }>("/api/admin/payments").catch(() => null);
+    if (pay) {
+      setPayments(pay.payments ?? []);
+      setTotalMonth(pay.totalThisMonth ?? 0);
+    }
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
+
+  useEffect(() => {
+    if (!form.deviceId && devices[0]) setForm((f) => ({ ...f, deviceId: devices[0].id }));
+  }, [devices, form.deviceId]);
+
+  const setField = <K extends keyof PlanRow>(key: string, field: K, value: PlanRow[K]) => {
+    setDraft((d) => ({ ...d, [key]: { ...d[key], [field]: value } }));
+  };
+
+  const savePlan = async (key: string) => {
+    const d = draft[key];
+    if (!d) return;
+    setSavingKey(key);
+    try {
+      await pbPost("/api/admin/plans", {
+        key, labelId: d.labelId, labelEn: d.labelEn, days: Number(d.days),
+        priceRp: Number(d.priceRp), active: d.active,
+      });
+      toast.success(L(lang, "Harga paket disimpan", "Plan price saved"));
+      await load();
+    } catch {
+      toast.error(L(lang, "Gagal menyimpan paket", "Failed to save plan"));
+    }
+    setSavingKey(null);
+  };
+
+  const saveWa = async () => {
+    setSavingWa(true);
+    try {
+      await pbPost("/api/admin", { action: "update-settings", adminWhatsapp: wa });
+      toast.success(L(lang, "Nomor WhatsApp admin disimpan", "Admin WhatsApp number saved"));
+    } catch {
+      toast.error(L(lang, "Gagal menyimpan nomor", "Failed to save number"));
+    }
+    setSavingWa(false);
+  };
+
+  const submitPayment = async () => {
+    if (!form.deviceId) { toast.error(L(lang, "Pilih perangkat", "Pick a device")); return; }
+    const amount = Number(form.amount);
+    if (!(amount > 0)) { toast.error(L(lang, "Nominal harus lebih dari 0", "Amount must be above 0")); return; }
+    setPayBusy(true);
+    try {
+      await pbPost("/api/admin", {
+        action: "record-payment", deviceId: form.deviceId, plan: form.plan,
+        amountRp: amount, method: form.method, note: form.note, paidAt: form.paidAt,
+      });
+      toast.success(L(lang, "Pembayaran dicatat", "Payment recorded"));
+      setForm((f) => ({ ...f, amount: "", note: "" }));
+      await load();
+    } catch {
+      toast.error(L(lang, "Gagal mencatat pembayaran", "Failed to record payment"));
+    }
+    setPayBusy(false);
+  };
+
+  const applyPlanPrice = (key: string) => {
+    const p = plans.find((x) => x.key === key);
+    if (!p) return;
+    setForm((f) => ({ ...f, plan: p.key, amount: String(Math.round(p.priceRp)) }));
+  };
+
+  return (
+    <div className="space-y-4">
+      <Card>
+        <CardHeader className="pb-2">
+          <CardTitle className="flex items-center gap-2 text-sm">
+            <Wallet className="h-4 w-4" />{L(lang, "Paket & Harga", "Plans & Pricing")}
+          </CardTitle>
+          <p className="text-[11px] text-muted-foreground">
+            {L(lang, "Perubahan langsung berlaku di halaman Langganan dan wizard onboarding. Tidak perlu deploy ulang.",
+              "Changes apply directly to the Subscription page and onboarding wizard. No redeploy needed.")}
+          </p>
+        </CardHeader>
+        <CardContent className="space-y-2">
+          {plans.length === 0 && <Skeleton className="h-24 rounded-xl" />}
+          {plans.map((p) => {
+            const d = draft[p.key] ?? p;
+            return (
+              <div key={p.key} className="grid grid-cols-2 items-end gap-2 rounded-xl border border-border/60 p-3 md:grid-cols-12">
+                <label className="col-span-2 text-[10px] space-y-1 md:col-span-2">
+                  <span className="text-muted-foreground">{L(lang, "Nama (ID)", "Name (ID)")}</span>
+                  <Input className="h-8 rounded-lg text-xs" value={d.labelId}
+                    onChange={(e) => setField(p.key, "labelId", e.target.value)} />
+                </label>
+                <label className="col-span-2 text-[10px] space-y-1 md:col-span-2">
+                  <span className="text-muted-foreground">{L(lang, "Nama (EN)", "Name (EN)")}</span>
+                  <Input className="h-8 rounded-lg text-xs" value={d.labelEn}
+                    onChange={(e) => setField(p.key, "labelEn", e.target.value)} />
+                </label>
+                <label className="text-[10px] space-y-1">
+                  <span className="text-muted-foreground">{L(lang, "Hari", "Days")}</span>
+                  <Input className="h-8 rounded-lg text-xs" inputMode="numeric" value={d.days}
+                    onChange={(e) => setField(p.key, "days", Number(e.target.value) || 0)} />
+                </label>
+                <label className="col-span-2 text-[10px] space-y-1">
+                  <span className="text-muted-foreground">{L(lang, "Harga (Rp)", "Price (Rp)")}</span>
+                  <Input className="h-8 rounded-lg text-xs" inputMode="numeric" value={d.priceRp}
+                    onChange={(e) => setField(p.key, "priceRp", Number(e.target.value) || 0)} />
+                </label>
+                <div className="flex items-center gap-2">
+                  <Button
+                    size="sm" variant={d.active ? "default" : "outline"}
+                    className="h-8 rounded-lg text-[10px]"
+                    onClick={() => setField(p.key, "active", !d.active)}>
+                    {d.active ? L(lang, "Aktif", "Active") : L(lang, "Nonaktif", "Off")}
+                  </Button>
+                  <Button size="sm" className="h-8 rounded-lg text-[10px]" disabled={savingKey === p.key}
+                    onClick={() => savePlan(p.key)}>
+                    <Save className="h-3 w-3 mr-1" />{L(lang, "Simpan", "Save")}
+                  </Button>
+                </div>
+                {p.isTrial && (
+                  <Badge variant="outline" className="col-span-2 rounded-full text-[9px] md:col-span-12">
+                    {L(lang, "Paket trial — dipakai otomatis saat ingest pertama", "Trial plan — auto-applied on first ingest")}
+                  </Badge>
+                )}
+              </div>
+            );
+          })}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader className="pb-2">
+          <CardTitle className="flex items-center gap-2 text-sm">
+            <MessageCircle className="h-4 w-4" />{L(lang, "WhatsApp Admin", "Admin WhatsApp")}
+          </CardTitle>
+          <p className="text-[11px] text-muted-foreground">
+            {L(lang, "Dipakai tombol “Perpanjang via WhatsApp” di halaman Langganan. Format internasional tanpa +, contoh 6281234567890.",
+              "Used by the “Renew via WhatsApp” button on the Subscription page. International format without +, e.g. 6281234567890.")}
+          </p>
+        </CardHeader>
+        <CardContent className="flex flex-wrap items-end gap-2">
+          <label className="flex-1 min-w-52 text-[10px] space-y-1">
+            <span className="text-muted-foreground">{L(lang, "Nomor WhatsApp", "WhatsApp number")}</span>
+            <Input className="h-9 rounded-lg text-xs" value={wa} placeholder="6281234567890"
+              onChange={(e) => setWa(e.target.value)} />
+          </label>
+          <Button size="sm" className="h-9 rounded-lg text-xs" onClick={saveWa} disabled={savingWa}>
+            <Save className="h-3.5 w-3.5 mr-1" />{L(lang, "Simpan nomor", "Save number")}
+          </Button>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader className="pb-2">
+          <CardTitle className="flex items-center gap-2 text-sm">
+            <Receipt className="h-4 w-4" />{L(lang, "Pembayaran Manual", "Manual Payments")}
+          </CardTitle>
+          <p className="text-[11px] text-muted-foreground">
+            {L(lang, "Catat transfer/QRIS/tunai yang sudah diterima. Total bulan ini:", "Record received transfer/QRIS/cash. This month's total:")}{" "}
+            <span className="stat-num font-semibold text-foreground">{fmtRp(totalMonth)}</span>
+          </p>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <div className="grid grid-cols-2 items-end gap-2 rounded-xl border border-border/60 p-3 md:grid-cols-12">
+            <label className="col-span-2 text-[10px] space-y-1 md:col-span-3">
+              <span className="text-muted-foreground">{L(lang, "Perangkat", "Device")}</span>
+              <Select value={form.deviceId} onValueChange={(v) => setForm((f) => ({ ...f, deviceId: v }))}>
+                <SelectTrigger className="h-8 rounded-lg text-xs"><SelectValue placeholder="—" /></SelectTrigger>
+                <SelectContent>
+                  {devices.map((d) => <SelectItem key={d.id} value={d.id}>{d.name}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </label>
+            <label className="col-span-2 text-[10px] space-y-1">
+              <span className="text-muted-foreground">{L(lang, "Paket", "Plan")}</span>
+              <Select value={form.plan} onValueChange={applyPlanPrice}>
+                <SelectTrigger className="h-8 rounded-lg text-xs"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {plans.filter((p) => p.active && !p.isTrial).map((p) => (
+                    <SelectItem key={p.key} value={p.key}>{lang === "id" ? p.labelId : p.labelEn}</SelectItem>
+                  ))}
+                  <SelectItem value="custom">{L(lang, "Kustom", "Custom")}</SelectItem>
+                </SelectContent>
+              </Select>
+            </label>
+            <label className="col-span-2 text-[10px] space-y-1">
+              <span className="text-muted-foreground">{L(lang, "Nominal (Rp)", "Amount (Rp)")}</span>
+              <Input className="h-8 rounded-lg text-xs" inputMode="numeric" value={form.amount}
+                onChange={(e) => setForm((f) => ({ ...f, amount: e.target.value }))} />
+            </label>
+            <label className="col-span-2 text-[10px] space-y-1">
+              <span className="text-muted-foreground">{L(lang, "Metode", "Method")}</span>
+              <Select value={form.method} onValueChange={(v) => setForm((f) => ({ ...f, method: v }))}>
+                <SelectTrigger className="h-8 rounded-lg text-xs"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="transfer">Transfer</SelectItem>
+                  <SelectItem value="qris">QRIS</SelectItem>
+                  <SelectItem value="tunai">{L(lang, "Tunai", "Cash")}</SelectItem>
+                  <SelectItem value="lainnya">{L(lang, "Lainnya", "Other")}</SelectItem>
+                </SelectContent>
+              </Select>
+            </label>
+            <label className="col-span-2 text-[10px] space-y-1">
+              <span className="text-muted-foreground">{L(lang, "Tanggal bayar", "Paid date")}</span>
+              <Input type="date" className="h-8 rounded-lg text-xs" value={form.paidAt}
+                onChange={(e) => setForm((f) => ({ ...f, paidAt: e.target.value }))} />
+            </label>
+            <label className="col-span-2 flex-1 text-[10px] space-y-1 md:col-span-4">
+              <span className="text-muted-foreground">{L(lang, "Catatan", "Note")}</span>
+              <Input className="h-8 rounded-lg text-xs" value={form.note}
+                onChange={(e) => setForm((f) => ({ ...f, note: e.target.value }))} />
+            </label>
+            <div className="col-span-2 md:col-span-12">
+              <Button size="sm" className="h-8 rounded-lg text-xs" onClick={submitPayment} disabled={payBusy}>
+                <Plus className="h-3.5 w-3.5 mr-1" />{L(lang, "Catat pembayaran", "Record payment")}
+              </Button>
+            </div>
+          </div>
+
+          <div className="max-h-72 space-y-1 overflow-y-auto pr-1">
+            {payments.length === 0 && (
+              <p className="py-4 text-center text-[11px] text-muted-foreground">
+                {L(lang, "Belum ada pembayaran tercatat.", "No payments recorded yet.")}
+              </p>
+            )}
+            {payments.map((p) => (
+              <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/50 px-2.5 py-2 text-[11px]">
+                <div className="min-w-0">
+                  <span className="font-medium">{p.deviceName}</span>
+                  <span className="ml-2 text-muted-foreground">{p.plan ?? "custom"} · {p.method}</span>
+                  {p.note && <span className="ml-2 text-muted-foreground">— {p.note}</span>}
+                </div>
+                <div className="flex items-center gap-3">
+                  <span className="text-muted-foreground">{fmtDateTime(p.paidAt)}</span>
+                  <span className="stat-num font-semibold">{fmtRp(p.amountRp)}</span>
+                </div>
               </div>
             ))}
           </div>

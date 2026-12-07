@@ -90,7 +90,8 @@ pub async fn admin_stats(
     let now = Utc::now();
 
     let mrr_now: f64 = sqlx::query_scalar(
-        "SELECT COALESCE(SUM(price_rp),0) FROM subscriptions WHERE status = 'active' AND expires_at > now()",
+        "SELECT COALESCE(SUM(price_rp / GREATEST(EXTRACT(EPOCH FROM (expires_at - starts_at)) / 86400.0, 1.0) * 30.0),0) \
+         FROM subscriptions WHERE status = 'active' AND expires_at > now()",
     )
     .fetch_one(&state.pool)
     .await?;
@@ -106,11 +107,18 @@ pub async fn admin_stats(
     let prev_end = crate::util::start_of_jakarta_day(first_this); // 00:00 WIB hari-1 bulan ini dalam UTC
     let prev_start = crate::util::start_of_jakarta_day(first_prev);
     let mrr_prev: f64 = sqlx::query_scalar(
-        "SELECT COALESCE(SUM(price_rp),0) FROM subscriptions \
+        "SELECT COALESCE(SUM(price_rp / GREATEST(EXTRACT(EPOCH FROM (expires_at - starts_at)) / 86400.0, 1.0) * 30.0),0) \
+         FROM subscriptions \
          WHERE status <> 'revoked' AND starts_at <= $1 AND expires_at >= $2",
     )
     .bind(prev_end)
     .bind(prev_start)
+    .fetch_one(&state.pool)
+    .await?;
+
+    let revenue_this_month: f64 = sqlx::query_scalar(
+        "SELECT COALESCE(SUM(amount_rp),0) FROM payments WHERE paid_at >= date_trunc('month', now())",
+    )
     .fetch_one(&state.pool)
     .await?;
 
@@ -145,11 +153,12 @@ pub async fn admin_stats(
         let back = 11 - today.month() as i64;
         NaiveDate::from_ymd_opt(today.year() - 1, (12 - back) as u32, 1).unwrap()
     };
+    // pendapatan 12 bulan terakhir: uang yang benar-benar diterima (payments),
+    // bukan harga penuh langganan yang diulang tiap bulan.
     let rows: Vec<(String, f64)> = sqlx::query_as(
-        "SELECT to_char(m.mon, 'YYYY-MM'), COALESCE(SUM(s.price_rp),0)::double precision \
+        "SELECT to_char(m.mon, 'YYYY-MM'), COALESCE(SUM(p.amount_rp),0)::double precision \
          FROM generate_series($1::date, $2::date, INTERVAL '1 month') m(mon) \
-         LEFT JOIN subscriptions s ON s.starts_at <= (m.mon + INTERVAL '1 month') \
-           AND s.expires_at >= m.mon AND s.status <> 'revoked' \
+         LEFT JOIN payments p ON p.paid_at >= m.mon AND p.paid_at < m.mon + INTERVAL '1 month' \
          GROUP BY m.mon ORDER BY m.mon",
     )
     .bind(first12)
@@ -169,6 +178,7 @@ pub async fn admin_stats(
     Ok(Json(json!({
         "mrrNow": round2(mrr_now),
         "mrrPrev": round2(mrr_prev),
+        "revenueThisMonth": round2(revenue_this_month),
         "growthPct": growth,
         "activeDevices": active_devices,
         "expiredDevices": expired_devices,

@@ -113,6 +113,7 @@ pub async fn get_meta(
         "appSettings": {
             "server_url": settings_map.get("server_url").cloned().unwrap_or_default(),
             "weather_thresholds": settings_map.get("weather_thresholds").cloned().unwrap_or_default(),
+            "admin_whatsapp": settings_map.get("admin_whatsapp").cloned().unwrap_or_default(),
         },
         "locations": locs.iter().map(|l| json!({
             "id": l.0, "name": l.1, "lat": l.2, "lon": l.3, "location": l.4,

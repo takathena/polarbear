@@ -248,44 +248,63 @@ async fn sweep_reminders(state: &AppState) -> Result<(), sqlx::Error> {
     }
     let now = Utc::now();
     let in7 = now + chrono::Duration::hours(24 * 7);
-    let rows: Vec<(String, String, chrono::DateTime<Utc>)> = sqlx::query_as(
-        "SELECT s.device_id, d.name, s.expires_at FROM subscriptions s JOIN devices d ON d.id = s.device_id \
+    let rows: Vec<(String, String, chrono::DateTime<Utc>, String)> = sqlx::query_as(
+        "SELECT s.device_id, d.name, s.expires_at, COALESCE(s.plan,'custom') \
+         FROM subscriptions s JOIN devices d ON d.id = s.device_id \
          WHERE s.status = 'active' AND s.expires_at >= $1 AND s.expires_at <= $2",
     )
     .bind(now)
     .bind(in7)
     .fetch_all(&state.pool)
     .await?;
-    for (device_id, device_name, expires_at) in rows {
+    for (device_id, device_name, expires_at, plan) in rows {
         let days_left = ((expires_at - now).num_milliseconds() as f64 / 86400_000.0).ceil() as i64;
-        if days_left != 7 && days_left != 1 {
+        let is_trial = plan == "trial";
+        let wanted = if is_trial {
+            days_left == 3 || days_left == 1
+        } else {
+            days_left == 7 || days_left == 1
+        };
+        if !wanted {
             continue;
         }
+        let alert_type = if is_trial { "trial_reminder" } else { "subscription_reminder" };
         let dupe: i64 = sqlx::query_scalar(
-            "SELECT COUNT(1) FROM alerts WHERE device_id = $1 AND type = 'subscription_reminder' \
-             AND ts >= now() - interval '20 hours' AND message LIKE $2",
+            "SELECT COUNT(1) FROM alerts WHERE device_id = $1 AND type = $2 \
+             AND ts >= now() - interval '20 hours' AND message LIKE $3",
         )
         .bind(&device_id)
+        .bind(alert_type)
         .bind(format!("%H-{days_left}%"))
         .fetch_one(&state.pool)
         .await?;
         if dupe > 0 {
             continue;
         }
-        let msg = if days_left == 7 {
+        let msg = if is_trial {
+            if days_left == 3 {
+                "Masa trial berakhir dalam 3 hari (H-3).".to_string()
+            } else {
+                "Masa trial berakhir BESOK (H-1).".to_string()
+            }
+        } else if days_left == 7 {
             "Langganan berakhir dalam 7 hari (H-7).".to_string()
         } else {
             "Langganan berakhir BESOK (H-1).".to_string()
         };
         let (sent, total) = crate::notify::notify_admins(state, crate::notify::EV_SUB_REMINDER, &device_name, &msg, false).await;
+        let next_step = if is_trial {
+            "Aktifkan paket dari halaman Langganan."
+        } else {
+            "Perpanjang dari Panel Admin → Kelola Perangkat."
+        };
         sqlx::query(
-            "INSERT INTO alerts (id, device_id, type, severity, message, delivered) VALUES ($1,$2,'subscription_reminder','warning',$3,$4)",
+            "INSERT INTO alerts (id, device_id, type, severity, message, delivered) VALUES ($1,$2,$3,'warning',$4,$5)",
         )
         .bind(crate::util::gen_id())
         .bind(&device_id)
-        .bind(format!(
-            "{msg} Perpanjang dari Panel Admin → Kelola Perangkat."
-        ))
+        .bind(alert_type)
+        .bind(format!("{msg} {next_step}"))
         .bind(total > 0 && sent > 0)
         .execute(&state.pool)
         .await?;
@@ -325,12 +344,16 @@ async fn sweep_commands(state: &AppState) -> Result<(), sqlx::Error> {
 }
 
 // Sinkronisasi cuaca harian (P1-1): pastikan weatherCondition terisi utk hari ini & kemarin
+// ponytail: korelasi via subquery di SET — target UPDATE (`de`) dilarang direferensikan
+// dari klausa FROM/JOIN di Postgres ("invalid reference to FROM-clause entry").
 async fn sink_daily_weather(state: &AppState) -> Result<(), sqlx::Error> {
     sqlx::query(
-        "UPDATE daily_energy de SET weather_condition = COALESCE(w.condition, '-'), cloud_pct = COALESCE(w.cloud_pct, 50) \
-         FROM devices dv LEFT JOIN weather_days w ON w.loc_key = dv.loc_key AND w.day = to_char(de.day, 'YYYY-MM-DD') \
-         WHERE de.device_id = dv.id \
-           AND de.day IN ((now() + interval '7 hours')::date, (now() + interval '7 hours')::date - 1)",
+        "UPDATE daily_energy de SET \
+           weather_condition = COALESCE((SELECT w.condition FROM weather_days w JOIN devices dv ON dv.id = de.device_id \
+             WHERE w.loc_key = dv.loc_key AND w.day = to_char(de.day, 'YYYY-MM-DD')), '-'), \
+           cloud_pct = COALESCE((SELECT w.cloud_pct FROM weather_days w JOIN devices dv ON dv.id = de.device_id \
+             WHERE w.loc_key = dv.loc_key AND w.day = to_char(de.day, 'YYYY-MM-DD')), 50) \
+         WHERE de.day IN ((now() + interval '7 hours')::date, (now() + interval '7 hours')::date - 1)",
     )
     .execute(&state.pool)
     .await?;

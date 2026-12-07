@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { useTheme } from "next-themes";
 import {
   LayoutDashboard, RadioTower, Bell, BarChart3, CreditCard, ShieldCheck, Settings,
-  Sun, Moon, Languages, Menu, MonitorSmartphone, LogOut, GitCompareArrows, Trophy, Layers, Plug,
+  Sun, Moon, Menu, MonitorSmartphone, LogOut, GitCompareArrows, Trophy, Layers, Plug,
   Zap, ChevronRight,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -70,30 +70,46 @@ export function ThemeToggle() {
   return (
     <Button variant="ghost" size="icon" aria-label="Toggle theme" onClick={toggle}
       className="relative overflow-hidden rounded-full border border-border/60 bg-background/40">
-      <Sun className="h-4 w-4 transition-all duration-300 dark:scale-0 dark:-rotate-90 dark:opacity-0" />
-      <Moon className="h-4 w-4 hidden dark:block transition-all duration-300" />
+      <Sun className="absolute inset-0 m-auto h-4 w-4 transition-all duration-300 dark:scale-0 dark:-rotate-90 dark:opacity-0" />
+      <Moon className="absolute inset-0 m-auto h-4 w-4 hidden transition-all duration-300 dark:block" />
     </Button>
+  );
+}
+
+function FlagId() {
+  return (
+    <svg viewBox="0 0 20 14" className="h-[13px] w-[18px] rounded-[3px] ring-1 ring-black/15" aria-hidden>
+      <rect width="20" height="7" fill="#E70011" />
+      <rect y="7" width="20" height="7" fill="#FFFFFF" />
+    </svg>
+  );
+}
+
+function FlagGb() {
+  return (
+    <svg viewBox="0 0 20 14" className="h-[13px] w-[18px] rounded-[3px] ring-1 ring-black/15" aria-hidden>
+      <rect width="20" height="14" fill="#012169" />
+      <path d="M0 0 L20 14 M20 0 L0 14" stroke="#FFFFFF" strokeWidth="2.4" />
+      <path d="M0 0 L20 14 M20 0 L0 14" stroke="#C8102E" strokeWidth="1.1" />
+      <path d="M10 0 V14 M0 7 H20" stroke="#FFFFFF" strokeWidth="4" />
+      <path d="M10 0 V14 M0 7 H20" stroke="#C8102E" strokeWidth="2.4" />
+    </svg>
   );
 }
 
 export function LangToggle({ compact = false }: { compact?: boolean }) {
   const { lang, setLang } = useStore();
+  const next: Lang = lang === "id" ? "en" : "id";
   return (
-    <div className="inline-flex items-center rounded-full border border-border/60 bg-background/40 p-0.5" role="group" aria-label="Language">
-      {(["id", "en"] as Lang[]).map((l) => (
-        <button
-          key={l}
-          onClick={() => setLang(l)}
-          aria-pressed={lang === l}
-          className={`rounded-full px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide transition-colors ${
-            lang === l ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          {compact ? l : l.toUpperCase()}
-        </button>
-      ))}
-      {!compact && <Languages className="ml-1 mr-1.5 h-3 w-3 text-muted-foreground" aria-hidden />}
-    </div>
+    <button
+      type="button"
+      onClick={() => setLang(next)}
+      aria-label={lang === "id" ? "Switch to English" : "Ganti ke Bahasa Indonesia"}
+      title={lang === "id" ? "English" : "Bahasa Indonesia"}
+      className="inline-flex h-8 w-10 items-center justify-center rounded-full border border-border/60 bg-background/40 transition hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--solar)]"
+    >
+      {lang === "id" ? <FlagId /> : <FlagGb />}
+    </button>
   );
 }
 
@@ -267,13 +283,6 @@ export function Topbar({ title }: { title: string }) {
             </SelectContent>
           </Select>
         </div>
-
-        <span className={`hidden items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] font-semibold sm:inline-flex ${
-          selected?.status === "online" ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-400" : "border-border bg-muted/40 text-muted-foreground"
-        }`}>
-          <span className="h-1.5 w-1.5 rounded-full bg-current" />
-          {selected?.status === "online" ? t(lang, "online") : t(lang, "offline")}
-        </span>
 
         <Button
           variant="ghost" size="icon" aria-label={t(lang, "navAlerts")}

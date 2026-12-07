@@ -71,6 +71,68 @@ pub async fn get_goals(
     })))
 }
 
+// GET /api/goals/year?deviceId=&year= — ringkasan 12 bulan untuk kalender tahunan.
+// Tiap bulan: total hemat + string status harian ('g' tercapai, 'y' ≥80%, 'm' ada data
+// di bawah target, '.' belum ada data / masa depan). Target memakai goal efektif saat ini.
+pub async fn get_goals_year(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    axum::extract::Query(q): axum::extract::Query<std::collections::HashMap<String, String>>,
+) -> Result<Json<Value>, ApiError> {
+    let user = require_auth(&state, &headers).await?;
+    let device_id = q.get("deviceId").cloned().unwrap_or_default();
+    if device_id.is_empty() {
+        return Err(ApiError::bad("missing_deviceId"));
+    }
+    let _vis = device_visible_to(&user, fetch_device(&state.pool, &device_id).await?)
+        .await
+        .ok_or_else(ApiError::not_found)?;
+
+    let today = crate::util::jakarta_date(Utc::now());
+    let year: i32 = q.get("year").and_then(|s| s.parse().ok()).unwrap_or(today.year());
+    let (goal_kwh, _auto) = crate::gamify::effective_goal(&state, &device_id).await?;
+    let daily_target = goal_kwh / 30.0;
+
+    let start = NaiveDate::from_ymd_opt(year, 1, 1).unwrap_or(today);
+    let end = NaiveDate::from_ymd_opt(year + 1, 1, 1).unwrap_or(today);
+    let rows: Vec<(NaiveDate, f64)> = sqlx::query_as(
+        "SELECT day, hemat_kwh FROM daily_energy WHERE device_id = $1 AND day >= $2 AND day < $3 ORDER BY day ASC",
+    )
+    .bind(&device_id)
+    .bind(start)
+    .bind(end)
+    .fetch_all(&state.pool)
+    .await?;
+
+    let mut months: Vec<Value> = vec![];
+    for m in 1..=12u32 {
+        let (ms, me) = month_bounds(&format!("{year}-{m:02}"));
+        let dim = (me - ms).num_days();
+        let mut chars: Vec<char> = vec!['.'; dim as usize];
+        let mut total = 0.0f64;
+        for (day, hemat) in rows.iter().filter(|(d, _)| *d >= ms && *d < me) {
+            total += hemat;
+            let idx = (*day - ms).num_days() as usize;
+            if idx < chars.len() {
+                let ratio = if daily_target > 0.0 { hemat / daily_target } else { 0.0 };
+                chars[idx] = if ratio >= 1.0 { 'g' } else if ratio >= 0.8 { 'y' } else { 'm' };
+            }
+        }
+        months.push(json!({
+            "month": format!("{year}-{m:02}"),
+            "totalKwh": round2(total),
+            "days": chars.iter().collect::<String>(),
+        }));
+    }
+
+    Ok(Json(json!({
+        "year": year,
+        "goalKwh": goal_kwh,
+        "dailyTargetKwh": round2(daily_target),
+        "months": months,
+    })))
+}
+
 // POST /api/goals {deviceId, monthlyKwh} | {deviceId, action:"reset"}
 pub async fn post_goals(
     State(state): State<AppState>,

@@ -7,7 +7,9 @@ import { toast } from "sonner";
 import {
   Copy, Check, Plus, Trash2, Flame, Trophy, Target, Send, Link2, KeyRound,
   Webhook, Share2, BellRing, RefreshCw, Printer, Sparkles, Unplug, Layers,
+  CalendarCheck2, Sunrise, Zap, Lock, CalendarDays, ChevronRight,
 } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -189,114 +191,460 @@ type GoalsData = {
   device: { id: string; name: string };
   goalKwh: number; goalAuto: boolean; dailyTargetKwh: number;
   monthTotalKwh: number; todayHematKwh: number; streak: number;
-  days: { day: string; hematKwh: number; targetKwh: number; state: string }[];
+  days: { day: string; hematKwh: number; pvKwh: number; loadKwh: number; battChargeKwh: number; battDischargeKwh: number; gridImportKwh: number; targetKwh: number; state: string }[];
   badges: { code: string; label: string; unlockedAt: string }[];
   badgeCatalog: { code: string; label: string }[];
 };
 
+type YearData = {
+  year: number; goalKwh: number; dailyTargetKwh: number;
+  months: { month: string; totalKwh: number; days: string }[];
+};
+
+const MONTH_SHORT: Record<Lang, string[]> = {
+  id: ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"],
+  en: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
+};
+const MONTH_LONG: Record<Lang, string[]> = {
+  id: ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"],
+  en: ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"],
+};
+
+// Metadata lencana untuk tampilan achievement ala game: ikon per kode + petunjuk cara mendapatkannya.
+const BADGE_META: Record<string, { icon: LucideIcon; hint: { id: string; en: string } }> = {
+  streak7: { icon: Flame, hint: { id: "Capai target harian 7 hari beruntun.", en: "Hit your daily savings goal 7 days in a row." } },
+  streak30: { icon: CalendarCheck2, hint: { id: "Capai target harian 30 hari beruntun.", en: "Hit your daily savings goal 30 days in a row." } },
+  kwh1000: { icon: Zap, hint: { id: "Total hemat sepanjang masa mencapai 1.000 kWh.", en: "Total savings reach 1,000 kWh all time." } },
+  dawn_champion: { icon: Sunrise, hint: { id: "PV menyala sebelum jam 7 pagi secara rutin.", en: "PV regularly turns on before 7 AM." } },
+  goal_month: { icon: Target, hint: { id: "Hemat bulan ini mencapai target bulanan.", en: "This month's savings reach the monthly goal." } },
+};
+
+function badgeProgress(code: string, data: GoalsData, lang: Lang): { pct: number; label: string } | null {
+  if (code === "streak7") {
+    return { pct: Math.min(100, (data.streak / 7) * 100), label: `${Math.min(data.streak, 7)}/7 ${L(lang, "hari streak", "streak days")}` };
+  }
+  if (code === "streak30") {
+    return { pct: Math.min(100, (data.streak / 30) * 100), label: `${Math.min(data.streak, 30)}/30 ${L(lang, "hari streak", "streak days")}` };
+  }
+  if (code === "goal_month" && data.goalKwh > 0) {
+    return { pct: Math.min(100, (data.monthTotalKwh / data.goalKwh) * 100), label: `${fmtKwh(data.monthTotalKwh)} / ${fmtKwh(data.goalKwh)} kWh` };
+  }
+  return null;
+}
+
 export function ProgressView({ lang }: { lang: Lang }) {
-  const { devices, selectedDeviceId, setSelectedDeviceId, session, bumpRefresh } = useStore();
-  const visible = devices.filter((d) => session?.role === "admin" || d.owner?.id === session?.id);
+  const { selectedDeviceId, bumpRefresh } = useStore();
   const [data, setData] = useState<GoalsData | null>(null);
-  const [goal, setGoal] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [selDay, setSelDay] = useState<string | null>(null);
+  const [selBadge, setSelBadge] = useState<string | null>(null);
+  const [hoverPct, setHoverPct] = useState<number | null>(null);
+  const [selMonth, setSelMonth] = useState<string | null>(null);
+  const [yearData, setYearData] = useState<YearData | null>(null);
+  const [dispStreak, setDispStreak] = useState(0);
+  const [burstKey, setBurstKey] = useState(0);
 
   const load = useCallback(() => {
     if (!selectedDeviceId) return;
-    pbGet<GoalsData>(`/api/goals?deviceId=${selectedDeviceId}`).then((d) => {
-      setData(d);
-      setGoal(String(d.goalKwh));
-    }).catch(() => setData(null));
+    const qs = selMonth ? `&month=${selMonth}` : "";
+    pbGet<GoalsData>(`/api/goals?deviceId=${selectedDeviceId}${qs}`).then(setData).catch(() => setData(null));
+  }, [selectedDeviceId, selMonth]);
+
+  useEffect(() => {
+    if (!selectedDeviceId) return;
+    pbGet<YearData>(`/api/goals/year?deviceId=${selectedDeviceId}`).then(setYearData).catch(() => setYearData(null));
   }, [selectedDeviceId]);
 
   useEffect(load, [load]);
 
-  const saveGoal = async (reset = false) => {
-    setBusy(true);
-    try {
-      await pbPost("/api/goals", reset
-        ? { deviceId: selectedDeviceId, action: "reset" }
-        : { deviceId: selectedDeviceId, monthlyKwh: Number(goal) });
-      toast.success(reset ? L(lang, "Target dikembalikan otomatis", "Goal reset to auto") : L(lang, "Target tersimpan", "Goal saved"));
-      load(); bumpRefresh();
-    } catch { toast.error(L(lang, "Gagal menyimpan target", "Failed to save goal")); }
-    setBusy(false);
+  // Animasi angka streak count-up (gaya Duolingo): naik dari 0 dengan ease-out kubik.
+  const runCountUp = useCallback((target: number) => {
+    const t0 = performance.now();
+    const dur = 900;
+    let raf = 0;
+    const tick = (t: number) => {
+      const p = Math.min(1, (t - t0) / dur);
+      const eased = 1 - Math.pow(1 - p, 3);
+      setDispStreak(Math.round(target * eased));
+      if (p < 1) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, []);
+
+  useEffect(() => {
+    if (!data) return;
+    setBurstKey(1);
+    return runCountUp(data.streak);
+  }, [data?.streak, runCountUp]);
+
+  const replayStreak = () => {
+    if (!data) return;
+    setBurstKey((k) => k + 1);
+    runCountUp(data.streak);
   };
+
+  const confettiPieces = burstKey === 0 ? [] : Array.from({ length: 16 }, (_, i) => {
+    const ang = (i / 16) * Math.PI * 2 + burstKey * 0.7;
+    const dist = 44 + ((i * 37 + burstKey * 13) % 30);
+    return {
+      id: i,
+      tx: Math.cos(ang) * dist,
+      ty: Math.sin(ang) * dist - 14,
+      rot: ((i * 67) % 260) - 130,
+      color: ["#ffffff", "#fde68a", "#fbbf24", "#fff7ed"][i % 4],
+    };
+  });
+
+  // Kalender streak: bangun grid satu bulan penuh (hari tanpa baris data = belum ada data).
+  const calByDay = new Map((data?.days ?? []).map((d) => [d.day, d]));
+  const calNow = new Date();
+  const pad2 = (n: number) => String(n).padStart(2, "0");
+  const calToday = `${calNow.getFullYear()}-${pad2(calNow.getMonth() + 1)}-${pad2(calNow.getDate())}`;
+  const [calY, calM] = (data?.days[0]?.day ?? calToday).split("-").map(Number);
+  const calDaysInMonth = new Date(calY, calM, 0).getDate();
+  const calOffset = (new Date(calY, calM - 1, 1).getDay() + 6) % 7; // Senin sebagai awal pekan
+  const calCells: (string | null)[] = [
+    ...Array.from({ length: calOffset }, () => null),
+    ...Array.from({ length: calDaysInMonth }, (_, i) => `${calY}-${pad2(calM)}-${pad2(i + 1)}`),
+  ];
+  const calWeeks: (string | null)[][] = [];
+  for (let i = 0; i < calCells.length; i += 7) calWeeks.push(calCells.slice(i, i + 7));
+  const effectiveSelDay = selDay ?? calToday;
+  const WEEKDAYS = lang === "id"
+    ? ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"]
+    : ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+  const monthPct = data && data.goalKwh > 0 ? Math.round((data.monthTotalKwh / data.goalKwh) * 100) : 0;
+  const gaugePct = Math.min(100, monthPct);
+  const bubPct = hoverPct ?? gaugePct;
+  const bubAng = Math.PI * (1 - bubPct / 100);
+  const bubX = 100 + 84 * Math.cos(bubAng);
+  const bubY = 105 - 84 * Math.sin(bubAng);
+  const streakCheer = !data || data.streak === 0
+    ? L(lang, "Mulai streak pertamamu hari ini!", "Start your first streak today!")
+    : data.streak >= 30
+      ? L(lang, "Sebulan penuh menyala, legendaris!", "A full month on fire, legendary!")
+      : data.streak >= 7
+        ? L(lang, "Seminggu menyala, luar biasa!", "A week on fire, amazing!")
+        : L(lang, "Kamu hebat, terus apinya menyala!", "You're doing really great, on fire!");
+  const weekStrip = Array.from({ length: 7 }, (_, i) => {
+    const d = new Date(calNow);
+    d.setDate(calNow.getDate() - (6 - i));
+    const ds = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+    const info = calByDay.get(ds);
+    return {
+      date: ds,
+      label: WEEKDAYS[(d.getDay() + 6) % 7],
+      met: info?.state === "green" || info?.state === "yellow",
+      isToday: ds === calToday,
+    };
+  });
+  const last7 = (data?.days ?? []).slice(-7);
+  const maxBar = Math.max(data?.dailyTargetKwh ?? 0, ...last7.map((d) => d.hematKwh), 0.01);
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="w-44">
-          <Select value={selectedDeviceId ?? undefined} onValueChange={setSelectedDeviceId}>
-            <SelectTrigger className="h-9 rounded-xl text-xs"><SelectValue placeholder={L(lang, "Pilih perangkat", "Select device")} /></SelectTrigger>
-            <SelectContent>{visible.map((d) => <SelectItem key={d.id} value={d.id}>{d.name}</SelectItem>)}</SelectContent>
-          </Select>
-        </div>
-      </div>
       {!data ? <Skeleton className="h-64 rounded-2xl" /> : (
         <>
-          <div className="grid gap-3 md:grid-cols-4">
-            <Card><CardContent className="p-4">
-              <div className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground"><Flame className="h-3.5 w-3.5 text-solar" /> Streak</div>
-              <div className="stat-num mt-1.5 text-2xl font-bold leading-none text-solar">{data.streak} <span className="text-xs font-medium text-muted-foreground">{L(lang, "hari", "days")}</span></div>
-            </CardContent></Card>
-            <Card><CardContent className="p-4">
-              <div className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground"><Target className="h-3.5 w-3.5 text-energy" /> {L(lang, "Bulan ini", "This month")}</div>
-              <div className="stat-num mt-1.5 text-2xl font-bold leading-none text-energy">{fmtKwh(data.monthTotalKwh)}<span className="text-xs font-medium text-muted-foreground"> / {fmtKwh(data.goalKwh)} kWh</span></div>
-              <div className="mt-2"><Meter pct={data.goalKwh ? (data.monthTotalKwh / data.goalKwh) * 100 : 0} color="var(--energy)" height={5} /></div>
-              <div className="mt-1.5 text-[10px] text-muted-foreground">{L(lang, "target harian", "daily target")} {fmtKwh(data.dailyTargetKwh)} kWh{data.goalAuto ? ` · ${L(lang, "otomatis", "auto")}` : ""}</div>
-            </CardContent></Card>
-            <Card className="md:col-span-2"><CardContent className="p-4">
-              <div className="mb-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">{L(lang, "Target hemat bulanan (kWh)", "Monthly savings goal (kWh)")}</div>
-              <div className="flex gap-2">
-                <Input className="rounded-xl h-9" value={goal} onChange={(e) => setGoal(e.target.value)} inputMode="decimal" />
-                <Button size="sm" className="rounded-xl h-9" disabled={busy} onClick={() => saveGoal(false)}>{L(lang, "Simpan", "Save")}</Button>
-                <Button size="sm" variant="outline" className="rounded-xl h-9" disabled={busy} onClick={() => saveGoal(true)}>{L(lang, "Otomatis", "Auto")}</Button>
-              </div>
-            </CardContent></Card>
-          </div>
-
-          <Card>
-            <CardHeader className="pb-2"><CardTitle className="text-sm">{L(lang, "Kalender 30 hari", "30-day calendar")}</CardTitle></CardHeader>
+          <div className="grid gap-4 md:grid-cols-3">
+            <Card
+              className="animate-streak-pop group relative cursor-pointer overflow-hidden border-0 text-white shadow-lg md:col-start-1 md:row-start-1"
+              style={{ backgroundImage: "linear-gradient(to bottom, #ffa53a 0%, #f97b16 55%, #ef5d0a 100%)" }}
+              onClick={replayStreak}
+            >
+              <span aria-hidden className="pointer-events-none absolute -top-16 left-1/2 h-44 w-44 -translate-x-1/2 rounded-full bg-white/35 blur-3xl" />
+              <CardContent className="relative flex h-full flex-col items-center justify-center gap-1.5 p-5 text-center">
+                <span className="relative grid h-16 w-16 place-items-center">
+                  {confettiPieces.map((p) => (
+                    <span
+                      key={`${burstKey}-${p.id}`}
+                      className="animate-confetti-fly absolute left-1/2 top-1/2 h-2 w-2 rounded-[2px]"
+                      style={{ backgroundColor: p.color, "--tx": `${p.tx}px`, "--ty": `${p.ty}px`, "--rot": `${p.rot}deg` } as React.CSSProperties}
+                    />
+                  ))}
+                  <Flame className="animate-flame-wobble h-10 w-10 text-white drop-shadow-[0_0_16px_rgba(255,255,255,0.85)]" />
+                </span>
+                <div className="stat-num mt-1 text-[22px] font-extrabold leading-none">
+                  {dispStreak} {L(lang, "Hari Streak", "Days Streak")}
+                </div>
+                <div className="text-sm text-white/90">{streakCheer}</div>
+                <div className="mt-3 grid w-full grid-cols-7 gap-1 rounded-2xl bg-black/15 p-3">
+                  {weekStrip.map((d) => (
+                    <div key={d.date} className="flex flex-col items-center gap-1.5">
+                      {d.isToday ? (
+                        <span className="grid h-8 w-8 place-items-center rounded-full bg-white/15">
+                          <Flame className="h-5 w-5 fill-orange-200 text-orange-200" />
+                        </span>
+                      ) : d.met ? (
+                        <span className="grid h-8 w-8 place-items-center rounded-full bg-violet-600 text-white shadow">
+                          <Check className="h-4 w-4" />
+                        </span>
+                      ) : (
+                        <span className="grid h-8 w-8 place-items-center rounded-full border-2 border-white/35" />
+                      )}
+                      <span className={`text-[10px] ${d.isToday ? "font-bold text-white" : "text-white/70"}`}>{d.label}</span>
+                    </div>
+                  ))}
+                </div>
+              </CardContent>
+            </Card>
+            <Card className="md:col-start-2 md:row-start-1">
+              <CardContent className="flex h-full flex-col justify-center px-4 py-5">
+                <div
+                  className="group relative mx-auto mt-2 w-full max-w-[320px]"
+                  onMouseMove={(e) => {
+                    const r = e.currentTarget.getBoundingClientRect();
+                    const cx = r.width / 2;
+                    const cy = (105 / 112) * r.height;
+                    const dx = e.clientX - r.left - cx;
+                    const dy = cy - (e.clientY - r.top);
+                    const deg = (Math.atan2(dy, dx) * 180) / Math.PI;
+                    setHoverPct(Math.min(100, Math.max(0, ((180 - deg) / 180) * 100)));
+                  }}
+                  onMouseLeave={() => setHoverPct(null)}
+                >
+                  <svg viewBox="0 0 200 112" className="w-full">
+                    <defs>
+                      <linearGradient id="gaugeGrad" x1="0" y1="0" x2="1" y2="0">
+                        <stop offset="0%" stopColor="#2563eb" />
+                        <stop offset="100%" stopColor="#22d3ee" />
+                      </linearGradient>
+                    </defs>
+                    <path d="M16 105 A84 84 0 0 1 184 105" fill="none" stroke="rgba(255,255,255,0.08)" strokeWidth="14" strokeLinecap="round" />
+                    <path d="M16 105 A84 84 0 0 1 184 105" fill="none" stroke="url(#gaugeGrad)" strokeWidth="14" strokeLinecap="round" pathLength={100} strokeDasharray={`${gaugePct} 100`} />
+                  </svg>
+                  <div className="absolute flex -translate-x-1/2 -translate-y-[135%] flex-col items-center opacity-0 transition-opacity duration-200 group-hover:opacity-100" style={{ left: `${(bubX / 200) * 100}%`, top: `${(bubY / 112) * 100}%` }}>
+                    <span className="rounded-md bg-neutral-800 px-1.5 py-0.5 text-[10px] font-bold text-white shadow">{Math.round(bubPct)}%</span>
+                    <span className="-mt-0.5 h-1.5 w-1.5 rotate-45 bg-neutral-800" />
+                  </div>
+                  <div className="absolute inset-x-0 bottom-6 text-center">
+                    <div className="text-[11px] text-muted-foreground">{L(lang, "Total hemat", "Total saved")}</div>
+                    <div className="stat-num text-4xl font-bold leading-tight">
+                      {fmtKwh(data.monthTotalKwh)}<span className="text-base font-medium text-muted-foreground"> kWh</span>
+                    </div>
+                  </div>
+                </div>
+                <div className="mt-3 grid grid-cols-3 gap-2 text-center">
+                  {[
+                    { v: fmtKwh(data.dailyTargetKwh), l: L(lang, "Target harian", "Daily target"), c: "border-sky-500" },
+                    { v: fmtKwh(Math.max(0, data.goalKwh - data.monthTotalKwh)), l: L(lang, "Sisa target", "Remaining"), c: "border-sky-300" },
+                    { v: fmtKwh(data.goalKwh), l: L(lang, "Target", "Goal"), c: "border-sky-200" },
+                  ].map((s) => (
+                    <div key={s.l} className={`border-t-2 ${s.c} pt-2`}>
+                      <div className="stat-num text-sm font-bold">{s.v}<span className="text-[10px] font-medium text-muted-foreground"> kWh</span></div>
+                      <div className="text-[10px] text-muted-foreground">{s.l}</div>
+                    </div>
+                  ))}
+                </div>
+              </CardContent>
+            </Card>
+            <Card className="md:col-start-3 md:row-start-1">
+              <CardContent className="flex flex-1 flex-col justify-center p-4">
+                <div className="mb-2 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+                  <CalendarDays className="h-3.5 w-3.5 text-energy" /> {L(lang, "Kalender Tahunan", "Yearly calendar")}
+                  <span className="stat-num ml-auto text-[11px] font-semibold normal-case tracking-normal text-muted-foreground">{yearData?.year ?? ""}</span>
+                </div>
+                {!yearData ? <Skeleton className="h-40 rounded-xl" /> : (
+                  <div className="grid flex-1 grid-cols-3 grid-rows-4 gap-x-1.5 gap-y-2">
+                    {yearData.months.map((mo, mi) => {
+                      const met = (mo.days.match(/g/g) || []).length;
+                      const close = (mo.days.match(/y/g) || []).length;
+                      const pct = yearData.goalKwh > 0 ? Math.round((mo.totalKwh / yearData.goalKwh) * 100) : 0;
+                      const isSel = selMonth === mo.month;
+                      const col = mi % 3;
+                      return (
+                        <div key={mo.month} className="group relative flex">
+                          <button
+                            type="button"
+                            onClick={() => setSelMonth(isSel ? null : mo.month)}
+                            aria-pressed={isSel}
+                            aria-label={`${MONTH_LONG[lang][mi]} ${yearData.year}`}
+                            className={`flex w-full flex-col justify-center rounded-lg p-1.5 transition hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--solar)] ${isSel ? "bg-[var(--solar)]/10 ring-2 ring-[var(--solar)]" : ""}`}
+                          >
+                            <div className="mb-1 text-center text-[10px] font-semibold text-muted-foreground">{MONTH_SHORT[lang][mi]}</div>
+                            <div className="grid grid-cols-7 gap-[2px]">
+                              {mo.days.split("").map((c, di) => (
+                                <span key={di} className={`h-[5px] w-full rounded-[2px] ${c === "g" ? "bg-[var(--solar)]" : c === "y" ? "bg-amber-400/80" : c === "m" ? "bg-muted-foreground/35" : "bg-white/[0.04]"}`} />
+                              ))}
+                            </div>
+                          </button>
+                          <div className={`pointer-events-none absolute bottom-full z-30 mb-1 hidden w-40 rounded-xl border border-border bg-card p-2.5 opacity-0 shadow-lg transition-opacity group-hover:block group-hover:opacity-100 ${col === 0 ? "left-0" : col === 2 ? "right-0" : "left-1/2 -translate-x-1/2"}`}>
+                            <div className="text-[11px] font-semibold">{MONTH_LONG[lang][mi]} {yearData.year}</div>
+                            <div className="mt-1 space-y-0.5 text-[11px] text-muted-foreground">
+                              <div className="flex justify-between"><span>{L(lang, "Total hemat", "Total saved")}</span><span className="font-medium text-foreground">{fmtKwh(mo.totalKwh)} kWh</span></div>
+                              <div className="flex justify-between"><span>{L(lang, "Pencapaian", "Progress")}</span><span className="font-medium text-foreground">{pct}%</span></div>
+                              <div className="flex justify-between"><span>{L(lang, "Hari tercapai", "Days met")}</span><span className="font-medium text-foreground">{met}{close > 0 ? ` (+${close})` : ""}</span></div>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+                <p className="mt-2 text-center text-[10px] text-muted-foreground">{L(lang, "Klik bulan untuk membuka kalender streak-nya", "Click a month to open its streak calendar")}</p>
+              </CardContent>
+            </Card>
+          <Card id="streak-cal" className="self-start md:col-span-2 md:col-start-1 md:row-start-2">
+            <CardHeader className="pb-2">
+              <CardTitle className="flex items-center gap-2 text-sm">
+                <Flame className="h-4 w-4 text-solar" />
+                {L(lang, "Kalender streak", "Streak calendar")}
+                {selMonth && selMonth !== calToday.slice(0, 7) && (
+                  <button
+                    type="button"
+                    onClick={() => setSelMonth(null)}
+                    className="inline-flex items-center gap-1 rounded-full bg-[var(--solar)]/15 px-2 py-0.5 text-[11px] font-semibold text-solar transition hover:bg-[var(--solar)]/25"
+                  >
+                    {MONTH_LONG[lang][Number(selMonth.slice(5, 7)) - 1]} {selMonth.slice(0, 4)} ×
+                  </button>
+                )}
+                <span className="ml-auto inline-flex items-center gap-1 rounded-full bg-solar/15 px-2 py-0.5 text-[11px] font-semibold text-solar">
+                  <Flame className="h-3 w-3" />{data.streak} {L(lang, "hari", "days")}
+                </span>
+              </CardTitle>
+            </CardHeader>
             <CardContent>
-              <div className="flex flex-wrap gap-1.5">
-                {data.days.map((d) => (
-                  <div key={d.day} title={`${d.day}: ${fmtKwh(d.hematKwh)} kWh`}
-                    className={`h-7 w-7 rounded-lg border text-[9px] flex items-center justify-center font-semibold ${
-                      d.state === "green" ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-700 dark:text-emerald-400"
-                      : d.state === "yellow" ? "bg-amber-500/15 border-amber-500/40 text-amber-700 dark:text-amber-400"
-                      : "bg-muted border-border text-muted-foreground"
-                    }`}>
-                    {d.day.slice(8)}
+              <div className="mx-auto w-full max-w-[26rem]">
+              <div className="mb-1.5 grid grid-cols-7 gap-[3px] text-center text-[10px] font-medium text-muted-foreground">
+                {WEEKDAYS.map((w) => <div key={w}>{w}</div>)}
+              </div>
+              <div className="space-y-[3px]">
+                {calWeeks.map((week, wi) => (
+                  <div key={wi} className="grid grid-cols-7 gap-[3px]">
+                    {week.map((dateStr, ci) => {
+                      if (!dateStr) return <div key={`b-${wi}-${ci}`} />;
+                      const info = calByDay.get(dateStr);
+                      const green = info?.state === "green";
+                      const yellow = info?.state === "yellow";
+                      const isToday = dateStr === calToday;
+                      const isFuture = dateStr > calToday;
+                      const isSel = dateStr === effectiveSelDay;
+                      const roundCls = isToday ? "rounded-full" : "rounded-xl";
+                      const cls = [
+                        "group relative flex aspect-[4/3] w-full items-center justify-center text-[11px] font-semibold transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--solar)]",
+                        green
+                          ? "bg-[var(--solar)]/20 text-amber-600 dark:text-amber-300"
+                          : yellow
+                            ? "border border-amber-400/40 bg-amber-400/15 text-amber-700 dark:text-amber-300"
+                            : isFuture
+                              ? "text-muted-foreground/35"
+                              : info
+                                ? "text-muted-foreground/70"
+                                : "text-muted-foreground/50",
+                        roundCls,
+                        isToday ? "relative z-10 ring-2 ring-[var(--solar)] ring-offset-2 ring-offset-card" : "",
+                        isSel && !isToday ? "ring-2 ring-[var(--solar)]/70 ring-offset-1 ring-offset-card" : "",
+                      ].join(" ");
+                      return (
+                        <button
+                          key={dateStr}
+                          type="button"
+                          className={cls}
+                          aria-label={`${fmtDate(dateStr)}: ${fmtKwh(info?.hematKwh ?? 0)} kWh`}
+                          aria-pressed={isSel}
+                          onClick={() => setSelDay(dateStr)}
+                        >
+                          {Number(dateStr.slice(8))}
+                          {info && (
+                            <span className={`pointer-events-none absolute bottom-full z-30 mb-2 flex w-44 flex-col gap-1 rounded-xl border border-border bg-card p-2.5 text-left opacity-0 shadow-lg transition-opacity group-hover:opacity-100 ${ci === 0 ? "left-0" : ci === 6 ? "right-0" : "left-1/2 -translate-x-1/2"}`}>
+                              <span className="text-[11px] font-semibold text-foreground">{fmtDate(dateStr)}</span>
+                              {([
+                                { label: "PV", val: info.pvKwh, dot: "bg-amber-400" },
+                                { label: L(lang, "Beban", "Load"), val: info.loadKwh, dot: "bg-sky-400" },
+                                { label: L(lang, "Grid", "Grid"), val: info.gridImportKwh, dot: "bg-slate-400" },
+                              ]).map((r) => (
+                                <span key={r.label} className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                                  <span className={`h-2 w-2 shrink-0 rounded-full ${r.dot}`} />
+                                  <span className="flex-1">{r.label}</span>
+                                  <span className="font-medium text-foreground">{fmtKwh(r.val)} kWh</span>
+                                </span>
+                              ))}
+                              <span className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                                <span className="h-2 w-2 shrink-0 rounded-full bg-violet-400" />
+                                <span className="flex-1">{L(lang, "Baterai", "Battery")}</span>
+                                <span className="font-medium text-foreground">{fmtKwh(info.battDischargeKwh)} / {fmtKwh(info.battChargeKwh)} kWh</span>
+                              </span>
+                              <span className="mt-0.5 border-t border-border/60 pt-1 text-[10px] text-muted-foreground">
+                                {L(lang, "Hemat", "Saved")} {fmtKwh(info.hematKwh)} kWh · {Math.round((info.hematKwh / Math.max(info.targetKwh, 0.01)) * 100)}%
+                              </span>
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
                   </div>
                 ))}
-                {data.days.length === 0 && <p className="text-xs text-muted-foreground">{L(lang, "Belum ada data bulan ini.", "No data this month yet.")}</p>}
+              </div>
+              {data.days.length === 0 && (
+                <p className="mt-2 text-xs text-muted-foreground">{L(lang, "Belum ada data bulan ini.", "No data this month yet.")}</p>
+              )}
               </div>
               <p className="mt-2 text-[11px] text-muted-foreground">
-                <span className="inline-block h-2.5 w-2.5 rounded bg-emerald-500/40 mr-1" />{L(lang, "target tercapai", "goal met")} ·
-                <span className="inline-block h-2.5 w-2.5 rounded bg-amber-500/40 mx-1" />{L(lang, "mendekati (≥80%)", "close (≥80%)")} ·
-                <span className="inline-block h-2.5 w-2.5 rounded bg-muted mx-1" />{L(lang, "belum", "missed")}
+                <span className="mr-1 inline-block h-2.5 w-2.5 rounded bg-[var(--solar)]/30" />{L(lang, "target tercapai", "goal met")} ·
+                <span className="mx-1 inline-block h-2.5 w-2.5 rounded bg-amber-400/40" />{L(lang, "mendekati (≥80%)", "close (≥80%)")} ·
+                <span className="mx-1 inline-block h-2.5 w-2.5 rounded bg-muted-foreground/40" />{L(lang, "belum", "missed")}
               </p>
             </CardContent>
           </Card>
 
-          <Card>
-            <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><Trophy className="h-4 w-4" /> {L(lang, "Lencana", "Badges")}</CardTitle></CardHeader>
-            <CardContent className="grid gap-2 md:grid-cols-2">
+          <Card className="self-start md:col-start-3 md:row-start-2">
+            <CardHeader className="pb-2">
+              <CardTitle className="flex items-center gap-2 text-sm">
+                <Trophy className="h-4 w-4 text-amber-500" />
+                {L(lang, "Lencana", "Badges")}
+                <span className="ml-auto rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold text-amber-600 dark:text-amber-400">
+                  {data.badges.length}/{data.badgeCatalog.length}
+                </span>
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="grid gap-2">
               {data.badgeCatalog.map((b) => {
                 const earned = data.badges.find((x) => x.code === b.code);
+                const meta = BADGE_META[b.code];
+                const Icon = meta?.icon ?? Sparkles;
+                const [title, desc] = b.label.split(" — ");
+                const open = selBadge === b.code;
+                const prog = badgeProgress(b.code, data, lang);
                 return (
-                  <div key={b.code} className={`flex items-start gap-2 rounded-xl border p-3 ${earned ? "border-foreground/30" : "border-border opacity-60"}`}>
-                    <Sparkles className={`mt-0.5 h-4 w-4 shrink-0 ${earned ? "text-amber-500" : "text-muted-foreground/40"}`} />
-                    <div>
-                      <div className="text-sm font-medium">{b.label}</div>
-                      {earned && <div className="text-[11px] text-muted-foreground">{L(lang, "diraih", "earned")} {fmtDate(earned.unlockedAt)}</div>}
-                    </div>
-                  </div>
+                  <button
+                    key={b.code}
+                    type="button"
+                    aria-expanded={open}
+                    onClick={() => setSelBadge(open ? null : b.code)}
+                    className={`flex items-start gap-3 rounded-2xl border p-3 text-left transition hover:border-[var(--solar)]/60 hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--solar)] ${open ? "border-[var(--solar)]/70 bg-muted/40" : "border-border/70"} ${earned ? "" : "opacity-80"}`}
+                  >
+                    <span className={`relative flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl shadow-sm ${earned ? "bg-gradient-to-br from-amber-300 to-amber-500 text-amber-900" : "bg-muted text-muted-foreground/60"}`}>
+                      <Icon className="h-7 w-7" />
+                      <span className={`absolute -bottom-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full border-2 border-card ${earned ? "bg-emerald-500 text-white" : "bg-muted-foreground/50 text-white"}`}>
+                        {earned ? <Check className="h-3 w-3" /> : <Lock className="h-3 w-3" />}
+                      </span>
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-sm font-semibold">{title}</span>
+                      <span className="mt-0.5 block text-[11px] leading-snug text-muted-foreground">{desc}</span>
+                      {open && (
+                        <span className="mt-2 block">
+                          {earned ? (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
+                              <Check className="h-3 w-3" />{L(lang, "diraih", "earned")} {fmtDate(earned.unlockedAt)}
+                            </span>
+                          ) : meta?.hint ? (
+                            <span className="block text-[11px] text-muted-foreground">{L(lang, meta.hint.id, meta.hint.en)}</span>
+                          ) : null}
+                          {prog && (
+                            <span className="mt-2 block">
+                              <Meter pct={prog.pct} color="var(--solar)" height={5} />
+                              <span className="mt-1 block text-[10px] text-muted-foreground">{prog.label}</span>
+                            </span>
+                          )}
+                        </span>
+                      )}
+                    </span>
+                  </button>
                 );
               })}
             </CardContent>
           </Card>
+          </div>
         </>
       )}
     </div>

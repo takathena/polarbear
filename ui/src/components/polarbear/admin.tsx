@@ -18,12 +18,12 @@ import { Skeleton } from "@/components/ui/skeleton";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription,
 } from "@/components/ui/dialog";
-import { BusinessTab, CouponsTab, BroadcastTab, AssistTab } from "@/components/polarbear/admin-features";
+import { BusinessTab, CouponsTab, BroadcastTab, AssistTab, PlansTab } from "@/components/polarbear/admin-features";
 import { useStore } from "@/lib/store";
 import { t, type DictKey } from "@/lib/i18n";
 import {
-  pbGet, pbPost, PLAN_DAYS, fmtRp, fmtDate, timeAgo, fmtDateTime,
-  type DeviceRow, type Lang,
+  pbGet, pbPost, fmtRp, fmtDate, timeAgo, fmtDateTime,
+  type DeviceRow, type Lang, type PlanRow,
 } from "@/lib/pb";
 
 type MetaUser = { id: string; name: string; email: string; role: string; isActive?: boolean; rateRpPerKwh: number };
@@ -73,10 +73,27 @@ function OnboardWizard({ lang, users, serverUrl, reloadUsers }: {
   const [created, setCreated] = useState<{ id: string; name: string } | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [tokenVisible, setTokenVisible] = useState(true);
-  const [plan, setPlan] = useState<"m1" | "m3" | "m6" | "m12" | "custom">("m3");
+  const [plan, setPlan] = useState<string>("m3");
   const [customDays, setCustomDays] = useState("90");
-  const [price, setPrice] = useState("450000");
+  const [price, setPrice] = useState("45000");
+  const [plans, setPlans] = useState<PlanRow[]>([]);
+  const [method, setMethod] = useState("transfer");
+  const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    pbGet<{ plans: PlanRow[] }>("/api/plans")
+      .then((r) => {
+        const paid = (r.plans ?? []).filter((p) => p.active && !p.isTrial);
+        setPlans(paid);
+        const pick = paid.find((p) => p.key === "m3") ?? paid[0];
+        if (pick) {
+          setPlan(pick.key);
+          setPrice(String(Math.round(pick.priceRp)));
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const steps: DictKey[] = ["onbStepUser", "onbStep1", "onbStep2", "onbStep4"];
 
@@ -126,7 +143,9 @@ function OnboardWizard({ lang, users, serverUrl, reloadUsers }: {
     try {
       await pbPost("/api/admin", {
         action: "activate-subscription", deviceId: created.id, plan,
-        days: plan === "custom" ? Number(customDays) || 90 : undefined, priceRp: Number(price) || 0,
+        days: plan === "custom" ? Number(customDays) || 90 : undefined,
+        priceRp: Number(price) || 0,
+        method, note, recordPayment: true,
       });
       toast.success(t(lang, "onbDone"));
       bumpRefresh();
@@ -279,12 +298,16 @@ function OnboardWizard({ lang, users, serverUrl, reloadUsers }: {
         {step >= 4 && created && (
           <div className="space-y-4">
             <div className="flex flex-wrap gap-2">
-              {(["m1", "m3", "m6", "m12", "custom"] as const).map((p) => (
-                <button key={p} onClick={() => { setPlan(p); if (p !== "custom") setPrice(p === "m1" ? "150000" : p === "m3" ? "450000" : p === "m6" ? "800000" : "1500000"); }}
-                  className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${plan === p ? "border-primary bg-primary text-primary-foreground" : "border-border hover:bg-muted/40"}`}>
-                  {t(lang, (`plan${p.toUpperCase()}` as DictKey))} {p !== "custom" && `· ${PLAN_DAYS[p]}d`}
+              {plans.map((p) => (
+                <button key={p.key} onClick={() => { setPlan(p.key); setPrice(String(Math.round(p.priceRp))); }}
+                  className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${plan === p.key ? "border-primary bg-primary text-primary-foreground" : "border-border hover:bg-muted/40"}`}>
+                  {lang === "id" ? p.labelId : p.labelEn} · {p.days}d
                 </button>
               ))}
+              <button onClick={() => setPlan("custom")}
+                className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${plan === "custom" ? "border-primary bg-primary text-primary-foreground" : "border-border hover:bg-muted/40"}`}>
+                {t(lang, "planCustom")}
+              </button>
             </div>
             {plan === "custom" && (
               <label className="text-xs space-y-1.5 block max-w-44">
@@ -292,10 +315,28 @@ function OnboardWizard({ lang, users, serverUrl, reloadUsers }: {
                 <Input className="rounded-full h-9" value={customDays} onChange={(e) => setCustomDays(e.target.value)} inputMode="numeric" />
               </label>
             )}
-            <label className="text-xs space-y-1.5 block max-w-44">
-              <span className="text-muted-foreground">{t(lang, "onbPrice")}</span>
-              <Input className="rounded-full h-9" value={price} onChange={(e) => setPrice(e.target.value)} inputMode="numeric" />
-            </label>
+            <div className="flex flex-wrap gap-3">
+              <label className="text-xs space-y-1.5 block max-w-44">
+                <span className="text-muted-foreground">{t(lang, "onbPrice")}</span>
+                <Input className="rounded-full h-9" value={price} onChange={(e) => setPrice(e.target.value)} inputMode="numeric" />
+              </label>
+              <label className="text-xs space-y-1.5 block max-w-36">
+                <span className="text-muted-foreground">{lang === "id" ? "Metode bayar" : "Payment method"}</span>
+                <Select value={method} onValueChange={setMethod}>
+                  <SelectTrigger className="h-9 rounded-full"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="transfer">Transfer</SelectItem>
+                    <SelectItem value="qris">QRIS</SelectItem>
+                    <SelectItem value="tunai">{lang === "id" ? "Tunai" : "Cash"}</SelectItem>
+                    <SelectItem value="lainnya">{lang === "id" ? "Lainnya" : "Other"}</SelectItem>
+                  </SelectContent>
+                </Select>
+              </label>
+              <label className="text-xs space-y-1.5 block flex-1 min-w-44">
+                <span className="text-muted-foreground">{lang === "id" ? "Catatan (opsional)" : "Note (optional)"}</span>
+                <Input className="rounded-full h-9" value={note} onChange={(e) => setNote(e.target.value)} />
+              </label>
+            </div>
             {step === 4 && (
               <div className="flex flex-wrap items-center gap-3">
                 <Button className="rounded-full" onClick={activate} disabled={busy}>
@@ -318,10 +359,28 @@ function OnboardWizard({ lang, users, serverUrl, reloadUsers }: {
 function RenewDialog({ lang, device, open, onClose, onDone }: {
   lang: Lang; device: DeviceRow; open: boolean; onClose: () => void; onDone: () => void;
 }) {
-  const [plan, setPlan] = useState<"m1" | "m3" | "m6" | "m12" | "custom">("m1");
+  const [plan, setPlan] = useState<string>("m1");
   const [days, setDays] = useState("30");
-  const [price, setPrice] = useState("150000");
+  const [price, setPrice] = useState("16000");
+  const [plans, setPlans] = useState<PlanRow[]>([]);
+  const [method, setMethod] = useState("transfer");
+  const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    pbGet<{ plans: PlanRow[] }>("/api/plans")
+      .then((r) => {
+        const paid = (r.plans ?? []).filter((p) => p.active && !p.isTrial);
+        setPlans(paid);
+        const pick = paid.find((p) => p.key === "m1") ?? paid[0];
+        if (pick) {
+          setPlan(pick.key);
+          setPrice(String(Math.round(pick.priceRp)));
+        }
+      })
+      .catch(() => {});
+  }, [open]);
 
   const submit = async () => {
     setBusy(true);
@@ -329,7 +388,8 @@ function RenewDialog({ lang, device, open, onClose, onDone }: {
       await pbPost("/api/admin", {
         action: "update-subscription", deviceId: device.id, plan,
         days: plan === "custom" ? Number(days) || 30 : undefined,
-        priceRp: plan === "custom" ? undefined : Number(price) || undefined,
+        priceRp: Number(price) || undefined,
+        method, note, recordPayment: true,
       });
       toast.success(t(lang, "renewBtn"));
       onDone();
@@ -347,12 +407,16 @@ function RenewDialog({ lang, device, open, onClose, onDone }: {
         </DialogHeader>
         <div className="space-y-3">
           <div className="flex flex-wrap gap-2">
-            {(["m1", "m3", "m6", "m12", "custom"] as const).map((p) => (
-              <button key={p} onClick={() => { setPlan(p); if (p !== "custom") setPrice(p === "m1" ? "150000" : p === "m3" ? "450000" : p === "m6" ? "800000" : "1500000"); }}
-                className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${plan === p ? "border-primary bg-primary text-primary-foreground" : "border-border hover:bg-muted/40"}`}>
-                {t(lang, (`plan${p.toUpperCase()}` as DictKey))} {p !== "custom" && `· ${PLAN_DAYS[p]}d`}
+            {plans.map((p) => (
+              <button key={p.key} onClick={() => { setPlan(p.key); setPrice(String(Math.round(p.priceRp))); }}
+                className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${plan === p.key ? "border-primary bg-primary text-primary-foreground" : "border-border hover:bg-muted/40"}`}>
+                {lang === "id" ? p.labelId : p.labelEn} · {p.days}d
               </button>
             ))}
+            <button onClick={() => setPlan("custom")}
+              className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${plan === "custom" ? "border-primary bg-primary text-primary-foreground" : "border-border hover:bg-muted/40"}`}>
+              {t(lang, "planCustom")}
+            </button>
           </div>
           {plan === "custom" && (
             <label className="text-xs space-y-1.5 block">
@@ -360,12 +424,28 @@ function RenewDialog({ lang, device, open, onClose, onDone }: {
               <Input className="rounded-full h-9 w-40" value={days} onChange={(e) => setDays(e.target.value)} inputMode="numeric" />
             </label>
           )}
-          {plan !== "custom" && (
+          <div className="flex flex-wrap gap-3">
             <label className="text-xs space-y-1.5 block">
               <span className="text-muted-foreground">{t(lang, "onbPrice")}</span>
-              <Input className="rounded-full h-9 w-40" value={price} onChange={(e) => setPrice(e.target.value)} inputMode="numeric" />
+              <Input className="rounded-full h-9 w-36" value={price} onChange={(e) => setPrice(e.target.value)} inputMode="numeric" />
             </label>
-          )}
+            <label className="text-xs space-y-1.5 block">
+              <span className="text-muted-foreground">{lang === "id" ? "Metode bayar" : "Payment method"}</span>
+              <Select value={method} onValueChange={setMethod}>
+                <SelectTrigger className="h-9 rounded-full w-32"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="transfer">Transfer</SelectItem>
+                  <SelectItem value="qris">QRIS</SelectItem>
+                  <SelectItem value="tunai">{lang === "id" ? "Tunai" : "Cash"}</SelectItem>
+                  <SelectItem value="lainnya">{lang === "id" ? "Lainnya" : "Other"}</SelectItem>
+                </SelectContent>
+              </Select>
+            </label>
+            <label className="text-xs space-y-1.5 block flex-1 min-w-40">
+              <span className="text-muted-foreground">{lang === "id" ? "Catatan (opsional)" : "Note (optional)"}</span>
+              <Input className="rounded-full h-9" value={note} onChange={(e) => setNote(e.target.value)} />
+            </label>
+          </div>
         </div>
         <DialogFooter>
           <Button variant="outline" className="rounded-full" onClick={onClose}>{t(lang, "cancel")}</Button>
@@ -415,6 +495,9 @@ function DeviceMgmt({ lang, users, reloadUsers }: { lang: Lang; users: MetaUser[
                 <RadioTower className="h-4 w-4" />
                 <span className="font-semibold text-sm">{d.name}</span>
                 <Badge variant="outline" className="rounded-full text-[10px]">{d.profileKey}</Badge>
+                {sub?.plan === "trial" && (
+                  <Badge className="rounded-full bg-solar/15 text-[10px] text-solar">TRIAL</Badge>
+                )}
                 <span className={`inline-flex items-center gap-1.5 text-[10px] font-medium`}>
                   <span className={`h-1.5 w-1.5 rounded-full ${d.status === "online" ? "bg-foreground" : "bg-muted-foreground/40"}`} />
                   {d.lastSeenAt ? (d.status === "online" ? t(lang, "online") : t(lang, "offline")) : t(lang, "devicesNever")}
@@ -794,6 +877,7 @@ export function AdminView({ lang }: { lang: Lang }) {
           <TabsTrigger value="users" className="rounded-full text-xs">{t(lang, "tabUsers")}</TabsTrigger>
           <TabsTrigger value="audit" className="rounded-full text-xs"><History className="h-3 w-3 mr-1" />{t(lang, "tabAudit")}</TabsTrigger>
           <TabsTrigger value="biz" className="rounded-full text-xs"><Wallet className="h-3 w-3 mr-1" />{t(lang, "bizTitle")}</TabsTrigger>
+          <TabsTrigger value="plans" className="rounded-full text-xs"><Wallet className="h-3 w-3 mr-1" />{lang === "id" ? "Paket & Harga" : "Plans & Pricing"}</TabsTrigger>
           <TabsTrigger value="coupons" className="rounded-full text-xs"><TicketPercent className="h-3 w-3 mr-1" />{lang === "id" ? "Kupon" : "Coupons"}</TabsTrigger>
           <TabsTrigger value="broadcast" className="rounded-full text-xs"><Megaphone className="h-3 w-3 mr-1" />{lang === "id" ? "Broadcast" : "Broadcast"}</TabsTrigger>
           <TabsTrigger value="assist" className="rounded-full text-xs"><LifeBuoy className="h-3 w-3 mr-1" />{lang === "id" ? "Bantuan User" : "User Assist"}</TabsTrigger>
@@ -805,6 +889,7 @@ export function AdminView({ lang }: { lang: Lang }) {
         <TabsContent value="users"><UsersTab lang={lang} users={users} reloadUsers={loadUsers} /></TabsContent>
         <TabsContent value="audit"><AuditTab lang={lang} /></TabsContent>
         <TabsContent value="biz"><BusinessTab lang={lang} /></TabsContent>
+        <TabsContent value="plans"><PlansTab lang={lang} /></TabsContent>
         <TabsContent value="coupons"><CouponsTab lang={lang} /></TabsContent>
         <TabsContent value="broadcast"><BroadcastTab lang={lang} /></TabsContent>
         <TabsContent value="assist"><AssistTab lang={lang} /></TabsContent>

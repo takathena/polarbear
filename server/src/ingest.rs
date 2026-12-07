@@ -148,7 +148,7 @@ pub async fn process_ingest(state: &AppState, token: &str, body: &Value) -> Inge
 
     let token_hash = crate::crypto::sha256_hex(token);
     let device = sqlx::query(
-        "SELECT d.id, d.name, d.profile_key, d.loc_key, d.alert_config, \
+        "SELECT d.id, d.name, d.profile_key, d.loc_key, d.alert_config, d.trial_started_at, \
                 s.status AS sub_status, s.expires_at \
          FROM devices d LEFT JOIN subscriptions s ON s.device_id = d.id \
          WHERE d.token_hash = $1",
@@ -171,11 +171,31 @@ pub async fn process_ingest(state: &AppState, token: &str, body: &Value) -> Inge
         .get::<Option<serde_json::Value>, _>("alert_config");
     let sub_status: Option<String> = device.get("sub_status");
     let expires_at: Option<DateTime<Utc>> = device.get("expires_at");
+    let trial_started: Option<DateTime<Utc>> = device.get("trial_started_at");
 
     // ---------- 2. gate langganan (F-6) ----------
-    let sub_ok = matches!(sub_status.as_deref(), Some("active"))
+    let mut sub_ok = matches!(sub_status.as_deref(), Some("active"))
         && matches!(&expires_at, Some(e) if *e > Utc::now());
+
+    // Trial 14 hari (Fase 0): hanya device tanpa subscription yang belum pernah
+    // trial. Trial baru dicatat setelah payload berhasil didecode (lihat step 4),
+    // sehingga percobaan ingest yang tidak valid tidak menghabiskan masa trial.
+    let trial_eligible = !sub_ok && sub_status.is_none() && trial_started.is_none();
+
+    // Bisa saja admin mengaktifkan langganan tepat saat ingest berjalan.
     if !sub_ok {
+        if let Ok(Some((st, exp))) = sqlx::query_as::<_, (String, DateTime<Utc>)>(
+            "SELECT status, expires_at FROM subscriptions WHERE device_id = $1",
+        )
+        .bind(&device_id)
+        .fetch_optional(&state.pool)
+        .await
+        {
+            sub_ok = st == "active" && exp > Utc::now();
+        }
+    }
+
+    if !sub_ok && !trial_eligible {
         return outcome(
             402,
             serde_json::json!({
@@ -252,6 +272,98 @@ pub async fn process_ingest(state: &AppState, token: &str, body: &Value) -> Inge
         (rr, None)
     };
     let (r, _holding_map) = r;
+
+    // ---------- 4b. mulai trial (Fase 0) ----------
+    // Payload sudah valid; amankan klaim trial secara atomik. Hanya satu request
+    // yang bisa memulai trial untuk satu device (once per device).
+    if trial_eligible && !sub_ok {
+        let trial_days: i64 = sqlx::query_scalar(
+            "SELECT days::bigint FROM plans WHERE key = 'trial' AND active = true",
+        )
+        .fetch_optional(&state.pool)
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or(14)
+        .max(1);
+
+        match state.pool.begin().await {
+            Ok(mut tx) => {
+                let claimed: Result<Option<String>, sqlx::Error> = sqlx::query_scalar(
+                    "UPDATE devices SET trial_started_at = now() \
+                     WHERE id = $1 AND trial_started_at IS NULL RETURNING id",
+                )
+                .bind(&device_id)
+                .fetch_optional(&mut *tx)
+                .await;
+
+                match claimed {
+                    Ok(Some(_)) => {
+                        let inserted = sqlx::query(
+                            "INSERT INTO subscriptions \
+                               (id, device_id, plan, status, starts_at, expires_at, price_rp, updated_at) \
+                             VALUES ($1,$2,'trial','active',now(), \
+                                     now() + ($3::int * INTERVAL '1 day'), 0, now()) \
+                             ON CONFLICT (device_id) DO NOTHING",
+                        )
+                        .bind(gen_id())
+                        .bind(&device_id)
+                        .bind(trial_days as i32)
+                        .execute(&mut *tx)
+                        .await;
+
+                        if let Err(e) = inserted {
+                            let _ = tx.rollback().await;
+                            tracing::error!("trial insert gagal untuk {device_id}: {e}");
+                            return outcome(
+                                500,
+                                serde_json::json!({ "error": "internal", "detail": "trial_start_failed" }),
+                            );
+                        }
+
+                        let _ = sqlx::query(
+                            "INSERT INTO alerts (id, device_id, type, severity, message) \
+                             VALUES ($1,$2,'trial_started','info',$3)",
+                        )
+                        .bind(gen_id())
+                        .bind(&device_id)
+                        .bind(format!(
+                            "Masa trial {trial_days} hari dimulai. Aktifkan paket sebelum berakhir untuk melanjutkan ingest."
+                        ))
+                        .execute(&mut *tx)
+                        .await;
+
+                        if let Err(e) = tx.commit().await {
+                            tracing::error!("trial commit gagal untuk {device_id}: {e}");
+                            return outcome(
+                                500,
+                                serde_json::json!({ "error": "internal", "detail": "trial_start_failed" }),
+                            );
+                        }
+                    }
+                    Ok(None) => {
+                        // Request lain sudah mengklaim trial; lanjutkan ingest.
+                        let _ = tx.rollback().await;
+                    }
+                    Err(e) => {
+                        let _ = tx.rollback().await;
+                        tracing::error!("trial claim gagal untuk {device_id}: {e}");
+                        return outcome(
+                            500,
+                            serde_json::json!({ "error": "internal", "detail": "trial_start_failed" }),
+                        );
+                    }
+                }
+            }
+            Err(e) => {
+                tracing::error!("trial tx gagal untuk {device_id}: {e}");
+                return outcome(
+                    500,
+                    serde_json::json!({ "error": "internal", "detail": "trial_start_failed" }),
+                );
+            }
+        }
+    }
 
     // ---------- 5. waktu baca (P1-2) ----------
     let now = Utc::now();

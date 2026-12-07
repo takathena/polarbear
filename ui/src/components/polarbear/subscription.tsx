@@ -1,11 +1,12 @@
 "use client";
 // Subscription view — ring, plan info, expired banner (402 explainer)
+import { useEffect, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { CreditCard, CalendarDays, Info, Check, Sparkles, ShieldCheck } from "lucide-react";
+import { CreditCard, CalendarDays, Info, Check, Sparkles, ShieldCheck, MessageCircle } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { t, type DictKey } from "@/lib/i18n";
-import { fmtDate, daysUntil, fmtRp, type Lang } from "@/lib/pb";
+import { pbGet, fmtDate, daysUntil, fmtRp, type Lang, type PlanRow } from "@/lib/pb";
 import { Meter } from "./viz";
 
 function Ring({ pct, label, sublabel }: { pct: number; label: string; sublabel: string }) {
@@ -41,6 +42,17 @@ export function SubscriptionView({ lang }: { lang: Lang }) {
   const { devices, selectedDeviceId, session } = useStore();
   const device = devices.find((d) => d.id === selectedDeviceId);
   const sub = device?.subscription;
+  const [plans, setPlans] = useState<PlanRow[]>([]);
+  const [adminWa, setAdminWa] = useState("");
+
+  useEffect(() => {
+    pbGet<{ plans: PlanRow[]; adminWhatsapp: string }>("/api/plans")
+      .then((r) => {
+        setPlans((r.plans ?? []).filter((p) => p.active && !p.isTrial));
+        setAdminWa(r.adminWhatsapp ?? "");
+      })
+      .catch(() => {});
+  }, []);
 
   if (!device) {
     return (
@@ -67,12 +79,12 @@ export function SubscriptionView({ lang }: { lang: Lang }) {
   const expired = sub.status !== "active" || daysLeft <= 0;
   const warn = daysLeft > 0 && daysLeft <= 7;
 
-  const plans = [
-    { p: "planM1", key: "m1", d: 30, rp: 150000 },
-    { p: "planM3", key: "m3", d: 90, rp: 450000 },
-    { p: "planM6", key: "m6", d: 180, rp: 800000 },
-    { p: "planM12", key: "m12", d: 365, rp: 1500000 },
-  ];
+  const isTrial = sub.plan === "trial";
+  const suggested = plans.find((p) => p.key === sub.plan) ?? plans[0];
+  const waText = suggested
+    ? `Halo admin PolarBear, saya ingin memperpanjang langganan.\n\nDevice: ${device.name}\nPaket: ${lang === "id" ? suggested.labelId : suggested.labelEn}\nHarga: ${fmtRp(suggested.priceRp)}`
+    : `Halo admin PolarBear, saya ingin memperpanjang langganan device ${device.name}.`;
+  const waLink = adminWa ? `https://wa.me/${adminWa}?text=${encodeURIComponent(waText)}` : "";
   const usedPct = Math.max(0, Math.min(100, (elapsed / totalDays) * 100));
 
   return (
@@ -81,7 +93,11 @@ export function SubscriptionView({ lang }: { lang: Lang }) {
         <div className="flex items-start gap-2.5 rounded-2xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm">
           <Info className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
           <div>
-            <p className="font-semibold text-destructive">{t(lang, "subExpiredBanner")}</p>
+            <p className="font-semibold text-destructive">
+              {isTrial
+                ? (lang === "id" ? "Masa trial berakhir — aktifkan paket untuk melanjutkan." : "Trial ended — activate a plan to continue.")
+                : t(lang, "subExpiredBanner")}
+            </p>
             <p className="mt-0.5 text-xs text-muted-foreground">HTTP 402 · X-Device-Token · {t(lang, "device")}: {device.serial || "—"}</p>
           </div>
         </div>
@@ -96,10 +112,14 @@ export function SubscriptionView({ lang }: { lang: Lang }) {
               <Badge variant="outline" className={`rounded-full text-[10px] ${expired ? "border-destructive/40 text-destructive" : "border-emerald-500/40 text-emerald-400"}`}>
                 {expired ? t(lang, "expired") : t(lang, "active")}
               </Badge>
-              {warn && <Badge className="rounded-full bg-solar/15 text-[10px] text-solar">H-7</Badge>}
+              {warn && <Badge className="rounded-full bg-solar/15 text-[10px] text-solar">{isTrial ? "Trial" : "H-7"}</Badge>}
             </div>
             <p className="mt-1 text-center text-[11px] text-muted-foreground md:text-left">
-              {t(lang, "plan")} {t(lang, (`plan${sub.plan.toUpperCase()}` as DictKey)) || sub.plan} · {fmtRp(sub.priceRp)}
+              {t(lang, "plan")}{" "}
+              {isTrial
+                ? (lang === "id" ? "Trial 14 hari" : "14-day trial")
+                : (t(lang, (`plan${sub.plan.toUpperCase()}` as DictKey)) || sub.plan)}{" "}
+              · {fmtRp(sub.priceRp)}
             </p>
 
             <div className="mt-4 grid grid-cols-2 gap-2 md:grid-cols-4">
@@ -130,7 +150,7 @@ export function SubscriptionView({ lang }: { lang: Lang }) {
             </p>
             {!expired && session?.role === "client" && (
               <p className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-energy/10 px-2.5 py-1 text-[11px] font-medium text-energy">
-                <Sparkles className="h-3 w-3" />{t(lang, "requestExtend")}
+                <Sparkles className="h-3 w-3" />{isTrial ? (lang === "id" ? "Aktifkan paket sekarang" : "Activate a plan now") : t(lang, "requestExtend")}
               </p>
             )}
           </div>
@@ -163,6 +183,19 @@ export function SubscriptionView({ lang }: { lang: Lang }) {
           <div className="mt-3 rounded-xl border border-dashed border-border/70 px-3 py-2 text-[11px] text-muted-foreground">
             {lang === "id" ? "Sisa" : "Remaining"}: <span className="stat-num font-semibold text-foreground">{Math.max(0, daysLeft)}</span> {lang === "id" ? "hari" : "days"} · {fmtDate(sub.expiresAt)}
           </div>
+          {waLink ? (
+            <a href={waLink} target="_blank" rel="noreferrer"
+              className="mt-3 inline-flex items-center justify-center gap-1.5 rounded-full bg-energy px-3 py-2 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90">
+              <MessageCircle className="h-3.5 w-3.5" />
+              {lang === "id" ? "Perpanjang via WhatsApp" : "Renew via WhatsApp"}
+            </a>
+          ) : (
+            <p className="mt-3 text-[11px] text-muted-foreground">
+              {lang === "id"
+                ? "Nomor WhatsApp admin belum diatur. Hubungi admin PolarBear untuk perpanjangan."
+                : "Admin WhatsApp number is not set yet. Contact a PolarBear admin to renew."}
+            </p>
+          )}
         </div>
       </div>
 
@@ -171,14 +204,22 @@ export function SubscriptionView({ lang }: { lang: Lang }) {
           <CardTitle className="text-sm font-semibold">{lang === "id" ? "Pilihan paket" : "Available plans"}</CardTitle>
         </CardHeader>
         <CardContent className="grid grid-cols-2 gap-3 text-xs md:grid-cols-4">
+          {plans.length === 0 && (
+            <p className="col-span-full text-xs text-muted-foreground">
+              {lang === "id" ? "Memuat paket…" : "Loading plans…"}
+            </p>
+          )}
           {plans.map((x) => {
             const current = x.key === sub.plan;
+            const label = lang === "id" ? x.labelId : x.labelEn;
+            const perMonth = x.days > 0 ? x.priceRp / (x.days / 30) : x.priceRp;
             return (
-              <div key={x.p} className={`relative rounded-xl border p-3 text-center transition-all ${current ? "border-energy/50 bg-energy/5 ring-1 ring-energy/20" : "border-border/60 hover:border-energy/30 hover:bg-muted/30"}`}>
+              <div key={x.key} className={`relative rounded-xl border p-3 text-center transition-all ${current ? "border-energy/50 bg-energy/5 ring-1 ring-energy/20" : "border-border/60 hover:border-energy/30 hover:bg-muted/30"}`}>
                 {current && <span className="absolute -top-2 left-1/2 -translate-x-1/2 rounded-full bg-energy px-2 py-0.5 text-[8px] font-bold uppercase tracking-wider text-primary-foreground">{lang === "id" ? "aktif" : "current"}</span>}
-                <div className="font-semibold">{t(lang, x.p as DictKey)}</div>
-                <div className="mt-1 text-[11px] text-muted-foreground">{x.d} {lang === "id" ? "hari" : "days"}</div>
-                <div className="stat-num mt-1 text-sm font-semibold">{fmtRp(x.rp)}</div>
+                <div className="font-semibold">{label}</div>
+                <div className="mt-1 text-[11px] text-muted-foreground">{x.days} {lang === "id" ? "hari" : "days"}</div>
+                <div className="stat-num mt-1 text-sm font-semibold">{fmtRp(x.priceRp)}</div>
+                <div className="mt-0.5 text-[10px] text-muted-foreground">± {fmtRp(perMonth)}/{lang === "id" ? "bln" : "mo"}</div>
               </div>
             );
           })}

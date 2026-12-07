@@ -7,13 +7,78 @@ use crate::state::AppState;
 use axum::extract::State;
 use axum::http::HeaderMap;
 use axum::Json;
-use chrono::{Duration, Timelike, Utc};
+use chrono::{Duration, NaiveDate, Timelike, Utc};
 use serde_json::{json, Value};
 
-const PLAN_DAYS: [(&str, i64); 4] = [("m1", 30), ("m3", 90), ("m6", 180), ("m12", 365)];
+async fn plan_info(state: &AppState, key: &str) -> Option<(i64, f64)> {
+    sqlx::query_as::<_, (i64, f64)>(
+        "SELECT days::bigint, price_rp FROM plans WHERE key = $1 AND active = true",
+    )
+    .bind(key)
+    .fetch_optional(&state.pool)
+    .await
+    .ok()
+    .flatten()
+}
 
-fn plan_days(plan: Option<&str>) -> Option<i64> {
-    plan.and_then(|p| PLAN_DAYS.iter().find(|(k, _)| *k == p).map(|(_, d)| *d))
+fn clean_method(v: Option<&Value>) -> String {
+    match v.and_then(|x| x.as_str()).map(str::trim).unwrap_or("") {
+        "qris" => "qris".to_string(),
+        "tunai" => "tunai".to_string(),
+        "lainnya" => "lainnya".to_string(),
+        _ => "transfer".to_string(),
+    }
+}
+
+fn parse_paid_at(v: Option<&Value>) -> Option<chrono::DateTime<Utc>> {
+    let s = v.and_then(|x| x.as_str())?.trim();
+    if s.is_empty() {
+        return None;
+    }
+    if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(s) {
+        return Some(dt.with_timezone(&Utc));
+    }
+    if let Ok(d) = NaiveDate::parse_from_str(s, "%Y-%m-%d") {
+        let naive = d.and_hms_opt(12, 0, 0)?;
+        return Some(chrono::DateTime::<Utc>::from_naive_utc_and_offset(naive, Utc));
+    }
+    None
+}
+
+async fn record_payment(
+    state: &AppState,
+    device_id: &str,
+    plan: &str,
+    amount: f64,
+    method: &str,
+    note: Option<&str>,
+    recorded_by: &str,
+    paid_at: Option<chrono::DateTime<Utc>>,
+) -> Result<(), sqlx::Error> {
+    if amount <= 0.0 {
+        return Ok(());
+    }
+    let owner: Option<String> = sqlx::query_scalar("SELECT owner_user_id FROM devices WHERE id = $1")
+        .bind(device_id)
+        .fetch_optional(&state.pool)
+        .await?
+        .flatten();
+    sqlx::query(
+        "INSERT INTO payments (id, device_id, user_id, plan, amount_rp, method, note, paid_at, recorded_by) \
+         VALUES ($1,$2,$3,$4,$5,$6,$7,COALESCE($8, now()),$9)",
+    )
+    .bind(gen_id())
+    .bind(device_id)
+    .bind(owner)
+    .bind(plan)
+    .bind(amount)
+    .bind(method)
+    .bind(note.map(|s| s.trim()).filter(|s| !s.is_empty()))
+    .bind(paid_at)
+    .bind(recorded_by)
+    .execute(&state.pool)
+    .await?;
+    Ok(())
 }
 
 // GET /api/admin — overview + audit
@@ -293,10 +358,29 @@ pub async fn post_admin(
             let device_id = b.get("deviceId").and_then(|v| v.as_str()).unwrap_or("").to_string();
             let plan = b.get("plan").and_then(|v| v.as_str()).map(|s| s.to_string());
             let days = b.get("days").and_then(|v| v.as_f64()).filter(|v| *v > 0.0).map(|v| v as i64);
-            let price = b.get("priceRp").and_then(|v| v.as_f64()).unwrap_or(0.0);
-            let d = plan_days(plan.as_deref()).or(days).unwrap_or(90);
+            let price_override = b.get("priceRp").and_then(|v| v.as_f64());
+            let (d, plan_price) = match plan.as_deref() {
+                Some(p) if p != "custom" => plan_info(&state, p)
+                    .await
+                    .map(|(dd, pp)| (dd, Some(pp)))
+                    .unwrap_or((days.unwrap_or(30), None)),
+                _ => (days.unwrap_or(30), None),
+            };
+            let price = price_override.or(plan_price).unwrap_or(0.0);
             let now = Utc::now();
-            let expires = now + Duration::hours(24 * d);
+            // Bila device masih dalam trial, sisa hari trial ditambahkan agar
+            // pelanggan tidak kehilangan masa yang sudah dibayar/diaktifkan.
+            let trial_remaining: i64 = sqlx::query_scalar(
+                "SELECT GREATEST(0, CEIL(EXTRACT(EPOCH FROM (expires_at - now()))/86400))::bigint \
+                 FROM subscriptions WHERE device_id = $1 AND plan = 'trial' \
+                   AND status = 'active' AND expires_at > now()",
+            )
+            .bind(&device_id)
+            .fetch_optional(&state.pool)
+            .await?
+            .flatten()
+            .unwrap_or(0);
+            let expires = now + Duration::hours(24 * (d + trial_remaining));
             let plan_val = plan.unwrap_or_else(|| "custom".into());
             sqlx::query(
                 "INSERT INTO subscriptions (id, device_id, plan, status, starts_at, expires_at, price_rp, updated_at) \
@@ -314,6 +398,26 @@ pub async fn post_admin(
             .bind(price)
             .fetch_one(&state.pool)
             .await?;
+
+            let method = clean_method(b.get("method"));
+            let note = b.get("note").and_then(|v| v.as_str());
+            let record = b.get("recordPayment").and_then(|v| v.as_bool()).unwrap_or(true);
+            if record {
+                if let Err(e) = record_payment(
+                    &state,
+                    &device_id,
+                    &plan_val,
+                    price,
+                    &method,
+                    note,
+                    &admin.email,
+                    parse_paid_at(b.get("paidAt")),
+                )
+                .await
+                {
+                    tracing::warn!("record payment gagal: {e}");
+                }
+            }
 
             let _ = sqlx::query(
                 "INSERT INTO alerts (id, device_id, type, severity, message) VALUES ($1,$2,'info','info',$3)",
@@ -336,7 +440,7 @@ pub async fn post_admin(
                 old_val: None,
                 new_val: Some(format!("{d} hari")),
                 status: None,
-                detail: Some(&format!("harga Rp {}", price as i64)),
+                detail: Some(&format!("harga Rp {} · metode {method}", price as i64)),
             })
             .await;
 
@@ -351,20 +455,27 @@ pub async fn post_admin(
             let device_id = b.get("deviceId").and_then(|v| v.as_str()).unwrap_or("").to_string();
             let plan = b.get("plan").and_then(|v| v.as_str()).map(|s| s.to_string());
             let days = b.get("days").and_then(|v| v.as_f64()).filter(|v| *v > 0.0).map(|v| v as i64);
-            let price = b.get("priceRp").and_then(|v| v.as_f64());
-            let d = plan_days(plan.as_deref()).or(days).unwrap_or(30);
-            let sub: Option<(String, chrono::DateTime<Utc>, String)> = sqlx::query_as(
-                "SELECT id, expires_at, COALESCE(plan,'custom') FROM subscriptions WHERE device_id = $1",
+            let price_override = b.get("priceRp").and_then(|v| v.as_f64());
+            let (d, plan_price) = match plan.as_deref() {
+                Some(p) if p != "custom" => plan_info(&state, p)
+                    .await
+                    .map(|(dd, pp)| (dd, Some(pp)))
+                    .unwrap_or((days.unwrap_or(30), None)),
+                _ => (days.unwrap_or(30), None),
+            };
+            let sub: Option<(String, chrono::DateTime<Utc>, String, f64)> = sqlx::query_as(
+                "SELECT id, expires_at, COALESCE(plan,'custom'), price_rp FROM subscriptions WHERE device_id = $1",
             )
             .bind(&device_id)
             .fetch_optional(&state.pool)
             .await?;
-            let Some((sub_id, old_expiry, old_plan)) = sub else {
+            let Some((sub_id, old_expiry, old_plan, old_price)) = sub else {
                 return Err(ApiError::new(axum::http::StatusCode::NOT_FOUND, "no_subscription"));
             };
             let base = std::cmp::max(Utc::now(), old_expiry);
             let new_expiry = base + Duration::hours(24 * d);
             let plan_final = plan.clone().unwrap_or(old_plan);
+            let price = price_override.or(plan_price);
             sqlx::query(
                 "UPDATE subscriptions SET status = 'active', plan = $3, expires_at = $4, \
                  price_rp = COALESCE($5, price_rp), updated_at = now() WHERE id = $2",
@@ -376,6 +487,26 @@ pub async fn post_admin(
             .bind(price)
             .execute(&state.pool)
             .await?;
+
+            let method = clean_method(b.get("method"));
+            let note = b.get("note").and_then(|v| v.as_str());
+            let record = b.get("recordPayment").and_then(|v| v.as_bool()).unwrap_or(true);
+            if record {
+                if let Err(e) = record_payment(
+                    &state,
+                    &device_id,
+                    &plan_final,
+                    price.unwrap_or(old_price),
+                    &method,
+                    note,
+                    &admin.email,
+                    parse_paid_at(b.get("paidAt")),
+                )
+                .await
+                {
+                    tracing::warn!("record payment gagal: {e}");
+                }
+            }
 
             let _ = sqlx::query(
                 "INSERT INTO alerts (id, device_id, type, severity, message) VALUES ($1,$2,'info','info',$3)",
@@ -398,13 +529,48 @@ pub async fn post_admin(
                 old_val: Some(old_expiry.format("%Y-%m-%d").to_string()),
                 new_val: Some(new_expiry.format("%Y-%m-%d").to_string()),
                 status: None,
-                detail: Some(&format!("+{d} hari")),
+                detail: Some(&format!("+{d} hari · metode {method}")),
             })
             .await;
 
             return Ok(Json(json!({ "subscription": {
                 "deviceId": device_id, "plan": plan_final, "status": "active", "expiresAt": iso(new_expiry),
             } })));
+        }
+
+        "record-payment" => {
+            let device_id = b.get("deviceId").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            if device_id.is_empty() {
+                return Err(ApiError::bad("missing_deviceId"));
+            }
+            let amount = b.get("amountRp").and_then(|v| v.as_f64()).unwrap_or(0.0);
+            if amount <= 0.0 {
+                return Err(ApiError::bad("bad_amount").with("detail", "nominal harus > 0"));
+            }
+            let plan = b.get("plan").and_then(|v| v.as_str()).unwrap_or("custom").to_string();
+            let method = clean_method(b.get("method"));
+            let note = b.get("note").and_then(|v| v.as_str());
+            let exists: Option<String> = sqlx::query_scalar("SELECT id FROM devices WHERE id = $1")
+                .bind(&device_id)
+                .fetch_optional(&state.pool)
+                .await?;
+            if exists.is_none() {
+                return Err(ApiError::not_found());
+            }
+            record_payment(&state, &device_id, &plan, amount, &method, note, &admin.email, parse_paid_at(b.get("paidAt"))).await?;
+            audit(&state.pool, AuditEntry {
+                device_id: Some(&device_id),
+                user_id: Some(&admin.id),
+                actor: "admin",
+                action: "payment_record",
+                target: Some(&plan),
+                old_val: None,
+                new_val: Some(format!("Rp {}", amount as i64)),
+                status: None,
+                detail: Some(&format!("metode {method}")),
+            })
+            .await;
+            return Ok(Json(json!({ "ok": true })));
         }
 
         "simulate-expire" => {
@@ -813,8 +979,17 @@ pub async fn post_admin(
                 .execute(&state.pool)
                 .await?;
             }
-            if let Some(wt) = b.get("weatherThresholds") {
+            if let Some(wa) = b.get("adminWhatsapp").and_then(|v| v.as_str()) {
+                let digits: String = wa.chars().filter(|c| c.is_ascii_digit()).collect();
                 sqlx::query(
+                    "INSERT INTO app_settings (key, value) VALUES ('admin_whatsapp', $1) \
+                     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
+                )
+                .bind(&digits)
+                .execute(&state.pool)
+                .await?;
+            }
+            if let Some(wt) = b.get("weatherThresholds") {                sqlx::query(
                     "INSERT INTO app_settings (key, value) VALUES ('weather_thresholds', $1) \
                      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
                 )

@@ -65,8 +65,9 @@ pub async fn snapshot(state: &AppState, device_id: &str, month: Option<&str>) ->
 
     // baris harian bulan terpilih
     let (start, end) = month_bounds(&month_str);
-    let rows: Vec<(NaiveDate, f64)> = sqlx::query_as(
-        "SELECT day, hemat_kwh FROM daily_energy WHERE device_id = $1 AND day >= $2 AND day < $3 ORDER BY day ASC",
+    let rows: Vec<(NaiveDate, f64, f64, f64, f64, f64, f64)> = sqlx::query_as(
+        "SELECT day, hemat_kwh, pv_kwh, load_kwh, batt_charge_kwh, batt_discharge_kwh, grid_import_kwh \
+         FROM daily_energy WHERE device_id = $1 AND day >= $2 AND day < $3 ORDER BY day ASC",
     )
     .bind(device_id)
     .bind(start)
@@ -111,7 +112,7 @@ pub async fn snapshot(state: &AppState, device_id: &str, month: Option<&str>) ->
 
     let days: Vec<Value> = rows
         .iter()
-        .map(|(day, hemat)| {
+        .map(|(day, hemat, pv, load, batt_charge, batt_discharge, grid)| {
             let ratio = if daily_target > 0.0 { hemat / daily_target } else { 0.0 };
             let state_s = if ratio >= 1.0 {
                 "green"
@@ -123,6 +124,11 @@ pub async fn snapshot(state: &AppState, device_id: &str, month: Option<&str>) ->
             json!({
                 "day": day.to_string(),
                 "hematKwh": crate::util::round2(*hemat),
+                "pvKwh": crate::util::round2(*pv),
+                "loadKwh": crate::util::round2(*load),
+                "battChargeKwh": crate::util::round2(*batt_charge),
+                "battDischargeKwh": crate::util::round2(*batt_discharge),
+                "gridImportKwh": crate::util::round2(*grid),
                 "targetKwh": crate::util::round2(daily_target),
                 "state": state_s,
             })

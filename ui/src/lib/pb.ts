@@ -30,6 +30,28 @@ export type ProfileWritable = {
   hint?: string;
 };
 
+export type PlanRow = {
+  key: string;
+  labelId: string;
+  labelEn: string;
+  days: number;
+  priceRp: number;
+  isTrial: boolean;
+  active: boolean;
+};
+
+export type PaymentRow = {
+  id: string;
+  deviceId: string;
+  deviceName: string;
+  plan: string | null;
+  amountRp: number;
+  method: string;
+  note: string | null;
+  paidAt: string;
+  recordedBy: string;
+};
+
 export type ProfileRow = {
   key: string; vendor: string; model: string; description: string | null;
   writable: ProfileWritable[];
@@ -85,8 +107,7 @@ export const fmtInt = (v: number) => nfmt(0, 0).format(v);
 export const fmtW = (v: number) => fmtInt(Math.round(v));
 export const fmtKwh = (v: number) => nfmt(1, 1).format(v);
 export const fmtKwh2 = (v: number) => nfmt(2, 2).format(v);
-export const fmtRp = (v: number) => "Rp " + nfmt(0, 0).format(Math.round(v));
-export const fmtPct = (v: number) => nfmt(0, 0).format(v) + "%";
+export const fmtRp = (v: number) => "Rp " + nfmt(0, 0).format(Math.round(v));export const fmtPct = (v: number) => nfmt(0, 0).format(v) + "%";
 
 export function fmtClock(ts: string | Date): string {
   return new Intl.DateTimeFormat("id-ID", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" }).format(new Date(ts));
@@ -149,8 +170,6 @@ export async function pbApiPatch<T>(url: string, body: unknown): Promise<T> {
   if (!r.ok) throw Object.assign(new Error(`PATCH ${url} ${r.status}`), { data: j, status: r.status });
   return j as T;
 }
-
-export const PLAN_DAYS: Record<string, number> = { m1: 30, m3: 90, m6: 180, m12: 365 };
 
 export function conditionIconKey(condition: string): "clear" | "partly" | "cloudy" | "rain" {
   if (condition === "clear" || condition === "partly" || condition === "cloudy" || condition === "rain") return condition;
