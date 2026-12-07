@@ -605,6 +605,28 @@ function DeviceDetail({ device, lang, open, onOpenChange }: { device: DeviceRow;
   );
 }
 
+// Ilustrasi inverter untuk panel kiri kartu device (pengganti foto produk).
+function InverterArt({ soc, online }: { soc: number; online: boolean }) {
+  const bars = Math.round(Math.min(100, Math.max(0, soc)) / 25);
+  return (
+    <svg viewBox="0 0 150 170" className="h-auto w-full" aria-hidden>
+      <rect x="38" y="20" width="74" height="120" rx="10" fill="rgba(255,255,255,0.10)" stroke="rgba(255,255,255,0.55)" strokeWidth="2" />
+      <rect x="52" y="36" width="46" height="36" rx="4" fill="rgba(2,6,23,0.55)" stroke="rgba(255,255,255,0.35)" />
+      <path d="M79 41 L68 58 H74 L70 68 L83 51 H77 Z" fill="#fbbf24" />
+      {[0, 1, 2, 3].map((i) => (
+        <rect key={i} x={56 + i * 11} y="82" width="7" height="10" rx="1.5" fill={i < bars ? "#7dd3fc" : "rgba(255,255,255,0.25)"} />
+      ))}
+      <circle cx="60" cy="106" r="4" fill={online ? "#34d399" : "#94a3b8"} />
+      <circle cx="60" cy="106" r="7.5" fill="none" stroke={online ? "#34d399" : "#94a3b8"} strokeOpacity="0.5" />
+      {[116, 123, 130].map((y) => (
+        <line key={y} x1="54" y1={y} x2="96" y2={y} stroke="rgba(255,255,255,0.30)" strokeWidth="3" strokeLinecap="round" />
+      ))}
+      <rect x="56" y="140" width="12" height="8" rx="2" fill="rgba(255,255,255,0.45)" />
+      <rect x="82" y="140" width="12" height="8" rx="2" fill="rgba(255,255,255,0.45)" />
+    </svg>
+  );
+}
+
 export function DevicesView({ lang }: { lang: Lang }) {
   const { devices, refreshTick, session } = useStore();
   const [openId, setOpenId] = useState<string | null>(null);
@@ -651,56 +673,71 @@ export function DevicesView({ lang }: { lang: Lang }) {
           const expired = d.subscription?.status !== "active";
           const isOnline = d.status === "online";
           return (
-            <button key={d.id} onClick={() => setOpenId(d.id)} className="group text-left">
-              <div className={`pb-card h-full overflow-hidden p-4 ${expired ? "opacity-90" : ""}`}>
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className={`h-2 w-2 shrink-0 rounded-full ${isOnline ? "bg-emerald-400 pulse-dot text-emerald-400" : "bg-muted-foreground/40"}`} />
-                      <span className="truncate text-sm font-semibold tracking-tight">{d.name}</span>
-                    </div>
-                    <div className="mt-1 flex items-center gap-1 text-[11px] text-muted-foreground">
-                      <MapPin className="h-3 w-3 shrink-0" />
-                      <span className="truncate">{d.location ?? "-"}</span>
-                    </div>
-                    <div className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-border/60 bg-muted/40 px-2 py-0.5 text-[10px] font-medium">
+            <button key={d.id} onClick={() => setOpenId(d.id)} className="group block h-full w-full text-left">
+              <div className={`pb-card flex h-full overflow-hidden p-0 ${expired ? "opacity-90" : ""}`}>
+                <div
+                  className="relative flex w-[36%] shrink-0 items-center justify-center overflow-hidden p-3"
+                  style={{ background: "radial-gradient(130% 130% at 25% 15%, #7dd3fc 0%, #2563eb 48%, #172554 100%)" }}
+                >
+                  <span aria-hidden className="pointer-events-none absolute -right-8 -top-8 h-28 w-28 rounded-full bg-white/25 blur-2xl" />
+                  <span className={`absolute left-2.5 top-2.5 h-2 w-2 rounded-full ${isOnline ? "bg-emerald-300 pulse-dot" : "bg-white/40"}`} />
+                  <div className={`relative w-full max-w-[110px] ${isOnline ? "" : "opacity-60 saturate-50"}`}>
+                    <InverterArt soc={d.latest?.soc ?? 0} online={isOnline} />
+                  </div>
+                </div>
+
+                <div className="flex min-w-0 flex-1 flex-col p-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="stat-num min-w-0 truncate text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+                      Code #{d.serial ?? d.id.slice(0, 8).toUpperCase()}
+                    </span>
+                    <span className="stat-num shrink-0 text-xl font-bold leading-none">
+                      {d.latest ? fmtW(d.latest.pvW) : "–"}<span className="ml-0.5 text-[11px] font-medium text-muted-foreground">W</span>
+                    </span>
+                  </div>
+
+                  <div className="mt-1.5 truncate text-sm font-semibold tracking-tight">{d.name}</div>
+                  <p className="mt-0.5 flex items-start gap-1 text-[11px] leading-snug text-muted-foreground">
+                    <MapPin className="mt-px h-3 w-3 shrink-0" />
+                    <span className="line-clamp-2">{d.location ?? "-"}</span>
+                  </p>
+
+                  <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[10px]">
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-border/60 bg-muted/40 px-2 py-0.5 font-medium">
                       <span className={`h-1.5 w-1.5 rounded-full ${isOnline ? "bg-emerald-400" : "bg-muted-foreground/50"}`} />
                       {isOnline ? t(lang, "online") : t(lang, "offline")}
-                    </div>
+                    </span>
+                    <span className="inline-flex items-center gap-1 rounded-full border border-border/60 bg-muted/40 px-2 py-0.5 font-medium">
+                      SOC {d.latest ? fmtPct(d.latest.soc) : "–"}
+                    </span>
+                    <span className="stat-num text-[11px] text-muted-foreground">
+                      {d.latest ? `${lang === "id" ? "Beban" : "Load"} ${fmtW(d.latest.loadW)} W · ${lang === "id" ? "Baterai" : "Batt."} ${d.latest.battW === 0 ? "" : d.latest.battW < 0 ? "+" : "−"}${fmtW(Math.abs(d.latest.battW))} W` : "–"}
+                    </span>
                   </div>
-                  <div className={isOnline ? "" : "opacity-50"}>
-                    <SocRing soc={d.latest?.soc ?? 0} size={64} stroke={6} label="SOC" />
-                  </div>
-                </div>
 
-                <div className="mt-3 grid grid-cols-3 gap-2">
-                  {[
-                    { l: "PV", v: d.latest ? `${fmtW(d.latest.pvW)} W` : "–", tone: "var(--solar)" },
-                    { l: lang === "id" ? "Beban" : "Load", v: d.latest ? `${fmtW(d.latest.loadW)} W` : "–", tone: "var(--battery)" },
-                    { l: lang === "id" ? "Baterai" : "Batt.", v: d.latest ? `${d.latest.battW === 0 ? "" : d.latest.battW < 0 ? "+" : "−"}${fmtW(Math.abs(d.latest.battW))} W` : "–", tone: "var(--grid)" },
-                  ].map((s) => (
-                    <div key={s.l} className="rounded-lg border border-border/50 bg-muted/25 px-2 py-1.5">
-                      <div className="text-[9px] uppercase tracking-wider text-muted-foreground">{s.l}</div>
-                      <div className="stat-num text-[11px] font-semibold" style={{ color: s.tone }}>{s.v}</div>
-                    </div>
-                  ))}
-                </div>
-
-                <div className="mt-3 flex items-center justify-between gap-2 border-t border-border/50 pt-2.5 text-[11px]">
-                  <span className="flex min-w-0 items-center gap-1 text-muted-foreground">
-                    <User className="h-3 w-3 shrink-0" />
-                    <span className="truncate">{d.owner?.name ?? t(lang, "unassigned")}</span>
-                  </span>
-                  <span className="flex shrink-0 items-center gap-1.5">
-                    {d.subscription ? (
-                      <span className={`font-medium ${expired ? "text-destructive" : ""}`}>
-                        {expired ? t(lang, "expired") : `${daysLeft} ${t(lang, "daysLeft")}`}
+                  <div className="mt-auto">
+                    <div className="mt-3 flex items-center justify-between gap-2 border-t border-border/50 pt-2.5 text-[11px]">
+                      <span className="flex min-w-0 items-center gap-1 text-muted-foreground">
+                        <User className="h-3 w-3 shrink-0" />
+                        <span className="truncate">{d.owner?.name ?? t(lang, "unassigned")}</span>
                       </span>
-                    ) : (
-                      <Badge variant="outline" className="rounded-full text-[10px]">{t(lang, "noSubscription")}</Badge>
-                    )}
-                    <ChevronRight className="h-3.5 w-3.5 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-foreground" />
-                  </span>
+                      {d.subscription ? (
+                        <span className={`shrink-0 font-medium ${expired ? "text-destructive" : ""}`}>
+                          {expired ? t(lang, "expired") : `${daysLeft} ${t(lang, "daysLeft")}`}
+                        </span>
+                      ) : (
+                        <Badge variant="outline" className="shrink-0 rounded-full text-[10px]">{t(lang, "noSubscription")}</Badge>
+                      )}
+                    </div>
+                    <div className="mt-3 flex items-center gap-2">
+                      <span className="flex h-9 flex-1 items-center justify-center rounded-full bg-[var(--energy)] text-xs font-semibold text-primary-foreground transition group-hover:opacity-90">
+                        {lang === "id" ? "Lihat Detail" : "View Details"}
+                      </span>
+                      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-border text-muted-foreground transition group-hover:border-[var(--energy)]/50 group-hover:text-foreground">
+                        <ChevronRight className="h-4 w-4" />
+                      </span>
+                    </div>
+                  </div>
                 </div>
               </div>
             </button>
