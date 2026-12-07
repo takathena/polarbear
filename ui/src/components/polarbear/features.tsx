@@ -460,13 +460,13 @@ export function ProgressView({ lang }: { lang: Lang }) {
               </CardTitle>
             </CardHeader>
             <CardContent className="flex h-full flex-col">
-              <div className="mx-auto w-full max-w-[26rem]">
-              <div className="mb-1.5 grid grid-cols-7 gap-[3px] text-center text-[10px] font-medium text-muted-foreground">
+              <div className="mx-auto w-full max-w-[34rem]">
+              <div className="mb-2 grid grid-cols-7 gap-1.5 text-center text-[11px] font-medium text-muted-foreground">
                 {WEEKDAYS.map((w) => <div key={w}>{w}</div>)}
               </div>
               <div className="space-y-3">
                 {calWeeks.map((week, wi) => (
-                  <div key={wi} className="grid grid-cols-7 gap-[3px]">
+                  <div key={wi} className="grid grid-cols-7 gap-1.5">
                     {week.map((dateStr, ci) => {
                       if (!dateStr) return <div key={`b-${wi}-${ci}`} />;
                       const info = calByDay.get(dateStr);
@@ -477,7 +477,7 @@ export function ProgressView({ lang }: { lang: Lang }) {
                       const isSel = dateStr === effectiveSelDay;
                       const roundCls = isToday ? "rounded-full" : "rounded-xl";
                       const cls = [
-                        "group relative flex aspect-[4/3] w-full items-center justify-center text-[11px] font-semibold transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--solar)]",
+                        "group relative flex aspect-[4/3] w-full items-center justify-center text-sm font-semibold transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--solar)]",
                         green
                           ? "bg-[var(--solar)]/20 text-amber-600 dark:text-amber-300"
                           : yellow
@@ -535,11 +535,6 @@ export function ProgressView({ lang }: { lang: Lang }) {
                 <p className="mt-2 text-xs text-muted-foreground">{L(lang, "Belum ada data bulan ini.", "No data this month yet.")}</p>
               )}
               </div>
-              <p className="mt-auto pt-2 text-[11px] text-muted-foreground">
-                <span className="mr-1 inline-block h-2.5 w-2.5 rounded bg-[var(--solar)]/30" />{L(lang, "target tercapai", "goal met")} ·
-                <span className="mx-1 inline-block h-2.5 w-2.5 rounded bg-amber-400/40" />{L(lang, "mendekati (≥80%)", "close (≥80%)")} ·
-                <span className="mx-1 inline-block h-2.5 w-2.5 rounded bg-muted-foreground/40" />{L(lang, "belum", "missed")}
-              </p>
             </CardContent>
           </Card>
 
