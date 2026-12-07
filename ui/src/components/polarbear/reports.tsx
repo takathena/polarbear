@@ -116,9 +116,9 @@ export function ReportsView({ lang }: { lang: Lang }) {
               <div className="min-w-0">
                 <div className="eyebrow flex items-center gap-1.5"><Sparkles className="h-3 w-3" />{lang === "id" ? "Ringkasan bulan" : "Monthly summary"}</div>
                 <div className="mt-1.5 flex flex-wrap items-baseline gap-x-2 gap-y-1">
-                  <span className="stat-num text-3xl font-bold tracking-tight text-gradient">{fmtKwh2(T.hematKwh)}</span>
-                  <span className="text-sm font-medium text-muted-foreground">kWh {lang === "id" ? "dihemat" : "saved"}</span>
-                  <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-xs font-semibold text-emerald-400">≈ {fmtRp(T.hematRp)}</span>
+                  <span className="stat-num text-4xl font-bold tracking-tight text-gradient">{fmtKwh2(T.hematKwh)}</span>
+                  <span className="text-base font-medium text-muted-foreground">kWh {lang === "id" ? "dihemat" : "saved"}</span>
+                  <span className="rounded-full bg-emerald-500/10 px-2.5 py-1 text-sm font-semibold text-emerald-400">≈ {fmtRp(T.hematRp)}</span>
                 </div>
                 <p className="mt-1 max-w-md text-[11px] text-muted-foreground">
                   {lang === "id"
@@ -148,13 +148,12 @@ export function ReportsView({ lang }: { lang: Lang }) {
                 <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
                   <span style={{ color: r.tone }}>{r.icon}</span>{r.label}
                 </div>
-                <div className="stat-num mt-1 text-lg font-semibold">{fmtKwh(r.kwh)}<span className="text-xs font-normal text-muted-foreground"> kWh</span></div>
+                <div className="stat-num mt-1 text-[22px] font-semibold leading-tight">{fmtKwh(r.kwh)}<span className="text-xs font-normal text-muted-foreground"> kWh</span></div>
               </div>
             ))}
             <div className="pb-card border-energy/30 p-3.5">
               <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground"><TrendingUp className="h-3.5 w-3.5 text-energy" />{t(lang, "hemat")}</div>
-              <div className="stat-num mt-1 text-lg font-semibold text-energy">{fmtKwh2(T.hematKwh)}<span className="text-xs font-normal text-muted-foreground"> kWh</span></div>
-              <div className="text-[11px] text-muted-foreground">≈ {fmtRp(T.hematRp)}</div>
+              <div className="stat-num mt-1 flex flex-wrap items-baseline gap-x-1.5 text-[22px] font-semibold leading-tight text-energy">{fmtKwh2(T.hematKwh)}<span className="text-xs font-normal text-muted-foreground">kWh</span><span className="text-[11px] font-normal text-muted-foreground">≈ {fmtRp(T.hematRp)}</span></div>
             </div>
           </div>
 
