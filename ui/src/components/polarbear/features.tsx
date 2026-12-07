@@ -138,7 +138,7 @@ export function CompareView({ lang }: { lang: Lang }) {
   const monthSelect = (value: string, onChange: (v: string) => void, label: string) => (
     <div className="w-36" aria-label={label}>
       <Select value={value} onValueChange={onChange}>
-        <SelectTrigger className="h-8 w-full rounded-lg border-0 bg-muted/50 px-3 text-xs shadow-none hover:bg-muted/80"><SelectValue /></SelectTrigger>
+        <SelectTrigger size="sm" style={{ height: 28 }} className="w-full rounded-lg border-0 bg-muted/50 px-3 text-xs shadow-none hover:bg-muted/80"><SelectValue /></SelectTrigger>
         <SelectContent>{monthList.map((m) => <SelectItem key={m} value={m}>{monthLabel(m)}</SelectItem>)}</SelectContent>
       </Select>
     </div>
@@ -149,11 +149,11 @@ export function CompareView({ lang }: { lang: Lang }) {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <div className="flex items-center rounded-xl border border-border bg-card p-1">
+        <div className="flex items-center rounded-xl border border-border bg-card p-[3px]">
           {(["compare", "all"] as const).map((m) => (
             <button
               key={m} type="button" onClick={() => setMode(m)}
-              className={`flex h-9 items-center rounded-lg px-4 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--solar)] ${mode === m ? "bg-muted text-foreground" : "text-muted-foreground hover:text-foreground"}`}
+              className={`flex h-7 items-center rounded-lg px-3 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--solar)] ${mode === m ? "bg-muted text-foreground" : "text-muted-foreground hover:text-foreground"}`}
             >
               {m === "compare" ? L(lang, "Dua Bulan", "Two Months") : L(lang, "Semua Bulan", "All Months")}
             </button>
@@ -168,7 +168,7 @@ export function CompareView({ lang }: { lang: Lang }) {
             >
               <RefreshCw className="h-3.5 w-3.5" />
             </button>
-            <div className="flex items-center gap-1 rounded-xl border border-border bg-card p-1">
+            <div className="flex items-center gap-1 rounded-xl border border-border bg-card p-[3px]">
               {monthSelect(month, setMonth, L(lang, "Bulan pertama", "First month"))}
               <span className="w-6 shrink-0 text-center text-xs font-semibold text-muted-foreground">vs</span>
               {monthSelect(vsMonth, setVsMonth, L(lang, "Bulan pembanding", "Comparison month"))}
