@@ -85,25 +85,45 @@ export function CompareView({ lang }: { lang: Lang }) {
     return `${MONTH_SHORT[lang][mo - 1]} ${y}`;
   };
   const metricLabel = { pvKwh: "PV", loadKwh: L(lang, "Beban", "Load"), hematKwh: L(lang, "Hemat", "Savings") }[metric];
+  const totalOf = (m: "pvKwh" | "loadKwh" | "hematKwh", cur: boolean) =>
+    !data ? 0 : cur
+      ? (m === "pvKwh" ? data.summary.pvNow : m === "loadKwh" ? data.summary.loadNow : data.summary.hematNow)
+      : (m === "pvKwh" ? data.summary.pvPrev : m === "loadKwh" ? data.summary.loadPrev : data.summary.hematPrev);
   const traces = mode === "all"
     ? [{
         x: allData?.months.map((d) => monthLabel(d.month)) ?? [],
         y: allData?.months.map((d) => d[metric]) ?? [],
         name: metricLabel, type: "bar",
         marker: { line: { width: 0 } },
+        hovertemplate: `${metricLabel}: %{y:.1f} kWh<extra></extra>`,
       }]
     : [
         {
           x: data?.current.map((d) => d.day) ?? [], y: data?.current.map((d) => d[metric]) ?? [],
-          name: data ? monthLabel(data.month) : "", type: "bar",
-          marker: { line: { width: 0 } },
+          name: data ? `${monthLabel(data.month)} · ${fmtKwh(totalOf(metric, true))} kWh` : "", type: "bar",
+          marker: { color: "#f59e0b", line: { width: 0 } },
+          hovertemplate: data ? `${monthLabel(data.month)} %{x}: %{y:.1f} kWh<extra></extra>` : "",
         },
         {
           x: data?.prev.map((d) => d.day) ?? [], y: data?.prev.map((d) => d[metric]) ?? [],
-          name: data ? monthLabel(data.prevMonth) : "", type: "bar",
-          marker: { line: { width: 0 } },
+          name: data ? `${monthLabel(data.prevMonth)} · ${fmtKwh(totalOf(metric, false))} kWh` : "", type: "bar",
+          marker: { color: "#38bdf8", line: { width: 0 } },
+          hovertemplate: data ? `${monthLabel(data.prevMonth)} %{x}: %{y:.1f} kWh<extra></extra>` : "",
         },
       ];
+  const chartLayout = {
+    barmode: "group",
+    xaxis: {
+      title: { text: L(lang, "Tanggal", "Day") },
+      gridcolor: "rgba(140,140,140,0.18)", zerolinecolor: "rgba(140,140,140,0.35)", linecolor: "rgba(140,140,140,0.35)",
+      tickfont: { size: 10.5 }, automargin: true,
+    },
+    yaxis: {
+      title: { text: `${metricLabel} (kWh)` },
+      gridcolor: "rgba(140,140,140,0.18)", zerolinecolor: "rgba(140,140,140,0.35)", linecolor: "rgba(140,140,140,0.35)",
+      tickfont: { size: 10.5 }, automargin: true,
+    },
+  };
 
   const pctChip = (v: number | null) => {
     if (v === null || v === undefined) return <Badge variant="outline">-</Badge>;
@@ -189,7 +209,7 @@ export function CompareView({ lang }: { lang: Lang }) {
           </div>
           <Card>
             <CardHeader className="pb-0"><CardTitle className="text-sm">{metricLabel} — {L(lang, "12 bulan terakhir", "Last 12 months")}</CardTitle></CardHeader>
-            <CardContent><Plot data={traces} layout={{ barmode: "group" }} height={320} /></CardContent>
+            <CardContent><Plot data={traces} layout={chartLayout} height={320} /></CardContent>
           </Card>
           <p className="text-xs text-muted-foreground">
             {L(lang,
@@ -213,7 +233,6 @@ export function CompareView({ lang }: { lang: Lang }) {
                   onClick={() => setMetric(m)}
                   className={`pb-card group relative overflow-hidden p-4 text-left transition-all ${m === metric ? "ring-1 ring-energy/50" : ""}`}
                 >
-                  <div className="absolute inset-x-0 top-0 h-0.5 opacity-80" style={{ background: `linear-gradient(90deg, ${tone}, transparent)` }} />
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
@@ -239,8 +258,13 @@ export function CompareView({ lang }: { lang: Lang }) {
 
           <Card>
             <CardHeader className="pb-0"><CardTitle className="text-sm">{metricLabel} — {monthLabel(data.month)} vs {monthLabel(data.prevMonth)}</CardTitle></CardHeader>
-            <CardContent><Plot data={traces} layout={{ barmode: "group" }} height={320} /></CardContent>
+            <CardContent><Plot data={traces} layout={chartLayout} height={320} /></CardContent>
           </Card>
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            {L(lang,
+              "Cara membaca: dua batang berdampingan di tanggal yang sama adalah hari yang sama di dua bulan, misalnya tanggal 5 di kiri bulan pertama dan di kanan bulan pembanding. Warna oranye selalu bulan pertama, biru selalu bulan pembanding, angka di legenda adalah total sebulan penuhnya. Batang lebih tinggi = pemakaian hari itu lebih besar. Arahkan kursor ke batang untuk nilai persis hari itu.",
+              "How to read: two side-by-side bars on the same date are the same day in two different months, e.g. day 5 on the left is the first month, on the right the comparison month. Orange is always the first month, blue always the comparison month, and the legend shows each month's full total. A taller bar means higher usage that day. Hover a bar for its exact value.")}
+          </p>
 
           <div className="grid gap-4 md:grid-cols-2">
             {([["best", L(lang, "5 hari terbaik", "Best 5 days")], ["worst", L(lang, "5 hari terlemah", "Worst 5 days")]] as const).map(([key, label]) => (
