@@ -136,9 +136,9 @@ export function CompareView({ lang }: { lang: Lang }) {
   };
 
   const monthSelect = (value: string, onChange: (v: string) => void, label: string) => (
-    <div className="w-40" aria-label={label}>
+    <div className="w-36" aria-label={label}>
       <Select value={value} onValueChange={onChange}>
-        <SelectTrigger className="h-9 rounded-xl text-xs"><SelectValue /></SelectTrigger>
+        <SelectTrigger className="h-8 rounded-lg border-0 bg-transparent px-2 text-xs shadow-none hover:bg-muted"><SelectValue /></SelectTrigger>
         <SelectContent>{monthList.map((m) => <SelectItem key={m} value={m}>{monthLabel(m)}</SelectItem>)}</SelectContent>
       </Select>
     </div>
@@ -171,10 +171,12 @@ export function CompareView({ lang }: { lang: Lang }) {
           ))}
         </div>
         {mode === "compare" && (
-          <>
-            {monthSelect(month, setMonth, L(lang, "Bulan pertama", "First month"))}
-            <span className="text-xs font-medium text-muted-foreground">vs</span>
-            {monthSelect(vsMonth, setVsMonth, L(lang, "Bulan pembanding", "Comparison month"))}
+          <div className="ml-auto flex items-center gap-2">
+            <div className="flex items-center gap-1 rounded-xl border border-border bg-card p-1">
+              {monthSelect(month, setMonth, L(lang, "Bulan pertama", "First month"))}
+              <span className="px-1 text-xs font-semibold text-muted-foreground">vs</span>
+              {monthSelect(vsMonth, setVsMonth, L(lang, "Bulan pembanding", "Comparison month"))}
+            </div>
             <button
               type="button" title={L(lang, "Tukar bulan", "Swap months")} aria-label={L(lang, "Tukar bulan", "Swap months")}
               onClick={() => { setMonth(vsMonth); setVsMonth(month); }}
@@ -182,7 +184,7 @@ export function CompareView({ lang }: { lang: Lang }) {
             >
               <RefreshCw className="h-3.5 w-3.5" />
             </button>
-          </>
+          </div>
         )}
       </div>
       {mode === "compare" && data?.partial && (
