@@ -148,17 +148,6 @@ export function CompareView({ lang }: { lang: Lang }) {
 
   return (
     <div className="space-y-4">
-      <Card>
-        <CardContent className="space-y-1.5 py-4">
-          <div className="text-sm font-semibold">{L(lang, "Bandingkan pemakaian antar bulan", "Compare usage across months")}</div>
-          <p className="text-xs leading-relaxed text-muted-foreground">
-            {L(lang,
-              "Section ini menjawab satu pertanyaan: bulan mana yang lebih hemat atau lebih boros? Pilih dua bulan bebas (misalnya Januari vs Agustus), grafik batang menunjukkan pemakaian per tanggal di kedua bulan berdampingan. Bila salah satu bulan masih berjalan, perbandingan dipotong ke jumlah hari yang sama di kedua bulan supaya adil, tidak membandingkan 7 hari melawan 30 hari. Mode Semua Bulan menampilkan total tiap metrik per bulan selama 12 bulan terakhir dalam satu diagram. Perangkat yang dibandingkan mengikuti pemilih perangkat di header atas.",
-              "This section answers one question: which month saved more (or used more)? Pick any two months (e.g. January vs August); the bar chart shows daily usage in both months side by side. If one month is still running, the comparison is trimmed to the same number of elapsed days in both months so it stays fair instead of comparing 7 days against 30. All Months mode shows monthly totals for each metric over the last 12 months in a single chart. The compared device follows the device picker in the top header.")}
-          </p>
-        </CardContent>
-      </Card>
-
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex rounded-xl border border-border p-0.5">
           {(["compare", "all"] as const).map((m) => (
