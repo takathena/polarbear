@@ -418,7 +418,7 @@ export function ProgressView({ lang }: { lang: Lang }) {
                 </div>
               </CardContent>
             </Card>
-            <Card className="gap-3">
+            <Card className="gap-0">
               <CardHeader className="pb-2">
                 <CardTitle className="flex items-center gap-2 text-sm">
                   <Target className="h-4 w-4 text-energy" />
@@ -460,7 +460,7 @@ export function ProgressView({ lang }: { lang: Lang }) {
                   </div>
                 </CardTitle>
               </CardHeader>
-              <CardContent className="flex flex-1 flex-col justify-between px-4 py-5">
+              <CardContent className="flex flex-1 flex-col justify-between px-4 pb-5 pt-1">
                 <div
                   className="group relative mx-auto w-full max-w-[320px]"
                   onMouseMove={(e) => {
