@@ -267,16 +267,16 @@ export function Topbar({ title }: { title: string }) {
       <div className="flex items-center gap-2">
         <div className="hidden md:block w-56">
           <Select value={selectedDeviceId ?? ""} onValueChange={setSelectedDeviceId}>
-            <SelectTrigger className="h-9 rounded-full border-border/60 bg-background/50 text-xs" aria-label={t(lang, "selectDevice")}>
-              <MonitorSmartphone className="mr-1 h-3.5 w-3.5 opacity-70" />
-              <SelectValue placeholder={t(lang, "selectDevice")} />
+            <SelectTrigger className="h-9 w-full min-w-0 rounded-full border-border/60 bg-background/50 text-xs" aria-label={t(lang, "selectDevice")}>
+              <MonitorSmartphone className="mr-1 h-3.5 w-3.5 shrink-0 opacity-70" />
+              <span className="min-w-0 flex-1 truncate text-left">{selected?.name ?? t(lang, "selectDevice")}</span>
             </SelectTrigger>
             <SelectContent>
               {visible.map((d) => (
                 <SelectItem key={d.id} value={d.id}>
-                  <span className="inline-flex items-center gap-2">
-                    <span className={`h-1.5 w-1.5 rounded-full ${d.status === "online" ? "bg-emerald-400" : "bg-muted-foreground/40"}`} />
-                    {d.name}
+                  <span className="inline-flex max-w-64 min-w-0 items-center gap-2">
+                    <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${d.status === "online" ? "bg-emerald-400" : "bg-muted-foreground/40"}`} />
+                    <span className="truncate">{d.name}</span>
                   </span>
                 </SelectItem>
               ))}
@@ -307,10 +307,11 @@ export { SidebarInner };
 export function MobileDevicesSelect() {
   const { devices, selectedDeviceId, setSelectedDeviceId, session } = useStore();
   const visible = devices.filter((d) => session?.role === "admin" || d.owner?.id === session?.id);
+  const selected = visible.find((d) => d.id === selectedDeviceId);
   return (
     <Select value={selectedDeviceId ?? ""} onValueChange={setSelectedDeviceId}>
-      <SelectTrigger className="h-8 w-full rounded-full text-xs">
-        <SelectValue />
+      <SelectTrigger className="h-8 w-full min-w-0 rounded-full text-xs">
+        <span className="min-w-0 flex-1 truncate text-left">{selected?.name ?? ""}</span>
       </SelectTrigger>
       <SelectContent>
         {visible.map((d) => (

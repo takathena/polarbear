@@ -138,7 +138,7 @@ export function CompareView({ lang }: { lang: Lang }) {
   const monthSelect = (value: string, onChange: (v: string) => void, label: string) => (
     <div className="w-36" aria-label={label}>
       <Select value={value} onValueChange={onChange}>
-        <SelectTrigger className="h-8 rounded-lg border-0 bg-transparent px-2 text-xs shadow-none hover:bg-muted"><SelectValue /></SelectTrigger>
+        <SelectTrigger className="h-8 w-full rounded-lg border-0 bg-muted/50 px-3 text-xs shadow-none hover:bg-muted/80"><SelectValue /></SelectTrigger>
         <SelectContent>{monthList.map((m) => <SelectItem key={m} value={m}>{monthLabel(m)}</SelectItem>)}</SelectContent>
       </Select>
     </div>
@@ -160,19 +160,19 @@ export function CompareView({ lang }: { lang: Lang }) {
           ))}
         </div>
         {mode === "compare" && (
-          <div className="ml-auto flex items-center gap-2">
-            <div className="flex items-center gap-1 rounded-xl border border-border bg-card p-1">
-              {monthSelect(month, setMonth, L(lang, "Bulan pertama", "First month"))}
-              <span className="px-1 text-xs font-semibold text-muted-foreground">vs</span>
-              {monthSelect(vsMonth, setVsMonth, L(lang, "Bulan pembanding", "Comparison month"))}
-            </div>
+          <div className="ml-auto flex items-stretch gap-2">
             <button
               type="button" title={L(lang, "Tukar bulan", "Swap months")} aria-label={L(lang, "Tukar bulan", "Swap months")}
               onClick={() => { setMonth(vsMonth); setVsMonth(month); }}
-              className="grid h-9 w-9 place-items-center rounded-xl border border-border text-muted-foreground transition hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--solar)]"
+              className="grid w-10 shrink-0 place-items-center self-stretch rounded-xl border border-border text-muted-foreground transition hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--solar)]"
             >
               <RefreshCw className="h-3.5 w-3.5" />
             </button>
+            <div className="flex items-center gap-1 rounded-xl border border-border bg-card p-1">
+              {monthSelect(month, setMonth, L(lang, "Bulan pertama", "First month"))}
+              <span className="w-6 shrink-0 text-center text-xs font-semibold text-muted-foreground">vs</span>
+              {monthSelect(vsMonth, setVsMonth, L(lang, "Bulan pembanding", "Comparison month"))}
+            </div>
           </div>
         )}
       </div>
