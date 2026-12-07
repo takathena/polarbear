@@ -190,6 +190,59 @@ pub async fn device_location(
     Ok(Json(json!({ "ok": true, "weatherUpdated": ok, "locKey": lk })))
 }
 
+// POST /api/device-image {deviceId, imageUrl} — pemilik device atau admin.
+// URL kosong menghapus foto (kartu kembali ke ilustrasi bawaan).
+pub async fn device_image(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: axum::Json<Value>,
+) -> Result<Json<Value>, ApiError> {
+    let user = crate::auth::require_auth_writable(&state, &headers).await?;
+    let b = body.0;
+    let device_id = b.get("deviceId").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let raw = b.get("imageUrl").and_then(|v| v.as_str()).unwrap_or("").trim();
+    if device_id.is_empty() || raw.len() > 800 {
+        return Err(ApiError::bad("missing_fields"));
+    }
+    let image_url: Option<String> = if raw.is_empty() {
+        None
+    } else if raw.starts_with("http://") || raw.starts_with("https://") {
+        Some(raw.to_string())
+    } else {
+        return Err(ApiError::bad("invalid_image_url"));
+    };
+    let vis = device_visible_to(&user, fetch_device(&state.pool, &device_id).await?)
+        .await
+        .ok_or_else(ApiError::not_found)?;
+    let device = vis;
+
+    sqlx::query("UPDATE devices SET image_url = $2 WHERE id = $1")
+        .bind(&device_id)
+        .bind(&image_url)
+        .execute(&state.pool)
+        .await?;
+
+    let actor_str = if user.role == "admin" {
+        "admin".to_string()
+    } else {
+        format!("client:{}", user.email)
+    };
+    crate::auth::audit(&state.pool, AuditEntry {
+        device_id: Some(&device_id),
+        user_id: Some(&user.id),
+        actor: &actor_str,
+        action: "device_image",
+        target: Some(&device.name),
+        old_val: None,
+        new_val: Some(image_url.clone().unwrap_or_else(|| "(dihapus)".into())),
+        status: None,
+        detail: None,
+    })
+    .await;
+
+    Ok(Json(json!({ "ok": true, "imageUrl": image_url })))
+}
+
 // util export dipakai modul lain
 pub fn _unused_marker() -> String {
     iso(chrono::Utc::now());

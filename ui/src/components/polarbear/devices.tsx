@@ -432,8 +432,22 @@ function TokenBox({ device, lang }: { device: DeviceRow; lang: Lang }) {
 }
 
 function DeviceDetail({ device, lang, open, onOpenChange }: { device: DeviceRow; lang: Lang; open: boolean; onOpenChange: (o: boolean) => void }) {
-  const { session, profiles, refreshTick } = useStore();
+  const { session, profiles, refreshTick, bumpRefresh } = useStore();
   const [live, setLive] = useState(device.latest ?? null);
+  const [imgDraft, setImgDraft] = useState(device.imageUrl ?? "");
+
+  useEffect(() => {
+    if (open) setImgDraft(device.imageUrl ?? "");
+  }, [open, device.id, device.imageUrl]);
+
+  const saveImage = async () => {
+    try {
+      await pbPost("/api/device-image", { deviceId: device.id, imageUrl: imgDraft.trim() });
+      toast.success(lang === "id" ? "Foto diperbarui" : "Photo updated");
+      bumpRefresh();
+      onOpenChange(false);
+    } catch (e) { toast.error((e as { data?: { error?: string } }).data?.error ?? "Gagal"); }
+  };
   const isOwner = session?.role === "admin";
   const profile = profiles.find((p) => p.key === device.profileKey);
 
@@ -599,6 +613,22 @@ function DeviceDetail({ device, lang, open, onOpenChange }: { device: DeviceRow;
               </CollapsibleContent>
             </Collapsible>
           )}
+
+          {/* foto inverter */}
+          <div className="space-y-2">
+            <div className="text-xs font-semibold">{lang === "id" ? "Foto inverter" : "Inverter photo"}</div>
+            <div className="flex gap-2">
+              <Input value={imgDraft} onChange={(e) => setImgDraft(e.target.value)} placeholder="https://contoh.com/foto-inverter.jpg" className="h-9 text-xs" />
+              <Button size="sm" className="h-9 shrink-0 rounded-full px-3 text-xs" onClick={() => void saveImage()}>
+                {lang === "id" ? "Simpan" : "Save"}
+              </Button>
+            </div>
+            <p className="text-[10px] text-muted-foreground">
+              {lang === "id"
+                ? "Tempel URL gambar inverter (harus diawali http:// atau https://). Kosongkan lalu Simpan untuk kembali ke ilustrasi bawaan di kartu perangkat."
+                : "Paste an inverter image URL (must start with http:// or https://). Clear it and Save to fall back to the built-in illustration on the device card."}
+            </p>
+          </div>
         </div>
       </SheetContent>
     </Sheet>
@@ -628,7 +658,7 @@ function InverterArt({ soc, online }: { soc: number; online: boolean }) {
 }
 
 export function DevicesView({ lang }: { lang: Lang }) {
-  const { devices, refreshTick, session } = useStore();
+  const { devices, refreshTick, session, profiles } = useStore();
   const [openId, setOpenId] = useState<string | null>(null);
   const isOwner = session?.role === "admin";
 
@@ -676,20 +706,29 @@ export function DevicesView({ lang }: { lang: Lang }) {
             <button key={d.id} onClick={() => setOpenId(d.id)} className="group block h-full w-full text-left">
               <div className={`pb-card flex h-full overflow-hidden p-0 ${expired ? "opacity-90" : ""}`}>
                 <div
-                  className="relative flex w-[36%] shrink-0 items-center justify-center overflow-hidden p-3"
+                  className="relative w-[36%] shrink-0 overflow-hidden"
                   style={{ background: "radial-gradient(130% 130% at 25% 15%, #7dd3fc 0%, #2563eb 48%, #172554 100%)" }}
                 >
-                  <span aria-hidden className="pointer-events-none absolute -right-8 -top-8 h-28 w-28 rounded-full bg-white/25 blur-2xl" />
+                  {d.imageUrl ? (
+                    <img
+                      src={d.imageUrl} alt="" referrerPolicy="no-referrer"
+                      className={`absolute inset-0 h-full w-full object-cover ${isOnline ? "" : "opacity-70 saturate-50"}`}
+                    />
+                  ) : (
+                    <div className="flex h-full items-center justify-center p-3">
+                      <span aria-hidden className="pointer-events-none absolute -right-8 -top-8 h-28 w-28 rounded-full bg-white/25 blur-2xl" />
+                      <div className={`relative w-full max-w-[110px] ${isOnline ? "" : "opacity-60 saturate-50"}`}>
+                        <InverterArt soc={d.latest?.soc ?? 0} online={isOnline} />
+                      </div>
+                    </div>
+                  )}
                   <span className={`absolute left-2.5 top-2.5 h-2 w-2 rounded-full ${isOnline ? "bg-emerald-300 pulse-dot" : "bg-white/40"}`} />
-                  <div className={`relative w-full max-w-[110px] ${isOnline ? "" : "opacity-60 saturate-50"}`}>
-                    <InverterArt soc={d.latest?.soc ?? 0} online={isOnline} />
-                  </div>
                 </div>
 
                 <div className="flex min-w-0 flex-1 flex-col p-4">
                   <div className="flex items-start justify-between gap-2">
                     <span className="stat-num min-w-0 truncate text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
-                      Code #{d.serial ?? d.id.slice(0, 8).toUpperCase()}
+                      {(() => { const prof = profiles.find((p) => p.key === d.profileKey); return prof ? [prof.vendor, prof.model].filter(Boolean).join(" ") : `Code #${d.serial ?? d.id.slice(0, 8).toUpperCase()}`; })()}
                     </span>
                     <span className="stat-num shrink-0 text-xl font-bold leading-none">
                       {d.latest ? fmtW(d.latest.pvW) : "–"}<span className="ml-0.5 text-[11px] font-medium text-muted-foreground">W</span>

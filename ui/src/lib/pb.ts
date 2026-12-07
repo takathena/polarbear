@@ -15,7 +15,7 @@ export type SessionUser = {
 
 export type DeviceRow = {
   id: string; name: string; serial: string | null; tokenMask: string; profileKey: string;
-  location: string | null; lat: number | null; lon: number | null;
+  location: string | null; lat: number | null; lon: number | null; imageUrl: string | null;
   status: string; lastSeenAt: string | null; createdAt: string;
   owner: { id: string; name: string; email: string } | null;
   subscription: { plan: string; status: string; startsAt: string; expiresAt: string; priceRp: number; daysLeft?: number } | null;

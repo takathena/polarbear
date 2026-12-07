@@ -35,6 +35,7 @@ pub fn build_router(state: crate::state::AppState) -> Router {
         .route("/api/settings", post(settings::queue_setting))
         .route("/api/device-settings", get(settings::get_device_settings))
         .route("/api/device-location", post(meta::device_location))
+        .route("/api/device-image", post(meta::device_image))
         .route("/api/me", axum::routing::patch(me_routes::patch_me))
         .route("/api/me/password", post(me_routes::change_password))
         .route("/api/admin", get(admin::get_admin).post(admin::post_admin))

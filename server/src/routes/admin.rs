@@ -1122,7 +1122,7 @@ fn device_to_json(d: &Option<crate::auth::DeviceFull>) -> Value {
     match d {
         Some(d) => json!({
             "id": d.id, "name": d.name, "serial": d.serial, "profileKey": d.profile_key,
-            "location": d.location, "lat": d.lat, "lon": d.lon,
+            "location": d.location, "lat": d.lat, "lon": d.lon, "imageUrl": d.image_url,
             "status": d.status,
             "lastSeenAt": d.last_seen_at.map(iso),
             "createdAt": iso(d.created_at),

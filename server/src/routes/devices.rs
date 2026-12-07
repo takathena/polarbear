@@ -83,7 +83,7 @@ pub async fn list_devices(
         out.push(json!({
             "id": d.id, "name": d.name, "serial": d.serial, "profileKey": d.profile_key,
             "tokenMask": format!("pb_{}", "\u{2022}".repeat(32)),
-            "location": d.location, "lat": d.lat, "lon": d.lon,
+            "location": d.location, "lat": d.lat, "lon": d.lon, "imageUrl": d.image_url,
             "status": if online { "online" } else { "offline" },
             "lastSeenAt": latest_map.get(&d.id).map(|l| iso(l.0)).or(d.last_seen_at.map(iso)),
             "createdAt": iso(d.created_at),
@@ -319,7 +319,7 @@ pub async fn dashboard(
     Ok(Json(json!({
         "device": {
             "id": device.id, "name": device.name, "serial": device.serial, "profileKey": device.profile_key,
-            "location": device.location, "status": device.status,
+            "location": device.location, "imageUrl": device.image_url, "status": device.status,
             "lastSeenAt": device.last_seen_at.map(iso),
             "createdAt": iso(device.created_at),
             "owner": device.owner.as_ref().map(|o| json!({ "id": o.0, "name": o.1, "email": o.2 })),

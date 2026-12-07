@@ -266,6 +266,7 @@ pub struct DeviceFull {
     pub lat: Option<f64>,
     pub lon: Option<f64>,
     pub loc_key: Option<String>,
+    pub image_url: Option<String>,
     pub owner_user_id: Option<String>,
     pub status: String,
     pub last_seen_at: Option<chrono::DateTime<Utc>>,
@@ -285,6 +286,7 @@ pub struct DeviceRowRaw {
     pub d_lat: Option<f64>,
     pub d_lon: Option<f64>,
     pub d_loc_key: Option<String>,
+    pub d_image_url: Option<String>,
     pub d_owner_user_id: Option<String>,
     pub d_status: String,
     pub d_last_seen_at: Option<chrono::DateTime<Utc>>,
@@ -302,7 +304,7 @@ pub struct DeviceRowRaw {
 
 pub const DEVICE_SELECT: &str = "SELECT \
      d.id AS d_id, d.name AS d_name, d.serial AS d_serial, d.profile_key AS d_profile_key, \
-     d.location AS d_location, d.lat AS d_lat, d.lon AS d_lon, d.loc_key AS d_loc_key, \
+     d.location AS d_location, d.lat AS d_lat, d.lon AS d_lon, d.loc_key AS d_loc_key, d.image_url AS d_image_url, \
      d.owner_user_id AS d_owner_user_id, d.status AS d_status, d.last_seen_at AS d_last_seen_at, \
      d.created_at AS d_created_at, \
      o.id AS o_id, o.name AS o_name, o.email AS o_email, \
@@ -332,6 +334,7 @@ pub fn map_device(r: DeviceRowRaw) -> DeviceFull {
         lat: r.d_lat,
         lon: r.d_lon,
         loc_key: r.d_loc_key,
+        image_url: r.d_image_url,
         owner_user_id: r.d_owner_user_id,
         status: r.d_status,
         last_seen_at: r.d_last_seen_at,
