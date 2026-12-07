@@ -363,3 +363,16 @@ export function t(lang: Lang, key: DictKey): string {
   if (!entry) return String(key);
   return entry[lang] ?? entry.id;
 }
+
+// Label cuaca -> teks i18n. Nilai DB berbahasa Indonesia ("Cerah Berawan", "-"),
+// nilai API berkode Inggris ("clear", "partly") — keduanya dipetakan ke kunci wx*.
+// ponytail: substring match cukup untuk 4 kondisi yang dikenal server.
+export function wxLabel(lang: Lang, cond?: string | null): string {
+  const c = (cond ?? "").trim().toLowerCase();
+  if (!c || c === "-") return lang === "id" ? "Tidak ada data" : "No data";
+  if (c.includes("hujan") || c.includes("rain")) return t(lang, "wxRain");
+  if (c.includes("cerah berawan") || c.includes("berawan sebagian") || c.includes("partly")) return t(lang, "wxPartly");
+  if (c.includes("berawan") || c.includes("cloud") || c.includes("mendung")) return t(lang, "wxCloudy");
+  if (c.includes("cerah") || c.includes("clear") || c.includes("sun")) return t(lang, "wxClear");
+  return cond ?? "";
+}

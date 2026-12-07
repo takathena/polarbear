@@ -8,7 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useStore } from "@/lib/store";
-import { t, type DictKey } from "@/lib/i18n";
+import { t, wxLabel } from "@/lib/i18n";
 import { pbGet, fmtKwh, fmtKwh2, fmtRp, type Lang, conditionIconKey } from "@/lib/pb";
 import { WxIcon } from "./dashboard";
 import { EnergyBalanceChart, Meter } from "./viz";
@@ -183,7 +183,7 @@ export function ReportsView({ lang }: { lang: Lang }) {
             {data.weatherMix.map((w) => (
               <span key={w.condition} className="inline-flex items-center gap-1.5 rounded-full border border-border/60 bg-muted/25 px-3 py-1 text-xs">
                 <WxIcon cond={conditionIconKey(w.condition)} size={3} />
-                {t(lang, ("wx" + w.condition[0].toUpperCase() + w.condition.slice(1)) as DictKey)} · {w.days} {lang === "id" ? "hari" : "days"}
+                {wxLabel(lang, w.condition)} · {w.days} {lang === "id" ? "hari" : "days"}
               </span>
             ))}
           </div>
@@ -214,7 +214,7 @@ export function ReportsView({ lang }: { lang: Lang }) {
                         <td className="px-3 py-2 text-right tabular-nums">{fmtKwh(d.loadKwh)}</td>
                         <td className="px-3 py-2 text-right tabular-nums font-semibold">{fmtKwh(d.hematKwh)}</td>
                         <td className="px-3 py-2 text-right tabular-nums text-muted-foreground">{fmtRp(d.hematRp)}</td>
-                        <td className="px-4 py-2">
+                        <td className="px-4 py-2 text-right">
                           <span className="inline-flex items-center gap-1.5 justify-end text-muted-foreground">
                             <WxIcon cond={conditionIconKey(d.weatherCondition)} size={3} />
                             <span className="tabular-nums text-[10px]">{d.cloudPct}%</span>

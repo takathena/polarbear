@@ -10,7 +10,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useStore } from "@/lib/store";
-import { t } from "@/lib/i18n";
+import { t, wxLabel } from "@/lib/i18n";
 import {
   pbGet, fmtW, fmtKwh, fmtKwh2, fmtRp, fmtPct, fmtClock, timeAgo,
   type DashboardData, type Lang,
@@ -413,7 +413,7 @@ export function DashboardView({ lang }: { lang: Lang }) {
                     <WxIcon cond={wxToday.condition} size={6} />
                   </div>
                   <div>
-                    <div className="text-sm font-semibold">{t(lang, ("wx" + wxToday.condition[0].toUpperCase() + wxToday.condition.slice(1)) as any)}</div>
+                    <div className="text-sm font-semibold">{wxLabel(lang, wxToday.condition)}</div>
                     <div className="text-[11px] text-muted-foreground">{wxToday.tempMinC}–{wxToday.tempMaxC}°C · {fmtPct(wxToday.cloudPct)} {L(lang, "awan", "cloud")}</div>
                   </div>
                 </div>
