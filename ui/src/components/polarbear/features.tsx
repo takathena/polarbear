@@ -346,8 +346,10 @@ export function ProgressView({ lang }: { lang: Lang }) {
       {!data ? <Skeleton className="h-64 rounded-2xl" /> : (
         <>
           <div className="grid gap-4 md:grid-cols-3">
+          <div className="flex flex-col gap-4 md:col-span-2">
+          <div className="grid gap-4 md:grid-cols-2">
             <Card
-              className="animate-streak-pop group relative cursor-pointer overflow-hidden border-0 text-white shadow-lg md:col-start-1 md:row-start-1"
+              className="animate-streak-pop group relative cursor-pointer overflow-hidden border-0 text-white shadow-lg"
               style={{ backgroundImage: "linear-gradient(to bottom, #ffa53a 0%, #f97b16 55%, #ef5d0a 100%)" }}
               onClick={replayStreak}
             >
@@ -387,7 +389,7 @@ export function ProgressView({ lang }: { lang: Lang }) {
                 </div>
               </CardContent>
             </Card>
-            <Card className="md:col-start-2 md:row-start-1">
+            <Card>
               <CardContent className="flex h-full flex-col justify-center px-4 py-5">
                 <div
                   className="group relative mx-auto mt-2 w-full max-w-[320px]"
@@ -409,8 +411,8 @@ export function ProgressView({ lang }: { lang: Lang }) {
                         <stop offset="100%" stopColor="#22d3ee" />
                       </linearGradient>
                     </defs>
-                    <path d="M16 105 A84 84 0 0 1 184 105" fill="none" stroke="rgba(255,255,255,0.08)" strokeWidth="14" strokeLinecap="round" />
-                    <path d="M16 105 A84 84 0 0 1 184 105" fill="none" stroke="url(#gaugeGrad)" strokeWidth="14" strokeLinecap="round" pathLength={100} strokeDasharray={`${gaugePct} 100`} />
+                    <path d="M16 105 A84 84 0 0 1 184 105" fill="none" stroke="rgba(255,255,255,0.08)" strokeWidth="16" strokeLinecap="round" />
+                    <path d="M16 105 A84 84 0 0 1 184 105" fill="none" stroke="url(#gaugeGrad)" strokeWidth="16" strokeLinecap="round" pathLength={100} strokeDasharray={`${gaugePct} 100`} />
                   </svg>
                   <div className="absolute flex -translate-x-1/2 -translate-y-[135%] flex-col items-center opacity-0 transition-opacity duration-200 group-hover:opacity-100" style={{ left: `${(bubX / 200) * 100}%`, top: `${(bubY / 112) * 100}%` }}>
                     <span className="rounded-md bg-neutral-800 px-1.5 py-0.5 text-[10px] font-bold text-white shadow">{Math.round(bubPct)}%</span>
@@ -437,53 +439,8 @@ export function ProgressView({ lang }: { lang: Lang }) {
                 </div>
               </CardContent>
             </Card>
-            <Card className="md:col-start-3 md:row-start-1">
-              <CardContent className="flex flex-1 flex-col justify-center p-4">
-                <div className="mb-2 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
-                  <CalendarDays className="h-3.5 w-3.5 text-energy" /> {L(lang, "Kalender Tahunan", "Yearly calendar")}
-                  <span className="stat-num ml-auto text-[11px] font-semibold normal-case tracking-normal text-muted-foreground">{yearData?.year ?? ""}</span>
-                </div>
-                {!yearData ? <Skeleton className="h-40 rounded-xl" /> : (
-                  <div className="grid flex-1 grid-cols-3 grid-rows-4 gap-x-1.5 gap-y-2">
-                    {yearData.months.map((mo, mi) => {
-                      const met = (mo.days.match(/g/g) || []).length;
-                      const close = (mo.days.match(/y/g) || []).length;
-                      const pct = yearData.goalKwh > 0 ? Math.round((mo.totalKwh / yearData.goalKwh) * 100) : 0;
-                      const isSel = selMonth === mo.month;
-                      const col = mi % 3;
-                      return (
-                        <div key={mo.month} className="group relative flex">
-                          <button
-                            type="button"
-                            onClick={() => setSelMonth(isSel ? null : mo.month)}
-                            aria-pressed={isSel}
-                            aria-label={`${MONTH_LONG[lang][mi]} ${yearData.year}`}
-                            className={`flex w-full flex-col justify-center rounded-lg p-1.5 transition hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--solar)] ${isSel ? "bg-[var(--solar)]/10 ring-2 ring-[var(--solar)]" : ""}`}
-                          >
-                            <div className="mb-1 text-center text-[10px] font-semibold text-muted-foreground">{MONTH_SHORT[lang][mi]}</div>
-                            <div className="grid grid-cols-7 gap-[2px]">
-                              {mo.days.split("").map((c, di) => (
-                                <span key={di} className={`h-[5px] w-full rounded-[2px] ${c === "g" ? "bg-[var(--solar)]" : c === "y" ? "bg-amber-400/80" : c === "m" ? "bg-muted-foreground/35" : "bg-white/[0.04]"}`} />
-                              ))}
-                            </div>
-                          </button>
-                          <div className={`pointer-events-none absolute bottom-full z-30 mb-1 hidden w-40 rounded-xl border border-border bg-card p-2.5 opacity-0 shadow-lg transition-opacity group-hover:block group-hover:opacity-100 ${col === 0 ? "left-0" : col === 2 ? "right-0" : "left-1/2 -translate-x-1/2"}`}>
-                            <div className="text-[11px] font-semibold">{MONTH_LONG[lang][mi]} {yearData.year}</div>
-                            <div className="mt-1 space-y-0.5 text-[11px] text-muted-foreground">
-                              <div className="flex justify-between"><span>{L(lang, "Total hemat", "Total saved")}</span><span className="font-medium text-foreground">{fmtKwh(mo.totalKwh)} kWh</span></div>
-                              <div className="flex justify-between"><span>{L(lang, "Pencapaian", "Progress")}</span><span className="font-medium text-foreground">{pct}%</span></div>
-                              <div className="flex justify-between"><span>{L(lang, "Hari tercapai", "Days met")}</span><span className="font-medium text-foreground">{met}{close > 0 ? ` (+${close})` : ""}</span></div>
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-                <p className="mt-2 text-center text-[10px] text-muted-foreground">{L(lang, "Klik bulan untuk membuka kalender streak-nya", "Click a month to open its streak calendar")}</p>
-              </CardContent>
-            </Card>
-          <Card id="streak-cal" className="self-start md:col-span-2 md:col-start-1 md:row-start-2">
+          </div>
+          <Card id="streak-cal" className="flex-1">
             <CardHeader className="pb-2">
               <CardTitle className="flex items-center gap-2 text-sm">
                 <Flame className="h-4 w-4 text-solar" />
@@ -502,12 +459,12 @@ export function ProgressView({ lang }: { lang: Lang }) {
                 </span>
               </CardTitle>
             </CardHeader>
-            <CardContent>
+            <CardContent className="flex h-full flex-col">
               <div className="mx-auto w-full max-w-[26rem]">
               <div className="mb-1.5 grid grid-cols-7 gap-[3px] text-center text-[10px] font-medium text-muted-foreground">
                 {WEEKDAYS.map((w) => <div key={w}>{w}</div>)}
               </div>
-              <div className="space-y-[3px]">
+              <div className="space-y-3">
                 {calWeeks.map((week, wi) => (
                   <div key={wi} className="grid grid-cols-7 gap-[3px]">
                     {week.map((dateStr, ci) => {
@@ -578,7 +535,7 @@ export function ProgressView({ lang }: { lang: Lang }) {
                 <p className="mt-2 text-xs text-muted-foreground">{L(lang, "Belum ada data bulan ini.", "No data this month yet.")}</p>
               )}
               </div>
-              <p className="mt-2 text-[11px] text-muted-foreground">
+              <p className="mt-auto pt-2 text-[11px] text-muted-foreground">
                 <span className="mr-1 inline-block h-2.5 w-2.5 rounded bg-[var(--solar)]/30" />{L(lang, "target tercapai", "goal met")} ·
                 <span className="mx-1 inline-block h-2.5 w-2.5 rounded bg-amber-400/40" />{L(lang, "mendekati (≥80%)", "close (≥80%)")} ·
                 <span className="mx-1 inline-block h-2.5 w-2.5 rounded bg-muted-foreground/40" />{L(lang, "belum", "missed")}
@@ -586,7 +543,55 @@ export function ProgressView({ lang }: { lang: Lang }) {
             </CardContent>
           </Card>
 
-          <Card className="self-start md:col-start-3 md:row-start-2">
+          </div>
+          <div className="flex flex-col gap-4">
+            <Card className="flex-1">
+              <CardContent className="flex flex-1 flex-col justify-center p-4">
+                <div className="mb-2 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+                  <CalendarDays className="h-3.5 w-3.5 text-energy" /> {L(lang, "Kalender Tahunan", "Yearly calendar")}
+                  <span className="stat-num ml-auto text-[11px] font-semibold normal-case tracking-normal text-muted-foreground">{yearData?.year ?? ""}</span>
+                </div>
+                {!yearData ? <Skeleton className="h-40 rounded-xl" /> : (
+                  <div className="grid flex-1 grid-cols-3 grid-rows-4 gap-x-1.5 gap-y-3">
+                    {yearData.months.map((mo, mi) => {
+                      const met = (mo.days.match(/g/g) || []).length;
+                      const close = (mo.days.match(/y/g) || []).length;
+                      const pct = yearData.goalKwh > 0 ? Math.round((mo.totalKwh / yearData.goalKwh) * 100) : 0;
+                      const isSel = selMonth === mo.month;
+                      const col = mi % 3;
+                      return (
+                        <div key={mo.month} className="group relative flex">
+                          <button
+                            type="button"
+                            onClick={() => setSelMonth(isSel ? null : mo.month)}
+                            aria-pressed={isSel}
+                            aria-label={`${MONTH_LONG[lang][mi]} ${yearData.year}`}
+                            className={`flex w-full flex-col justify-center rounded-lg p-2.5 transition hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--solar)] ${isSel ? "bg-[var(--solar)]/10 ring-2 ring-[var(--solar)]" : ""}`}
+                          >
+                            <div className="mb-1 text-center text-[10px] font-semibold text-muted-foreground">{MONTH_SHORT[lang][mi]}</div>
+                            <div className="grid grid-cols-7 gap-[3px]">
+                              {mo.days.split("").map((c, di) => (
+                                <span key={di} className={`h-[6px] w-full rounded-[2px] ${c === "g" ? "bg-[var(--solar)]" : c === "y" ? "bg-amber-400/80" : c === "m" ? "bg-muted-foreground/35" : "bg-white/[0.04]"}`} />
+                              ))}
+                            </div>
+                          </button>
+                          <div className={`pointer-events-none absolute bottom-full z-30 mb-1 hidden w-40 rounded-xl border border-border bg-card p-2.5 opacity-0 shadow-lg transition-opacity group-hover:block group-hover:opacity-100 ${col === 0 ? "left-0" : col === 2 ? "right-0" : "left-1/2 -translate-x-1/2"}`}>
+                            <div className="text-[11px] font-semibold">{MONTH_LONG[lang][mi]} {yearData.year}</div>
+                            <div className="mt-1 space-y-0.5 text-[11px] text-muted-foreground">
+                              <div className="flex justify-between"><span>{L(lang, "Total hemat", "Total saved")}</span><span className="font-medium text-foreground">{fmtKwh(mo.totalKwh)} kWh</span></div>
+                              <div className="flex justify-between"><span>{L(lang, "Pencapaian", "Progress")}</span><span className="font-medium text-foreground">{pct}%</span></div>
+                              <div className="flex justify-between"><span>{L(lang, "Hari tercapai", "Days met")}</span><span className="font-medium text-foreground">{met}{close > 0 ? ` (+${close})` : ""}</span></div>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+                <p className="mt-2 text-center text-[10px] text-muted-foreground">{L(lang, "Klik bulan untuk membuka kalender streak-nya", "Click a month to open its streak calendar")}</p>
+              </CardContent>
+            </Card>
+          <Card>
             <CardHeader className="pb-2">
               <CardTitle className="flex items-center gap-2 text-sm">
                 <Trophy className="h-4 w-4 text-amber-500" />
@@ -644,6 +649,7 @@ export function ProgressView({ lang }: { lang: Lang }) {
               })}
             </CardContent>
           </Card>
+          </div>
           </div>
         </>
       )}
