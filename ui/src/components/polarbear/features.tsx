@@ -545,13 +545,19 @@ export function ProgressView({ lang }: { lang: Lang }) {
                       const isToday = dateStr === calToday;
                       const isFuture = dateStr > calToday;
                       const isSel = dateStr === effectiveSelDay;
+                      // Bar ular: hari berturut-turut berstatus sama menyatu jadi satu garis
+                      // menyambung antar-sel (ekor/kepala run membulat, tengah kotak).
+                      const flatIdx = wi * 7 + ci;
+                      const stateAt = (i: number) => { const d = calCells[i]; return d ? calByDay.get(d)?.state : undefined; };
+                      const prevSame = (green || yellow) && stateAt(flatIdx - 1) === info?.state;
+                      const nextSame = (green || yellow) && stateAt(flatIdx + 1) === info?.state;
                       const roundCls = isToday ? "rounded-full" : "rounded-xl";
                       const cls = [
                         "group relative flex aspect-[4/3] w-full items-center justify-center text-sm font-semibold transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--solar)]",
                         green
-                          ? "bg-[var(--solar)]/20 text-amber-600 dark:text-amber-300"
+                          ? "text-white"
                           : yellow
-                            ? "border border-amber-400/40 bg-amber-400/15 text-amber-700 dark:text-amber-300"
+                            ? "text-amber-700 dark:text-amber-200"
                             : isFuture
                               ? "text-muted-foreground/35"
                               : info
@@ -570,7 +576,13 @@ export function ProgressView({ lang }: { lang: Lang }) {
                           aria-pressed={isSel}
                           onClick={() => setSelDay(dateStr)}
                         >
-                          {Number(dateStr.slice(8))}
+                          {(green || yellow) && (
+                            <span
+                              aria-hidden
+                              className={`absolute top-1/2 h-[62%] -translate-y-1/2 ${prevSame ? "-left-[3px]" : "left-0"} ${nextSame ? "-right-[3px]" : "right-0"} ${green ? "bg-[var(--solar)]" : "bg-amber-400/45"} ${prevSame ? "" : "rounded-l-full"} ${nextSame ? "" : "rounded-r-full"}`}
+                            />
+                          )}
+                          <span className="relative">{Number(dateStr.slice(8))}</span>
                           {info && (
                             <span className={`pointer-events-none absolute bottom-full z-30 mb-2 flex w-44 flex-col gap-1 rounded-xl border border-border bg-card p-2.5 text-left opacity-0 shadow-lg transition-opacity group-hover:opacity-100 ${ci === 0 ? "left-0" : ci === 6 ? "right-0" : "left-1/2 -translate-x-1/2"}`}>
                               <span className="text-[11px] font-semibold text-foreground">{fmtDate(dateStr)}</span>
