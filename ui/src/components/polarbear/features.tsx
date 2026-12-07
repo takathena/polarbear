@@ -551,6 +551,7 @@ export function ProgressView({ lang }: { lang: Lang }) {
                       const stateAt = (i: number) => { const d = calCells[i]; return d ? calByDay.get(d)?.state : undefined; };
                       const prevSame = (green || yellow) && stateAt(flatIdx - 1) === info?.state;
                       const nextSame = (green || yellow) && stateAt(flatIdx + 1) === info?.state;
+                      const isRunEnd = green && !nextSame;
                       const roundCls = isToday ? "rounded-full" : "rounded-xl";
                       const cls = [
                         "group relative flex aspect-[4/3] w-full items-center justify-center text-sm font-semibold transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--solar)]",
@@ -564,7 +565,7 @@ export function ProgressView({ lang }: { lang: Lang }) {
                                 ? "text-muted-foreground/70"
                                 : "text-muted-foreground/50",
                         roundCls,
-                        isToday ? "relative z-10 ring-2 ring-[var(--solar)] ring-offset-2 ring-offset-card" : "",
+                        isToday ? "relative z-10" : "",
                         isSel && !isToday ? "ring-2 ring-[var(--solar)]/70 ring-offset-1 ring-offset-card" : "",
                       ].join(" ");
                       return (
@@ -582,7 +583,13 @@ export function ProgressView({ lang }: { lang: Lang }) {
                               className={`absolute top-1/2 h-[62%] -translate-y-1/2 ${prevSame ? "-left-[3px]" : "left-0"} ${nextSame ? "-right-[3px]" : "right-0"} ${green ? "bg-[var(--solar)]" : "bg-amber-400/45"} ${prevSame ? "" : "rounded-l-full"} ${nextSame ? "" : "rounded-r-full"}`}
                             />
                           )}
-                          <span className="relative">{Number(dateStr.slice(8))}</span>
+                          {isToday ? (
+                            <Flame className={`relative h-5 w-5 ${green ? "text-white" : "text-[var(--solar)]"}`} />
+                          ) : isRunEnd ? (
+                            <Flame className="relative h-4 w-4 text-white" />
+                          ) : (
+                            <span className="relative">{Number(dateStr.slice(8))}</span>
+                          )}
                           {info && (
                             <span className={`pointer-events-none absolute bottom-full z-30 mb-2 flex w-44 flex-col gap-1 rounded-xl border border-border bg-card p-2.5 text-left opacity-0 shadow-lg transition-opacity group-hover:opacity-100 ${ci === 0 ? "left-0" : ci === 6 ? "right-0" : "left-1/2 -translate-x-1/2"}`}>
                               <span className="text-[11px] font-semibold text-foreground">{fmtDate(dateStr)}</span>
