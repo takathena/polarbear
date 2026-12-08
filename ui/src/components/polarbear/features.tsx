@@ -348,7 +348,7 @@ export function ProgressView({ lang }: { lang: Lang }) {
   const [selMonth, setSelMonth] = useState<string | null>(null);
   const [yearData, setYearData] = useState<YearData | null>(null);
   const [dispStreak, setDispStreak] = useState(0);
-  const [burstKey, setBurstKey] = useState(0);
+  const [burst, setBurst] = useState<{ k: number; x: number; y: number } | null>(null);
 
   const load = useCallback(() => {
     if (!selectedDeviceId) return;
@@ -407,19 +407,20 @@ export function ProgressView({ lang }: { lang: Lang }) {
 
   useEffect(() => {
     if (!data) return;
-    setBurstKey(1);
+    setBurst({ k: 1, x: -1, y: -1 });
     return runCountUp(data.streak);
   }, [data?.streak, runCountUp]);
 
-  const replayStreak = () => {
+  const replayStreak = (e: React.MouseEvent<HTMLDivElement>) => {
     if (!data) return;
-    setBurstKey((k) => k + 1);
+    const r = e.currentTarget.getBoundingClientRect();
+    setBurst((b) => ({ k: (b?.k ?? 0) + 1, x: e.clientX - r.left, y: e.clientY - r.top }));
     runCountUp(data.streak);
   };
 
-  const confettiPieces = burstKey === 0 ? [] : Array.from({ length: 16 }, (_, i) => {
-    const ang = (i / 16) * Math.PI * 2 + burstKey * 0.7;
-    const dist = 44 + ((i * 37 + burstKey * 13) % 30);
+  const confettiPieces = !burst ? [] : Array.from({ length: 16 }, (_, i) => {
+    const ang = (i / 16) * Math.PI * 2 + burst.k * 0.7;
+    const dist = 44 + ((i * 37 + burst.k * 13) % 30);
     return {
       id: i,
       tx: Math.cos(ang) * dist,
@@ -488,15 +489,16 @@ export function ProgressView({ lang }: { lang: Lang }) {
               onClick={replayStreak}
             >
               <span aria-hidden className="pointer-events-none absolute -top-16 left-1/2 h-44 w-44 -translate-x-1/2 rounded-full bg-white/35 blur-3xl" />
+              {burst && confettiPieces.map((p) => (
+                <span
+                  key={`${burst.k}-${p.id}`}
+                  aria-hidden
+                  className="animate-confetti-fly pointer-events-none absolute h-2 w-2 rounded-[2px]"
+                  style={{ left: burst.x >= 0 ? burst.x : "50%", top: burst.y >= 0 ? burst.y : "38%", backgroundColor: p.color, "--tx": `${p.tx}px`, "--ty": `${p.ty}px`, "--rot": `${p.rot}deg` } as React.CSSProperties}
+                />
+              ))}
               <CardContent className="relative flex h-full flex-col items-center justify-center gap-1.5 p-5 text-center">
                 <span className="relative grid h-16 w-16 place-items-center">
-                  {confettiPieces.map((p) => (
-                    <span
-                      key={`${burstKey}-${p.id}`}
-                      className="animate-confetti-fly absolute left-1/2 top-1/2 h-2 w-2 rounded-[2px]"
-                      style={{ backgroundColor: p.color, "--tx": `${p.tx}px`, "--ty": `${p.ty}px`, "--rot": `${p.rot}deg` } as React.CSSProperties}
-                    />
-                  ))}
                   <Flame className="animate-flame-wobble h-10 w-10 text-white drop-shadow-[0_0_16px_rgba(255,255,255,0.85)]" />
                 </span>
                 <div className="stat-num mt-1 text-[22px] font-extrabold leading-none">
