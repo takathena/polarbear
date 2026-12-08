@@ -248,10 +248,6 @@ export function DashboardView({ lang }: { lang: Lang }) {
       {/* ===== headline ===== */}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
-          <div className="eyebrow flex items-center gap-2">
-            <span className={`relative inline-flex h-2 w-2 rounded-full ${online ? "bg-emerald-400" : "bg-muted-foreground/50"} pulse-dot`} />
-            {L(lang, "COMMAND CENTER", "COMMAND CENTER")}
-          </div>
           <h2 className="mt-1 truncate text-xl font-bold tracking-tight md:text-2xl">{data.device.name}</h2>
           <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
             <span className="inline-flex items-center gap-1"><Clock3 className="h-3 w-3" /> WIB <LiveClock /></span>
