@@ -310,14 +310,7 @@ export function EnergyFlow({ online, pvW, loadW, battW, soc, gridW }: FlowProps)
             <feGaussianBlur stdDeviation="4" result="b" />
             <feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge>
           </filter>
-          <radialGradient id="sunGlow" cx="50%" cy="50%" r="50%">
-            <stop offset="0%" stopColor="var(--solar)" stopOpacity="0.55" />
-            <stop offset="100%" stopColor="var(--solar)" stopOpacity="0" />
-          </radialGradient>
         </defs>
-
-        {/* halo matahari */}
-        <circle cx="104" cy="82" r="78" fill="url(#sunGlow)" />
 
         {/* jalur */}
         {/* PV -> inverter */}
@@ -368,7 +361,6 @@ export function EnergyFlow({ online, pvW, loadW, battW, soc, gridW }: FlowProps)
 
         {/* ===== node: PLN ===== */}
         <g className={gridActive ? "" : "opacity-60"}>
-          <rect x="60" y="232" width="88" height="58" rx="16" fill="color-mix(in oklab, var(--battery) 10%, var(--card))" stroke="color-mix(in oklab, var(--battery) 35%, transparent)" strokeWidth="1.4" />
           <image href="/flow/grid-tower.png" x="78" y="224" width="52" height="70" preserveAspectRatio="xMidYMid meet" style={{ filter: "brightness(1.55)" }} />
           <text x="104" y="310" textAnchor="middle" fontSize="11" fontWeight="700" fill="var(--foreground)">PLN</text>
           <text x="104" y="326" textAnchor="middle" fontSize="12" fontWeight="700" fill="var(--battery)" className="stat-num">
@@ -378,8 +370,6 @@ export function EnergyFlow({ online, pvW, loadW, battW, soc, gridW }: FlowProps)
 
         {/* ===== inverter (pusat) ===== */}
         <g>
-          <circle cx="363" cy="170" r="60" fill="none" stroke="color-mix(in oklab, var(--energy) 28%, transparent)" strokeWidth="1.4" strokeDasharray="4 6" className={online ? "spin-slow" : ""} />
-          <circle cx="363" cy="170" r="48" fill="color-mix(in oklab, var(--energy) 12%, var(--card))" stroke="color-mix(in oklab, var(--energy) 50%, transparent)" strokeWidth="1.6" />
           <image href="/flow/inverter.png" x="331" y="128" width="64" height="84" preserveAspectRatio="xMidYMid meet" />
           <text x="363" y="242" textAnchor="middle" fontSize="10.5" fontWeight="700" letterSpacing="1.6" fill="var(--muted-foreground)">INVERTER</text>
           <text x="363" y="258" textAnchor="middle" fontSize="11" fontWeight="700" fill={online ? "var(--energy)" : "var(--muted-foreground)"}>
