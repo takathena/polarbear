@@ -91,17 +91,17 @@ export type DashboardData = {
 export function mono(theme: "light" | "dark") {
   if (theme === "dark") {
     return {
-      fg: "#f5f5f5", muted: "#a3a3a3", grid: "rgba(255,255,255,0.14)", zeroline: "rgba(255,255,255,0.25)",
-      series: ["#7cc4e8", "#8a8a8a", "#525252", "#f5f5f5"],
-      fill: "rgba(124,196,232,0.14)",
-      tooltipBg: "rgba(20,20,20,0.96)", font: "#f5f5f5",
+      fg: "#e8f1f8", muted: "#8ba3ba", grid: "rgba(147,197,253,0.14)", zeroline: "rgba(147,197,253,0.25)",
+      series: ["#fbbf24", "#94a3b8", "#2dd4bf", "#a78bfa"],
+      fill: "rgba(251,191,36,0.14)",
+      tooltipBg: "rgba(8,25,45,0.97)", font: "#e8f1f8",
     };
   }
   return {
-    fg: "#171717", muted: "#737373", grid: "rgba(0,0,0,0.08)", zeroline: "rgba(0,0,0,0.16)",
-    series: ["#2f9bd8", "#262626", "#9a9a9a", "#0d0d0d"],
-    fill: "rgba(47,155,216,0.12)",
-    tooltipBg: "rgba(255,255,255,0.98)", font: "#171717",
+    fg: "#0f2233", muted: "#5b748a", grid: "rgba(15,34,51,0.08)", zeroline: "rgba(15,34,51,0.16)",
+    series: ["#d97706", "#64748b", "#0d9488", "#7c3aed"],
+    fill: "rgba(217,119,6,0.12)",
+    tooltipBg: "rgba(255,255,255,0.98)", font: "#0f2233",
   };
 }
 

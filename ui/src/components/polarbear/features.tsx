@@ -102,13 +102,13 @@ export function CompareView({ lang }: { lang: Lang }) {
         {
           x: data?.current.map((d) => d.day) ?? [], y: data?.current.map((d) => d[metric]) ?? [],
           name: data ? `${monthLabel(data.month)} · ${fmtKwh(totalOf(metric, true))} kWh` : "", type: "bar",
-          marker: { color: "#4aa8dd", line: { width: 0 } },
+          marker: { color: "#f59e0b", line: { width: 0 } },
           hovertemplate: data ? `${monthLabel(data.month)} %{x}: %{y:.1f} kWh<extra></extra>` : "",
         },
         {
           x: data?.prev.map((d) => d.day) ?? [], y: data?.prev.map((d) => d[metric]) ?? [],
           name: data ? `${monthLabel(data.prevMonth)} · ${fmtKwh(totalOf(metric, false))} kWh` : "", type: "bar",
-          marker: { color: "#bfbfbf", line: { width: 0 } },
+          marker: { color: "#b6c2cf", line: { width: 0 } },
           hovertemplate: data ? `${monthLabel(data.prevMonth)} %{x}: %{y:.1f} kWh<extra></extra>` : "",
         },
       ];
@@ -132,7 +132,7 @@ export function CompareView({ lang }: { lang: Lang }) {
       return <span className="inline-flex shrink-0 items-center rounded-full px-2.5 py-0.5 text-[12px] font-semibold text-muted-foreground">-</span>;
     const up = v >= 0;
     return (
-      <span className={`inline-flex shrink-0 items-center gap-1.5 rounded-full bg-card/60 px-2.5 py-0.5 text-[12px] font-semibold ${up ? "text-foreground dark:text-foreground" : "text-foreground dark:text-foreground"}`}>
+      <span className={`inline-flex shrink-0 items-center gap-1.5 rounded-full bg-card/60 px-2.5 py-0.5 text-[12px] font-semibold ${up ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"}`}>
         <span className="text-[9px] leading-none">{up ? "▲" : "▼"}</span>{Math.abs(v).toFixed(0)}%
       </span>
     );
@@ -528,8 +528,8 @@ export function ProgressView({ lang }: { lang: Lang }) {
           <div className="flex flex-col gap-4 md:col-span-2">
           <div className="grid gap-4 md:grid-cols-2">
             <Card
-              className="animate-streak-pop group relative cursor-pointer overflow-hidden border-0 text-[#0b2c44] shadow-lg"
-              style={{ backgroundImage: "linear-gradient(to bottom,#d9f2fd 0%,#9fd7f2 55%,#63b4e0 100%)" }}
+              className="animate-streak-pop group relative cursor-pointer overflow-hidden border-0 text-white shadow-lg"
+              style={{ backgroundImage: "linear-gradient(160deg,#0284c7 0%,#0369a1 55%,#0c4a6e 100%)" }}
               onClick={replayStreak}
             >
               <span aria-hidden className="pointer-events-none absolute -top-16 left-1/2 h-44 w-44 -translate-x-1/2 rounded-full bg-white/50 blur-3xl" />
@@ -544,13 +544,13 @@ export function ProgressView({ lang }: { lang: Lang }) {
 
               <CardContent className="relative flex h-full flex-col items-center justify-center gap-1.5 p-5 text-center">
                 <span className="relative grid h-16 w-16 place-items-center">
-                  <Flame className="animate-flame-wobble h-10 w-10 text-[#1c6ca6] drop-shadow-[0_0_16px_rgba(255,255,255,0.9)]" />
+                  <Flame className="animate-flame-wobble h-10 w-10 fill-[#e0f2fe] text-[#e0f2fe] drop-shadow-[0_0_16px_rgba(255,255,255,0.9)]" />
                 </span>
                 <div className="stat-num mt-1 text-[22px] font-extrabold leading-none">
                   {dispStreak} {L(lang, "Hari Streak", "Days Streak")}
                 </div>
-                <div className="text-sm text-[#0b2c44]/80">{streakCheer}</div>
-                <div className="mt-3 grid w-full grid-cols-7 gap-1 rounded-2xl bg-white/30 p-3">
+                <div className="text-sm text-white/85">{streakCheer}</div>
+                <div className="mt-3 grid w-full grid-cols-7 gap-1 rounded-2xl bg-black/20 p-3">
                   {weekStrip.map((d) => (
                     <div key={d.date} className="flex flex-col items-center gap-1.5">
                       {d.isToday ? (
@@ -562,9 +562,9 @@ export function ProgressView({ lang }: { lang: Lang }) {
                           <Check className="h-4 w-4" />
                         </span>
                       ) : (
-                        <span className="grid h-8 w-8 place-items-center rounded-full border-2 border-[#0b2c44]/35" />
+                        <span className="grid h-8 w-8 place-items-center rounded-full border-2 border-white/35" />
                       )}
-                      <span className={`text-[10px] ${d.isToday ? "font-bold text-[#0b2c44]" : "text-[#0b2c44]/60"}`}>{d.label}</span>
+                      <span className={`text-[10px] ${d.isToday ? "font-bold text-white" : "text-white/70"}`}>{d.label}</span>
                     </div>
                   ))}
                 </div>
@@ -732,7 +732,7 @@ export function ProgressView({ lang }: { lang: Lang }) {
                           {(green || yellow) && (
                             <span
                               aria-hidden
-                              className={`absolute top-1/2 h-[70%] -translate-y-1/2 ${prevTrack ? "-left-[3px]" : "left-0"} ${nextTrack ? "-right-[3px]" : "right-0"} ${green ? "bg-[var(--ice)]/70" : "bg-[var(--ice)]/30"} ${prevTrack ? "" : "rounded-l-full"} ${nextTrack ? "" : "rounded-r-full"}`}
+                              className={`absolute top-1/2 h-[70%] -translate-y-1/2 ${prevTrack ? "-left-[3px]" : "left-0"} ${nextTrack ? "-right-[3px]" : "right-0"} ${green ? "bg-[var(--ice-deep)]/45" : "bg-[var(--ice-deep)]/20"} ${prevTrack ? "" : "rounded-l-full"} ${nextTrack ? "" : "rounded-r-full"}`}
                             />
                           )}
 
@@ -964,7 +964,7 @@ export function GroupsView({ lang }: { lang: Lang }) {
               {dash.devices.map((d) => (
                 <div key={d.deviceId} className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-2 last:border-0">
                   <span className="flex items-center gap-2 text-sm">
-                    <span className={`h-1.5 w-1.5 rounded-full ${d.status === "online" ? "bg-foreground" : "bg-muted-foreground/40"}`} />
+                    <span className={`h-1.5 w-1.5 rounded-full ${d.status === "online" ? "bg-emerald-400" : "bg-muted-foreground/40"}`} />
                     {d.name}
                     <span className="text-[11px] text-muted-foreground">SoC {d.soc.toFixed(0)}%</span>
                   </span>

@@ -499,7 +499,7 @@ function DeviceMgmt({ lang, users, reloadUsers }: { lang: Lang; users: MetaUser[
                   <Badge className="rounded-full bg-solar/15 text-[10px] text-solar">TRIAL</Badge>
                 )}
                 <span className={`inline-flex items-center gap-1.5 text-[10px] font-medium`}>
-                  <span className={`h-1.5 w-1.5 rounded-full ${d.status === "online" ? "bg-foreground" : "bg-muted-foreground/40"}`} />
+                  <span className={`h-1.5 w-1.5 rounded-full ${d.status === "online" ? "bg-emerald-400" : "bg-muted-foreground/40"}`} />
                   {d.lastSeenAt ? (d.status === "online" ? t(lang, "online") : t(lang, "offline")) : t(lang, "devicesNever")}
                 </span>
                 <span className="text-[10px] text-muted-foreground ml-auto">{d.lastSeenAt ? timeAgo(d.lastSeenAt) : "—"}</span>

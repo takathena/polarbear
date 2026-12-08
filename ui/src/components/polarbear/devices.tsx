@@ -487,8 +487,8 @@ function DeviceDetail({ device, lang, open, onOpenChange }: { device: DeviceRow;
               <div className="overflow-hidden rounded-2xl border border-border/60 bg-muted/20 p-1.5">
                 <div className="flex items-center justify-between px-2 pt-1">
                   <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold"><Zap className="h-3.5 w-3.5 text-energy" />{lang === "id" ? "Aliran energi langsung" : "Live energy flow"}</span>
-                  <span className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[10px] font-semibold ${device.status === "online" ? "bg-foreground/10 text-foreground" : "bg-muted text-muted-foreground"}`}>
-                    <span className={`h-1.5 w-1.5 rounded-full ${device.status === "online" ? "bg-foreground" : "bg-muted-foreground"}`} />
+                  <span className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[10px] font-semibold ${device.status === "online" ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" : "bg-muted text-muted-foreground"}`}>
+                    <span className={`h-1.5 w-1.5 rounded-full ${device.status === "online" ? "bg-emerald-400" : "bg-muted-foreground"}`} />
                     {device.status === "online" ? t(lang, "online") : t(lang, "offline")}
                   </span>
                 </div>
@@ -642,12 +642,12 @@ function InverterArt({ soc, online }: { soc: number; online: boolean }) {
     <svg viewBox="0 0 150 170" className="h-auto w-full" aria-hidden>
       <rect x="38" y="20" width="74" height="120" rx="10" fill="rgba(255,255,255,0.10)" stroke="rgba(255,255,255,0.55)" strokeWidth="2" />
       <rect x="52" y="36" width="46" height="36" rx="4" fill="rgba(2,6,23,0.55)" stroke="rgba(255,255,255,0.35)" />
-      <path d="M79 41 L68 58 H74 L70 68 L83 51 H77 Z" fill="#e5e5e5" />
+      <path d="M79 41 L68 58 H74 L70 68 L83 51 H77 Z" fill="#fbbf24" />
       {[0, 1, 2, 3].map((i) => (
-        <rect key={i} x={56 + i * 11} y="82" width="7" height="10" rx="1.5" fill={i < bars ? "#d4d4d4" : "rgba(255,255,255,0.25)"} />
+        <rect key={i} x={56 + i * 11} y="82" width="7" height="10" rx="1.5" fill={i < bars ? "#38bdf8" : "rgba(255,255,255,0.25)"} />
       ))}
-      <circle cx="60" cy="106" r="4" fill={online ? "#e5e5e5" : "#737373"} />
-      <circle cx="60" cy="106" r="7.5" fill="none" stroke={online ? "#e5e5e5" : "#737373"} strokeOpacity="0.5" />
+      <circle cx="60" cy="106" r="4" fill={online ? "#34d399" : "#94a3b8"} />
+      <circle cx="60" cy="106" r="7.5" fill="none" stroke={online ? "#34d399" : "#94a3b8"} strokeOpacity="0.5" />
       {[116, 123, 130].map((y) => (
         <line key={y} x1="54" y1={y} x2="96" y2={y} stroke="rgba(255,255,255,0.30)" strokeWidth="3" strokeLinecap="round" />
       ))}
@@ -700,7 +700,7 @@ export function DevicesView({ lang }: { lang: Lang }) {
           <button
             type="button" aria-pressed={statusFilter === "up"}
             onClick={() => setStatusFilter((f) => (f === "up" ? null : "up"))}
-            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--solar)] ${statusFilter === "up" ? "border-foreground/70 bg-foreground/25 text-foreground" : "border-foreground/25 bg-foreground/10 text-foreground hover:bg-foreground/20"}`}
+            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--solar)] ${statusFilter === "up" ? "border-emerald-400/70 bg-emerald-500/25 text-emerald-700 dark:text-emerald-300" : "border-emerald-500/25 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20"}`}
           >
             <Activity className="h-3.5 w-3.5" /> {online} up
           </button>
@@ -731,7 +731,7 @@ export function DevicesView({ lang }: { lang: Lang }) {
               <div className={`pb-card flex h-full overflow-hidden p-0 ${expired ? "opacity-90" : ""}`}>
                 <div
                   className="relative w-[36%] shrink-0 overflow-hidden"
-                  style={{ background: d.imageUrl ? "#111111" : "radial-gradient(130% 130% at 25% 15%, #d4d4d4 0%, #4d4d4d 48%, #141414 100%)" }}
+                  style={{ background: d.imageUrl ? "#111111" : "radial-gradient(130% 130% at 25% 15%, #38bdf8 0%, #0369a1 48%, #082f49 100%)" }}
                 >
                   {d.imageUrl ? (
                     <img
@@ -746,7 +746,7 @@ export function DevicesView({ lang }: { lang: Lang }) {
                       </div>
                     </div>
                   )}
-                  <span className={`absolute left-2.5 top-2.5 h-2 w-2 rounded-full ${isOnline ? "bg-foreground pulse-dot" : "bg-white/40"}`} />
+                  <span className={`absolute left-2.5 top-2.5 h-2 w-2 rounded-full ${isOnline ? "bg-emerald-400 pulse-dot" : "bg-white/40"}`} />
                 </div>
 
                 <div className="flex min-w-0 flex-1 flex-col p-4">
@@ -764,7 +764,7 @@ export function DevicesView({ lang }: { lang: Lang }) {
 
                   <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[10px]">
                     <span className="inline-flex items-center gap-1.5 rounded-full border border-border/60 bg-muted/40 px-2 py-0.5 font-medium">
-                      <span className={`h-1.5 w-1.5 rounded-full ${isOnline ? "bg-foreground" : "bg-muted-foreground/50"}`} />
+                      <span className={`h-1.5 w-1.5 rounded-full ${isOnline ? "bg-emerald-400" : "bg-muted-foreground/50"}`} />
                       {isOnline ? t(lang, "online") : t(lang, "offline")}
                     </span>
                     <span className="inline-flex items-center gap-1 rounded-full border border-border/60 bg-muted/40 px-2 py-0.5 font-medium">

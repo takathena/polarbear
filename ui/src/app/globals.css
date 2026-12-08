@@ -53,102 +53,101 @@
 }
 
 /* ============================================================
-   PolarBear — monokrom theme. Semua warna abu (chroma 0);
-   biru es (--ice*) HANYA untuk streak. Seri chart dibedakan
-   skala terang abu, bukan hue.
+   PolarBear — glacier theme: basis slate kebiruan, aksen biru es,
+   amber khusus PV. Biru es (--ice*) terkuat di streak.
    ============================================================ */
 :root {
   --radius: 0.875rem;
 
-  --background: oklch(0.985 0 0);
-  --foreground: oklch(0.18 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.18 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.18 0 0);
-  --primary: oklch(0.58 0.14 214); /* aksen biru es */
-  --primary-foreground: oklch(0.99 0 0);
-  --secondary: oklch(0.955 0 0);
-  --secondary-foreground: oklch(0.3 0 0);
-  --muted: oklch(0.955 0 0);
-  --muted-foreground: oklch(0.53 0 0);
-  --accent: oklch(0.93 0.05 212);
-  --accent-foreground: oklch(0.38 0.1 214);
-  --destructive: oklch(0.42 0 0);
-  --border: oklch(0.9 0 0);
-  --input: oklch(0.92 0 0);
-  --ring: oklch(0.62 0.13 214);
+  --background: #f2f6f9;
+  --foreground: #0f2233;
+  --card: #ffffff;
+  --card-foreground: #0f2233;
+  --popover: #ffffff;
+  --popover-foreground: #0f2233;
+  --primary: #0284c7;
+  --primary-foreground: #ffffff;
+  --secondary: #e8eff5;
+  --secondary-foreground: #23405a;
+  --muted: #e8eff5;
+  --muted-foreground: #5b748a;
+  --accent: #e0f2fe;
+  --accent-foreground: #075985;
+  --destructive: #dc2626;
+  --border: #d7e1ea;
+  --input: #dde7ef;
+  --ring: #38bdf8;
 
-  --solar: oklch(0.62 0.14 212);      /* PV — aksen biru es */
-  --energy: oklch(0.34 0 0);          /* beban — abu gelap */
-  --battery: oklch(0.7 0 0);          /* baterai — abu terang */
-  --grid: oklch(0.15 0 0);            /* grid — hampir hitam */
-  --surface: oklch(1 0 0 / 0.72);
+  --solar: #d97706;            /* PV — amber surya */
+  --energy: #64748b;           /* beban — slate */
+  --battery: #0d9488;          /* baterai — teal */
+  --grid: #7c3aed;             /* impor grid — violet */
+  --surface: rgb(255 255 255 / 0.72);
 
-  --ice: oklch(0.84 0.07 215);        /* biru es — streak saja */
-  --ice-strong: oklch(0.52 0.13 215);
-  --ice-deep: oklch(0.62 0.14 215);
+  --ice: #7dd3fc;              /* biru es — streak & aksen */
+  --ice-strong: #0284c7;
+  --ice-deep: #0369a1;
 
-  --chart-1: oklch(0.62 0.14 212);
-  --chart-2: oklch(0.34 0 0);
-  --chart-3: oklch(0.7 0 0);
-  --chart-4: oklch(0.15 0 0);
-  --chart-5: oklch(0.85 0 0);
+  --chart-1: #d97706;
+  --chart-2: #64748b;
+  --chart-3: #0d9488;
+  --chart-4: #7c3aed;
+  --chart-5: #dc2626;
 
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.24 0 0);
-  --sidebar-primary: oklch(0.58 0.14 214);
-  --sidebar-primary-foreground: oklch(0.99 0 0);
-  --sidebar-accent: oklch(0.95 0 0);
-  --sidebar-accent-foreground: oklch(0.3 0 0);
-  --sidebar-border: oklch(0.9 0 0);
-  --sidebar-ring: oklch(0.62 0.13 214);
+  --sidebar: #f2f6f9;
+  --sidebar-foreground: #1c354c;
+  --sidebar-primary: #0284c7;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #e8eff5;
+  --sidebar-accent-foreground: #23405a;
+  --sidebar-border: #d7e1ea;
+  --sidebar-ring: #38bdf8;
 }
 
 .dark {
-  --background: oklch(0.14 0 0);
-  --foreground: oklch(0.96 0 0);
-  --card: oklch(0.19 0 0);
-  --card-foreground: oklch(0.96 0 0);
-  --popover: oklch(0.18 0 0);
-  --popover-foreground: oklch(0.96 0 0);
-  --primary: oklch(0.76 0.12 212);
-  --primary-foreground: oklch(0.16 0 0);
-  --secondary: oklch(0.25 0 0);
-  --secondary-foreground: oklch(0.93 0 0);
-  --muted: oklch(0.24 0 0);
-  --muted-foreground: oklch(0.68 0 0);
-  --accent: oklch(0.3 0.07 214);
-  --accent-foreground: oklch(0.88 0.06 210);
-  --destructive: oklch(0.72 0 0);
+  --background: #071321;
+  --foreground: #e8f1f8;
+  --card: #0c1d2f;
+  --card-foreground: #e8f1f8;
+  --popover: #0c1d2f;
+  --popover-foreground: #e8f1f8;
+  --primary: #38bdf8;
+  --primary-foreground: #082f49;
+  --secondary: #13293f;
+  --secondary-foreground: #cfe3f5;
+  --muted: #122539;
+  --muted-foreground: #8ba3ba;
+  --accent: #0d2f4a;
+  --accent-foreground: #bae6fd;
+  --destructive: #f87171;
   --border: oklch(1 0 0 / 9%);
   --input: oklch(1 0 0 / 12%);
-  --ring: oklch(0.76 0.12 212);
+  --ring: #38bdf8;
 
-  --solar: oklch(0.78 0.12 210);
-  --energy: oklch(0.62 0 0);
-  --battery: oklch(0.42 0 0);
-  --grid: oklch(0.96 0 0);
-  --surface: oklch(0.2 0 0 / 0.55);
+  --solar: #fbbf24;
+  --energy: #94a3b8;
+  --battery: #2dd4bf;
+  --grid: #a78bfa;
+  --surface: rgb(12 29 47 / 0.55);
 
-  --ice: oklch(0.8 0.09 212);
-  --ice-strong: oklch(0.84 0.1 210);
-  --ice-deep: oklch(0.72 0.13 212);
+  --ice: #7dd3fc;
+  --ice-strong: #38bdf8;
+  --ice-deep: #0284c7;
 
-  --chart-1: oklch(0.78 0.12 210);
-  --chart-2: oklch(0.62 0 0);
-  --chart-3: oklch(0.42 0 0);
-  --chart-4: oklch(0.96 0 0);
-  --chart-5: oklch(0.28 0 0);
+  --chart-1: #fbbf24;
+  --chart-2: #94a3b8;
+  --chart-3: #2dd4bf;
+  --chart-4: #a78bfa;
+  --chart-5: #fb7185;
 
-  --sidebar: oklch(0.16 0 0);
-  --sidebar-foreground: oklch(0.93 0 0);
-  --sidebar-primary: oklch(0.76 0.12 212);
-  --sidebar-primary-foreground: oklch(0.16 0 0);
-  --sidebar-accent: oklch(0.24 0 0);
-  --sidebar-accent-foreground: oklch(0.95 0 0);
+  --sidebar: #0a1a2b;
+  --sidebar-foreground: #dbe7f3;
+  --sidebar-primary: #38bdf8;
+  --sidebar-primary-foreground: #082f49;
+  --sidebar-accent: #13293f;
+  --sidebar-accent-foreground: #dbe7f3;
   --sidebar-border: oklch(1 0 0 / 8%);
-  --sidebar-ring: oklch(0.76 0.12 212);
+  --sidebar-ring: #38bdf8;
 }
 
 @layer base {

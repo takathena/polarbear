@@ -289,7 +289,7 @@ export function Topbar({ title }: { title: string }) {
               {visible.map((d) => (
                 <SelectItem key={d.id} value={d.id}>
                   <span className="inline-flex max-w-64 min-w-0 items-center gap-2">
-                    <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${d.status === "online" ? "bg-foreground" : "bg-muted-foreground/40"}`} />
+                    <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${d.status === "online" ? "bg-emerald-400" : "bg-muted-foreground/40"}`} />
                     <span className="truncate">{d.name}</span>
                   </span>
                 </SelectItem>

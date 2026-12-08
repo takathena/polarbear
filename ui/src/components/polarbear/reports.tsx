@@ -127,7 +127,7 @@ export function ReportsView({ lang }: { lang: Lang }) {
               <div className="mt-1.5 flex flex-wrap items-baseline gap-x-2 gap-y-1">
                 <span className="stat-num text-4xl font-bold tracking-tight text-gradient">{fmtKwh2(T.hematKwh)}</span>
                 <span className="text-base font-medium text-muted-foreground">kWh {lang === "id" ? "dihemat" : "saved"}</span>
-                <span className="rounded-full bg-foreground/10 px-2.5 py-1 text-sm font-semibold text-foreground">≈ {fmtRp(T.hematRp)}</span>
+                <span className="rounded-full bg-foreground/10 px-2.5 py-1 text-sm font-semibold text-emerald-600 dark:text-emerald-400">≈ {fmtRp(T.hematRp)}</span>
               </div>
               <p className="mt-1 max-w-md text-[11px] text-muted-foreground">
                 {lang === "id"

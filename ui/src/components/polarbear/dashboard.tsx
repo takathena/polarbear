@@ -25,14 +25,14 @@ export function WxIcon({ cond, size = 4 }: { cond: string; size?: number }) {
   return <I aria-hidden style={{ width: size * 4, height: size * 4 }} />;
 }
 
-const WX_COLORS: Record<string, string> = { clear: "#e5e5e5", partly: "#cfcfcf", cloudy: "#9a9a9a", rain: "#8a8a8a", nodata: "#5c5c5c" };
+const WX_COLORS: Record<string, string> = { clear: "#f59e0b", partly: "#64748b", cloudy: "#94a3b8", rain: "#0ea5e9", nodata: "#9ca3af" };
 /* Langit kartu cuaca per kondisi: hue langit membedakan cerah/hujan sekilas. */
 const WX_SKY: Record<string, string> = {
-  clear: "linear-gradient(160deg,#8a8a8a 0%,#737373 55%,#525252 100%)",
-  partly: "linear-gradient(160deg,#bfbfbf 0%,#737373 55%,#4d4d4d 100%)",
-  cloudy: "linear-gradient(160deg,#737373 0%,#555555 60%,#3d3d3d 100%)",
-  rain: "linear-gradient(160deg,#555555 0%,#3d3d3d 55%,#2b2b2b 100%)",
-  nodata: "linear-gradient(160deg,#8a8a8a 0%,#5c5c5c 60%,#404040 100%)",
+  clear: "linear-gradient(160deg,#0284c7 0%,#0369a1 60%,#0c4a6e 100%)",
+  partly: "linear-gradient(160deg,#64748b 0%,#475569 60%,#334155 100%)",
+  cloudy: "linear-gradient(160deg,#5b6b7f 0%,#3d4c61 60%,#2a3648 100%)",
+  rain: "linear-gradient(160deg,#33506e 0%,#22364f 55%,#16283d 100%)",
+  nodata: "linear-gradient(160deg,#6b7c8f 0%,#475569 60%,#334155 100%)",
 };
 
 type AlertMini = { id: string; severity: string; message: string; ts: string; readAt: string | null; deviceName?: string };
@@ -76,7 +76,7 @@ function KpiCard({
       <div className="mt-2 flex min-h-4 items-center gap-2 text-[11px] text-muted-foreground">
         {sub}
         {delta && (
-          <span className={`inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 font-semibold ${delta.v >= 0 ? "bg-foreground/10 text-foreground" : "bg-muted text-muted-foreground"}`}>
+          <span className={`inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 font-semibold ${delta.v >= 0 ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" : "bg-rose-500/10 text-rose-600 dark:text-rose-400"}`}>
             {delta.v >= 0 ? <ChevronUp className="h-2.5 w-2.5" /> : <ChevronDown className="h-2.5 w-2.5" />}
             {Math.abs(delta.v).toFixed(0)}% {delta.label}
           </span>
@@ -249,7 +249,7 @@ export function DashboardView({ lang }: { lang: Lang }) {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
           <div className="eyebrow flex items-center gap-2">
-            <span className={`relative inline-flex h-2 w-2 rounded-full ${online ? "bg-foreground" : "bg-muted-foreground/50"} pulse-dot`} />
+            <span className={`relative inline-flex h-2 w-2 rounded-full ${online ? "bg-emerald-400" : "bg-muted-foreground/50"} pulse-dot`} />
             {L(lang, "COMMAND CENTER", "COMMAND CENTER")}
           </div>
           <h2 className="mt-1 truncate text-xl font-bold tracking-tight md:text-2xl">{data.device.name}</h2>
@@ -261,7 +261,7 @@ export function DashboardView({ lang }: { lang: Lang }) {
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-semibold ${online ? "border-foreground/30 bg-foreground/10 text-foreground" : "border-border bg-muted/50 text-muted-foreground"}`}>
+          <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-semibold ${online ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" : "border-border bg-muted/50 text-muted-foreground"}`}>
             <Activity className="h-3.5 w-3.5" />{online ? L(lang, "Sistem aktif", "System online") : L(lang, "Terputus", "Offline")}
           </span>
         </div>
@@ -300,7 +300,7 @@ export function DashboardView({ lang }: { lang: Lang }) {
             {alerts.length === 0 && <div className="py-4 text-center text-xs text-muted-foreground">{L(lang, "Tidak ada peringatan.", "No alerts.")}</div>}
             {alerts.slice(0, 3).map((a) => (
               <div key={a.id} className="flex items-start gap-2 rounded-xl bg-muted/30 px-2.5 py-2">
-                <span className={`mt-1 h-2 w-2 shrink-0 rounded-full ${a.severity === "critical" ? "bg-foreground" : a.severity === "warning" ? "bg-muted-foreground/60" : "bg-muted-foreground/35"}`} />
+                <span className={`mt-1 h-2 w-2 shrink-0 rounded-full ${a.severity === "critical" ? "bg-rose-500" : a.severity === "warning" ? "bg-amber-400" : "bg-sky-400"}`} />
                 <div className="min-w-0">
                   <div className="truncate text-[11px] font-medium">{a.message}</div>
                   <div className="text-[10px] text-muted-foreground">{a.deviceName ?? data.device.name} · {timeAgo(a.ts)}</div>
@@ -316,7 +316,7 @@ export function DashboardView({ lang }: { lang: Lang }) {
             title={L(lang, "Aliran energi langsung", "Live energy flow")}
             right={
               <span className="hidden items-center gap-1.5 text-[11px] text-muted-foreground sm:inline-flex">
-                <span className={`h-1.5 w-1.5 rounded-full ${online ? "bg-foreground" : "bg-muted-foreground"}`} />
+                <span className={`h-1.5 w-1.5 rounded-full ${online ? "bg-emerald-400" : "bg-muted-foreground"}`} />
                 {online ? L(lang, "real-time", "real-time") : L(lang, "menunggu data", "waiting")}
               </span>
             }
@@ -499,7 +499,7 @@ export function DashboardView({ lang }: { lang: Lang }) {
               <div className="truncate text-sm font-semibold">{data.device.name}</div>
               {data.device.location && <div className="mt-0.5 truncate text-[11px] text-muted-foreground">{data.device.location}</div>}
               <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px]">
-                <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-semibold ${online ? "bg-foreground/10 text-foreground" : "bg-muted text-muted-foreground"}`}>{online ? L(lang, "Online", "Online") : L(lang, "Offline", "Offline")}</span>
+                <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-semibold ${online ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" : "bg-muted text-muted-foreground"}`}>{online ? L(lang, "Online", "Online") : L(lang, "Offline", "Offline")}</span>
                 <span className="text-muted-foreground font-mono">SOC {n ? fmtPct(n.soc) : "-"}</span>
               </div>
               <div className="mt-2 text-[11px] text-muted-foreground font-mono">
@@ -510,7 +510,7 @@ export function DashboardView({ lang }: { lang: Lang }) {
           </div>
 
           <div>
-            <div className="overflow-hidden rounded-3xl p-4 text-white" style={{ background: "linear-gradient(135deg,#3d3d3d 0%,#1f1f1f 55%,#0d0d0d 100%)" }}>
+            <div className="overflow-hidden rounded-3xl p-4 text-white" style={{ background: "linear-gradient(135deg,#0ea5e9 0%,#0369a1 55%,#082f49 100%)" }}>
               <div className="flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 text-sm font-semibold"><CreditCard className="h-4 w-4" />PolarBear</span>
                 {sub && suggestedPlan && <span className="text-[10px] font-semibold uppercase tracking-wider text-white/80">{lang === "id" ? suggestedPlan.labelId : suggestedPlan.labelEn}</span>}
@@ -531,11 +531,11 @@ export function DashboardView({ lang }: { lang: Lang }) {
               </div>
             </div>
             {waLink ? (
-              <a href={waLink} target="_blank" rel="noreferrer" className="mt-3 flex items-center justify-center gap-1.5 rounded-full bg-foreground text-background px-3 py-2 text-xs font-semibold transition hover:bg-foreground/85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/50">
+              <a href={waLink} target="_blank" rel="noreferrer" className="mt-3 flex items-center justify-center gap-1.5 rounded-full bg-[#22c55e] px-3 py-2 text-xs font-semibold text-white transition hover:bg-[#16a34a] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22c55e]/50">
                 <MessageCircle className="h-3.5 w-3.5" />{L(lang, "Perpanjang", "Extend")}
               </a>
             ) : (
-              <button type="button" onClick={() => setView("subscription")} className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-full bg-foreground text-background px-3 py-2 text-xs font-semibold transition hover:bg-foreground/85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/50">
+              <button type="button" onClick={() => setView("subscription")} className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-full bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground transition hover:bg-primary/85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50">
                 <MessageCircle className="h-3.5 w-3.5" />{L(lang, "Perpanjang", "Extend")}
               </button>
             )}
@@ -571,7 +571,7 @@ export function DashboardView({ lang }: { lang: Lang }) {
                 <span className="stat-num text-[40px] font-bold leading-none tracking-tight text-gradient">{fmtKwh2(monthTotals.hemat)}</span>
                 <span className="text-base font-medium text-muted-foreground">kWh {L(lang, "dihemat", "saved")}</span>
               </div>
-              <div className="mt-1.5 text-xl font-semibold text-foreground">≈ {fmtRp(monthTotals.hemat * rate)}</div>
+              <div className="mt-1.5 text-xl font-semibold text-emerald-600 dark:text-emerald-400">≈ {fmtRp(monthTotals.hemat * rate)}</div>
               <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
                 {lang === "id"
                   ? `PLTS menutup ${monthTotals.ind.toFixed(0)}% kebutuhan listrik bulan ini. Sisa ${fmtKwh(monthTotals.grid)} kWh masih dari PLN.`
@@ -583,7 +583,7 @@ export function DashboardView({ lang }: { lang: Lang }) {
                 <span className="stat-num text-[40px] font-bold leading-none tracking-tight text-gradient">{fmtKwh2(today.hematKwh)}</span>
                 <span className="text-base font-medium text-muted-foreground">kWh {L(lang, "dihemat", "saved")}</span>
               </div>
-              <div className="mt-1.5 text-xl font-semibold text-foreground">≈ {fmtRp(today.hematKwh * rate)}</div>
+              <div className="mt-1.5 text-xl font-semibold text-emerald-600 dark:text-emerald-400">≈ {fmtRp(today.hematKwh * rate)}</div>
               <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
                 {lang === "id"
                   ? `PLTS menutup ${independence.toFixed(0)}% kebutuhan listrik hari ini. Sisa ${fmtKwh(today.gridImportKwh)} kWh masih dari PLN.`
@@ -598,32 +598,32 @@ export function DashboardView({ lang }: { lang: Lang }) {
           tabIndex={0}
           onClick={() => setView("progress")}
           onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setView("progress"); } }}
-          className="relative flex cursor-pointer flex-col overflow-hidden rounded-3xl p-4 text-[#0b2c44] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ice-strong)] md:p-5"
-          style={{ backgroundImage: "linear-gradient(to bottom,#d9f2fd 0%,#9fd7f2 55%,#63b4e0 100%)" }}
+          className="relative flex cursor-pointer flex-col overflow-hidden rounded-3xl p-4 text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ice-strong)] md:p-5"
+          style={{ backgroundImage: "linear-gradient(160deg,#0284c7 0%,#0369a1 55%,#0c4a6e 100%)" }}
         >
-          <Flame aria-hidden className="animate-flame-wobble pointer-events-none absolute right-2 top-1/2 h-32 w-32 -translate-y-1/2 text-[#1c6ca6]/20" />
-          <Flame aria-hidden style={{ animationDelay: "0.4s" }} className="animate-flame-wobble pointer-events-none absolute right-28 top-4 h-12 w-12 text-[#1c6ca6]/25" />
-          <Flame aria-hidden style={{ animationDelay: "1.2s" }} className="animate-flame-wobble pointer-events-none absolute right-5 top-2 h-8 w-8 text-[#1c6ca6]/30" />
+          <Flame aria-hidden className="animate-flame-wobble pointer-events-none absolute right-2 top-1/2 h-32 w-32 -translate-y-1/2 text-white/15" />
+          <Flame aria-hidden style={{ animationDelay: "0.4s" }} className="animate-flame-wobble pointer-events-none absolute right-28 top-4 h-12 w-12 text-white/20" />
+          <Flame aria-hidden style={{ animationDelay: "1.2s" }} className="animate-flame-wobble pointer-events-none absolute right-5 top-2 h-8 w-8 text-white/25" />
           <div className="relative flex flex-1 flex-col justify-between">
             <div>
               <div className="flex items-center gap-2">
-                <Flame aria-hidden className="animate-flame-wobble h-7 w-7 fill-white text-[#1c6ca6]" />
+                <Flame aria-hidden className="animate-flame-wobble h-7 w-7 fill-[#e0f2fe] text-[#e0f2fe]" />
                 <div className="stat-num text-xl font-extrabold leading-none">{streakNow} {L(lang, "Hari Streak", "Days Streak")}</div>
               </div>
-              <div className="mt-1 text-sm text-[#0b2c44]/80">{streakCheer}</div>
+              <div className="mt-1 text-sm text-white/85">{streakCheer}</div>
             </div>
             <div className="relative mt-3 max-w-xs">
               <div className="grid grid-cols-7 gap-1">
                 {weekStrip.map((d) => (
                   <div key={d.date} className="flex flex-col items-center gap-1">
                     {d.isToday ? (
-                      <span className="grid h-8 w-8 place-items-center"><Flame className="animate-flame-wobble h-8 w-8 fill-[#1c6ca6] text-[#1c6ca6]" /></span>
+                      <span className="grid h-8 w-8 place-items-center"><Flame className="animate-flame-wobble h-8 w-8 fill-white text-white" /></span>
                     ) : d.met ? (
-                      <span className="grid h-8 w-8 place-items-center text-[#0b2c44]"><Check className="h-6 w-6" /></span>
+                      <span className="grid h-8 w-8 place-items-center text-white"><Check className="h-6 w-6" /></span>
                     ) : (
-                      <span className="grid h-8 w-8 place-items-center"><span className="h-2 w-2 rounded-full bg-[#0b2c44]/30" /></span>
+                      <span className="grid h-8 w-8 place-items-center"><span className="h-2 w-2 rounded-full bg-white/40" /></span>
                     )}
-                    <span className={`text-[10px] ${d.isToday ? "font-bold text-[#0b2c44]" : "text-[#0b2c44]/60"}`}>{d.label}</span>
+                    <span className={`text-[10px] ${d.isToday ? "font-bold text-white" : "text-white/70"}`}>{d.label}</span>
                   </div>
                 ))}
               </div>
