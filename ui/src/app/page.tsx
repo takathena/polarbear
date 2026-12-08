@@ -70,7 +70,7 @@ function LoginScreen({ lang }: { lang: Lang }) {
         {/* ================= brand / visual ================= */}
         <section className="hidden flex-col justify-center lg:flex">
           <div className="flex items-center gap-3">
-            <div className="grid h-12 w-12 place-items-center rounded-2xl bg-gradient-to-br from-solar via-energy to-battery text-[#08131a] shadow-lg shadow-energy/25">
+            <div className="grid h-12 w-12 place-items-center rounded-2xl bg-gradient-to-br from-ice via-ice-strong to-ice-deep text-[#111111] shadow-lg shadow-energy/25">
               <BearLogo size={28} />
             </div>
             <div>
@@ -114,7 +114,7 @@ function LoginScreen({ lang }: { lang: Lang }) {
         <section className="mx-auto w-full max-w-md">
           <div className="mb-6 flex items-center justify-between lg:hidden">
             <div className="flex items-center gap-2.5">
-              <div className="grid h-10 w-10 place-items-center rounded-2xl bg-gradient-to-br from-solar via-energy to-battery text-[#08131a]">
+              <div className="grid h-10 w-10 place-items-center rounded-2xl bg-gradient-to-br from-ice via-ice-strong to-ice-deep text-[#111111]">
                 <BearLogo size={24} />
               </div>
               <div>
@@ -127,8 +127,8 @@ function LoginScreen({ lang }: { lang: Lang }) {
 
           <div className="pb-card p-6 md:p-7">
             <div className="mb-5 flex items-center justify-between">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1 text-[10px] font-semibold text-emerald-400">
-                <span className="relative flex h-1.5 w-1.5"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-70" /><span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-emerald-400" /></span>
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-foreground/25 bg-foreground/10 px-2.5 py-1 text-[10px] font-semibold text-foreground">
+                <span className="relative flex h-1.5 w-1.5"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-foreground opacity-70" /><span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-foreground" /></span>
                 {lang === "id" ? "Sistem siap" : "System ready"}
               </span>
               <div className="hidden items-center gap-1.5 lg:flex">
@@ -273,9 +273,9 @@ export default function Page() {
       <Sidebar />
       <div className="flex-1 flex flex-col min-w-0">
         {session.impersonated && (
-          <div className="sticky top-14 z-40 flex items-center justify-center gap-3 bg-amber-300 text-amber-950 px-4 py-2 text-xs font-semibold border-b border-amber-400">
+          <div className="sticky top-14 z-40 flex items-center justify-center gap-3 bg-foreground text-background px-4 py-2 text-xs font-semibold border-b border-foreground">
             MODE BANTUAN — akun admin melihat akun {session.email} (baca-saja)
-            <Button size="sm" variant="outline" className="h-7 rounded-full border-amber-500 text-amber-950 hover:bg-amber-400"
+            <Button size="sm" variant="outline" className="h-7 rounded-full border-current text-current hover:bg-foreground/10"
               onClick={async () => {
                 try {
                   await pbPost("/api/admin/impersonate-stop", {});

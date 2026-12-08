@@ -154,7 +154,7 @@ function NavList({ onNavigate }: { onNavigate?: () => void }) {
                     <span className="flex-1 text-left">{t(lang, item.label)}</span>
                     {item.key === "alerts" && unread > 0 && (
                       <span className={`flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[10px] font-bold ${
-                        active ? "bg-black/20 text-primary-foreground" : "bg-rose-500 text-white"
+                        active ? "bg-black/20 text-primary-foreground" : "bg-foreground text-background"
                       }`}>{unread}</span>
                     )}
                     {active && <ChevronRight className="h-3.5 w-3.5 opacity-70" />}
@@ -174,7 +174,7 @@ function SidebarInner({ onNavigate }: { onNavigate?: () => void }) {
   return (
     <div className="flex h-full flex-col">
       <div className="flex items-center gap-3 px-5 pb-5 pt-5">
-        <div className="grid h-10 w-10 place-items-center rounded-2xl bg-gradient-to-br from-solar via-energy to-battery text-[#08131a] shadow-lg shadow-energy/30">
+        <div className="grid h-10 w-10 place-items-center rounded-2xl bg-gradient-to-br from-ice via-ice-strong to-ice-deep text-[#111111] shadow-lg shadow-energy/30">
           <BearLogo size={24} />
         </div>
         <div className="min-w-0 leading-tight">
@@ -189,7 +189,7 @@ function SidebarInner({ onNavigate }: { onNavigate?: () => void }) {
           <div className="truncate text-[11px] font-semibold">{session?.name ?? "—"}</div>
           <div className="text-[10px] capitalize text-muted-foreground">{session?.role === "admin" ? (lang === "id" ? "Administrator" : "Administrator") : lang === "id" ? "Pelanggan" : "Customer"}</div>
         </div>
-        <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-hidden />
+        <span className="h-1.5 w-1.5 rounded-full bg-foreground" aria-hidden />
       </div>
 
       <div className="flex-1 overflow-y-auto" style={{ scrollbarWidth: "thin" }}>
@@ -269,12 +269,12 @@ export function Topbar({ title }: { title: string }) {
         <LangToggle compact />
         <Button
           variant="ghost" size="icon" aria-label={t(lang, "navAlerts")}
-          className="relative rounded-full border border-border/60 bg-background/40"
+          className="relative rounded-full bg-background/40"
           onClick={() => setView("alerts")}
         >
           <Bell className="h-4 w-4" />
           {unread > 0 && (
-            <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-bold leading-none text-white">
+            <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-foreground text-background px-1 text-[9px] font-bold leading-none">
               {unread > 9 ? "9+" : unread}
             </span>
           )}
@@ -289,7 +289,7 @@ export function Topbar({ title }: { title: string }) {
               {visible.map((d) => (
                 <SelectItem key={d.id} value={d.id}>
                   <span className="inline-flex max-w-64 min-w-0 items-center gap-2">
-                    <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${d.status === "online" ? "bg-emerald-400" : "bg-muted-foreground/40"}`} />
+                    <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${d.status === "online" ? "bg-foreground" : "bg-muted-foreground/40"}`} />
                     <span className="truncate">{d.name}</span>
                   </span>
                 </SelectItem>

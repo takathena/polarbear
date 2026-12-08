@@ -78,7 +78,11 @@ export type DashboardData = {
   series24h: { ts: string; pvW: number; loadW: number; battW: number; soc: number }[];
   hourly7d: { hourTs: string; pvWh: number; loadWh: number; hematWh: number; battNetWh: number; socAvg: number }[];
   daily30: { day: string; pvKwh: number; loadKwh: number; hematKwh: number; battChargeKwh: number; battDischargeKwh: number; gridImportKwh: number }[];
+  dailyYear?: { day: string; pvKwh: number; loadKwh: number; hematKwh: number; battChargeKwh: number; battDischargeKwh: number; gridImportKwh: number }[];
   weather: WeatherRow[];
+  weatherHourly?: { ts: string; tempC: number; cloudPct: number; precipMm: number; condition: string }[];
+  weatherTomorrowHourly?: { ts: string; tempC: number; cloudPct: number; precipMm: number; condition: string }[];
+  weatherAheadHourly?: { ts: string; tempC: number; cloudPct: number; precipMm: number; condition: string }[];
   pendingCommands?: { id: string; reg: number; value: number; label: string }[];
   spark: number[];
 };
@@ -87,17 +91,17 @@ export type DashboardData = {
 export function mono(theme: "light" | "dark") {
   if (theme === "dark") {
     return {
-      fg: "#eaf6ff", muted: "#8aa4b8", grid: "rgba(148,184,208,0.16)", zeroline: "rgba(148,184,208,0.28)",
-      series: ["#f6c453", "#3ddc97", "#5cc8ff", "#a78bfa"],
-      fill: "rgba(246,196,83,0.14)",
-      tooltipBg: "rgba(16,32,44,0.96)", font: "#eaf6ff",
+      fg: "#f5f5f5", muted: "#a3a3a3", grid: "rgba(255,255,255,0.14)", zeroline: "rgba(255,255,255,0.25)",
+      series: ["#7cc4e8", "#8a8a8a", "#525252", "#f5f5f5"],
+      fill: "rgba(124,196,232,0.14)",
+      tooltipBg: "rgba(20,20,20,0.96)", font: "#f5f5f5",
     };
   }
   return {
-    fg: "#112a35", muted: "#5b7486", grid: "rgba(17,42,53,0.08)", zeroline: "rgba(17,42,53,0.16)",
-    series: ["#e8a317", "#0f9d6e", "#1f8fd6", "#7c5cff"],
-    fill: "rgba(232,163,23,0.12)",
-    tooltipBg: "rgba(255,255,255,0.98)", font: "#112a35",
+    fg: "#171717", muted: "#737373", grid: "rgba(0,0,0,0.08)", zeroline: "rgba(0,0,0,0.16)",
+    series: ["#2f9bd8", "#262626", "#9a9a9a", "#0d0d0d"],
+    fill: "rgba(47,155,216,0.12)",
+    tooltipBg: "rgba(255,255,255,0.98)", font: "#171717",
   };
 }
 
@@ -171,7 +175,14 @@ export async function pbApiPatch<T>(url: string, body: unknown): Promise<T> {
   return j as T;
 }
 
-export function conditionIconKey(condition: string): "clear" | "partly" | "cloudy" | "rain" {
-  if (condition === "clear" || condition === "partly" || condition === "cloudy" || condition === "rain") return condition;
+// Nilai DB berbahasa Indonesia ("Cerah", "Hujan Ringan"), nilai API berkode
+// Inggris ("clear", "rain") — substring match mengikuti wxLabel di i18n.ts.
+export function conditionIconKey(condition: string): "clear" | "partly" | "cloudy" | "rain" | "nodata" {
+  const c = (condition ?? "").trim().toLowerCase();
+  if (!c || c === "-" || c.includes("tidak ada data") || c.includes("no data")) return "nodata";
+  if (c.includes("hujan") || c.includes("rain")) return "rain";
+  if (c.includes("cerah berawan") || c.includes("berawan sebagian") || c.includes("partly")) return "partly";
+  if (c.includes("berawan") || c.includes("cloud") || c.includes("mendung")) return "cloudy";
+  if (c.includes("cerah") || c.includes("clear") || c.includes("sun")) return "clear";
   return "partly";
 }

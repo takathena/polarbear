@@ -79,8 +79,8 @@ export default function ReportPrintPage() {
               </p>
               {data.device.location && <p className="text-xs text-neutral-500">{data.device.location}</p>}
             </div>
-            <div className="text-right text-xs text-neutral-500">
-              <div className="text-lg font-bold text-neutral-900">PolarBear</div>
+            <div className="text-right text-xs text-foreground">
+              <div className="text-lg font-bold text-foreground">PolarBear</div>
               <div>monitoring inverter surya</div>
               <div>dibuat {fmtDate(data.generatedAt)}</div>
             </div>
@@ -88,28 +88,28 @@ export default function ReportPrintPage() {
 
           <section className="mt-6 grid grid-cols-2 gap-6">
             <div className="space-y-2">
-              <div className="flex justify-between border-b border-neutral-200 pb-1"><span className="text-sm text-neutral-600">Total energi PV</span><span className="font-semibold">{fmtKwh(data.totals.pvKwh)} kWh</span></div>
-              <div className="flex justify-between border-b border-neutral-200 pb-1"><span className="text-sm text-neutral-600">Total beban</span><span className="font-semibold">{fmtKwh(data.totals.loadKwh)} kWh</span></div>
-              <div className="flex justify-between border-b border-neutral-200 pb-1"><span className="text-sm text-neutral-600">Total hemat ({fmtRp(data.rate)}/kWh)</span><span className="font-semibold">{fmtKwh(data.totals.hematKwh)} kWh · {fmtRp(data.totals.hematRp)}</span></div>
-              <div className="flex justify-between border-b border-neutral-200 pb-1"><span className="text-sm text-neutral-600">Rata-rata SoC</span><span className="font-semibold">{data.totals.socAvg === null ? "-" : `${data.totals.socAvg.toFixed(0)}%`}</span></div>
-              <div className="flex justify-between border-b border-neutral-200 pb-1"><span className="text-sm text-neutral-600">Hari dengan data</span><span className="font-semibold">{data.totals.days}</span></div>
+              <div className="flex justify-between border-b border-foreground pb-1"><span className="text-sm text-foreground">Total energi PV</span><span className="font-semibold">{fmtKwh(data.totals.pvKwh)} kWh</span></div>
+              <div className="flex justify-between border-b border-foreground pb-1"><span className="text-sm text-foreground">Total beban</span><span className="font-semibold">{fmtKwh(data.totals.loadKwh)} kWh</span></div>
+              <div className="flex justify-between border-b border-foreground pb-1"><span className="text-sm text-foreground">Total hemat ({fmtRp(data.rate)}/kWh)</span><span className="font-semibold">{fmtKwh(data.totals.hematKwh)} kWh · {fmtRp(data.totals.hematRp)}</span></div>
+              <div className="flex justify-between border-b border-foreground pb-1"><span className="text-sm text-foreground">Rata-rata SoC</span><span className="font-semibold">{data.totals.socAvg === null ? "-" : `${data.totals.socAvg.toFixed(0)}%`}</span></div>
+              <div className="flex justify-between border-b border-foreground pb-1"><span className="text-sm text-foreground">Hari dengan data</span><span className="font-semibold">{data.totals.days}</span></div>
             </div>
             <div className="space-y-2">
               {data.prev && (
                 <>
-                  <div className="flex justify-between border-b border-neutral-200 pb-1"><span className="text-sm text-neutral-600">PV vs bulan lalu</span><span className="font-semibold">{pct(data.prev.pvPct)}</span></div>
-                  <div className="flex justify-between border-b border-neutral-200 pb-1"><span className="text-sm text-neutral-600">Hemat vs bulan lalu</span><span className="font-semibold">{pct(data.prev.hematPct)}</span></div>
+                  <div className="flex justify-between border-b border-foreground pb-1"><span className="text-sm text-foreground">PV vs bulan lalu</span><span className="font-semibold">{pct(data.prev.pvPct)}</span></div>
+                  <div className="flex justify-between border-b border-foreground pb-1"><span className="text-sm text-foreground">Hemat vs bulan lalu</span><span className="font-semibold">{pct(data.prev.hematPct)}</span></div>
                 </>
               )}
               {data.best && (
-                <div className="flex justify-between border-b border-neutral-200 pb-1">
-                  <span className="text-sm text-neutral-600">Hari terbaik</span>
+                <div className="flex justify-between border-b border-foreground pb-1">
+                  <span className="text-sm text-foreground">Hari terbaik</span>
                   <span className="font-semibold">{fmtDate(data.best.day)} ({fmtKwh(data.best.hematKwh)} kWh · {data.best.weather})</span>
                 </div>
               )}
               {data.worst && (
-                <div className="flex justify-between border-b border-neutral-200 pb-1">
-                  <span className="text-sm text-neutral-600">Hari terlemah</span>
+                <div className="flex justify-between border-b border-foreground pb-1">
+                  <span className="text-sm text-foreground">Hari terlemah</span>
                   <span className="font-semibold">{fmtDate(data.worst.day)} ({fmtKwh(data.worst.hematKwh)} kWh · {data.worst.weather})</span>
                 </div>
               )}
@@ -117,10 +117,10 @@ export default function ReportPrintPage() {
           </section>
 
           <section className="mt-6">
-            <h2 className="mb-2 text-sm font-bold uppercase tracking-wide text-neutral-700">Rekap harian</h2>
+            <h2 className="mb-2 text-sm font-bold uppercase tracking-wide text-foreground">Rekap harian</h2>
             <table className="w-full border-collapse text-xs">
               <thead>
-                <tr className="border-b border-neutral-300 text-left text-neutral-600">
+                <tr className="border-b border-foreground text-left text-foreground">
                   <th className="py-1.5 pr-2">Tanggal</th>
                   <th className="py-1.5 pr-2 text-right">PV (kWh)</th>
                   <th className="py-1.5 pr-2 text-right">Beban (kWh)</th>
@@ -131,23 +131,23 @@ export default function ReportPrintPage() {
               </thead>
               <tbody>
                 {data.daily.map((d) => (
-                  <tr key={d.day} className="border-b border-neutral-100">
+                  <tr key={d.day} className="border-b border-foreground">
                     <td className="py-1 pr-2">{fmtDate(d.day)}</td>
                     <td className="py-1 pr-2 text-right">{fmtKwh(d.pvKwh)}</td>
                     <td className="py-1 pr-2 text-right">{fmtKwh(d.loadKwh)}</td>
                     <td className="py-1 pr-2 text-right">{fmtKwh(d.hematKwh)}</td>
                     <td className="py-1 pr-2 text-right">{fmtRp(d.hematRp)}</td>
-                    <td className="py-1 text-right text-neutral-500">{d.weather}</td>
+                    <td className="py-1 text-right text-foreground">{d.weather}</td>
                   </tr>
                 ))}
                 {data.daily.length === 0 && (
-                  <tr><td colSpan={6} className="py-3 text-center text-neutral-400">Tidak ada data bulan ini</td></tr>
+                  <tr><td colSpan={6} className="py-3 text-center text-foreground">Tidak ada data bulan ini</td></tr>
                 )}
               </tbody>
             </table>
           </section>
 
-          <footer className="mt-8 border-t border-neutral-200 pt-4 text-xs text-neutral-600">
+          <footer className="mt-8 border-t border-foreground pt-4 text-xs text-foreground">
             {data.subscription ? (
               data.subscription.renewSoon ? (
                 <p><strong>Langganan aktif s.d. {fmtDate(data.subscription.expiresAt)}</strong> — kurang dari 14 hari lagi. Hubungi admin untuk perpanjangan agar monitoring tetap berjalan.</p>
@@ -157,7 +157,7 @@ export default function ReportPrintPage() {
             ) : (
               <p>Langganan tidak aktif — data berhenti tercatat sampai diperpanjang.</p>
             )}
-            <p className="mt-1 text-neutral-400">Laporan dibuat otomatis oleh PolarBear — angka memakai data tercatat pada tanggal cetak.</p>
+            <p className="mt-1 text-foreground">Laporan dibuat otomatis oleh PolarBear — angka memakai data tercatat pada tanggal cetak.</p>
           </footer>
         </div>
       </div>

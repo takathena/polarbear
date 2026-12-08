@@ -109,7 +109,7 @@ export function SubscriptionView({ lang }: { lang: Lang }) {
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center justify-center gap-2 md:justify-start">
               <h2 className="text-lg font-bold tracking-tight">{device.name}</h2>
-              <Badge variant="outline" className={`rounded-full text-[10px] ${expired ? "border-destructive/40 text-destructive" : "border-emerald-500/40 text-emerald-400"}`}>
+              <Badge variant="outline" className={`rounded-full text-[10px] ${expired ? "border-destructive/40 text-destructive" : "border-foreground/40 text-foreground"}`}>
                 {expired ? t(lang, "expired") : t(lang, "active")}
               </Badge>
               {warn && <Badge className="rounded-full bg-solar/15 text-[10px] text-solar">{isTrial ? "Trial" : "H-7"}</Badge>}

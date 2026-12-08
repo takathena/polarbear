@@ -466,9 +466,32 @@ pub async fn get_compare(
                 })
             })
             .collect();
+        // 10 hari terbaik dari 12 bulan terakhir, per metrik (untuk card UI mode semua bulan).
+        let mut best_days = json!({});
+        for (key, col) in [("pvKwh", "pv_kwh"), ("loadKwh", "load_kwh"), ("hematKwh", "hemat_kwh")] {
+            let day_rows: Vec<(NaiveDate, f64, f64, f64, String)> = sqlx::query_as(
+                &format!(
+                    "SELECT day, pv_kwh, load_kwh, hemat_kwh, weather_condition FROM daily_energy \
+                     WHERE device_id = $1 AND day >= $2 AND day < $3 ORDER BY {col} DESC LIMIT 10"
+                ),
+            )
+            .bind(&device_id)
+            .bind(s)
+            .bind(e)
+            .fetch_all(&state.pool)
+            .await?;
+            best_days[key] = json!(day_rows
+                .iter()
+                .map(|r| json!({
+                    "day": r.0.to_string(), "pvKwh": round2(r.1), "loadKwh": round2(r.2),
+                    "hematKwh": round2(r.3), "weather": r.4,
+                }))
+                .collect::<Vec<_>>());
+        }
         return Ok(Json(json!({
             "device": { "id": device_id, "name": device_name },
             "months": months,
+            "bestDays": best_days,
             "generatedAt": iso(Utc::now()),
         })));
     }

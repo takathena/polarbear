@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { AlertTriangle, OctagonAlert, Info, Bell, CheckCheck, Send, Inbox } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useStore } from "@/lib/store";
 import { t } from "@/lib/i18n";
@@ -41,7 +42,8 @@ function typeLabel(type: string, lang: Lang) {
 export function AlertsView({ lang }: { lang: Lang }) {
   const { session, bumpRefresh } = useStore();
   const [alerts, setAlerts] = useState<AlertRow[] | null>(null);
-  const [filter, setFilter] = useState<"all" | "unread" | "critical">("all");
+  const [filter, setFilter] = useState<"all" | "unread" | "info" | "warning" | "critical">("all");
+  const toggleFilter = (f: typeof filter) => setFilter((prev) => (prev === f && f !== "all" ? "all" : f));
   const isOwner = session?.role === "admin";
 
   const load = () => {
@@ -68,7 +70,7 @@ export function AlertsView({ lang }: { lang: Lang }) {
   };
 
   const filtered = (alerts ?? []).filter((a) =>
-    filter === "unread" ? !a.readAt : filter === "critical" ? a.severity === "critical" : true
+    filter === "all" ? true : filter === "unread" ? !a.readAt : a.severity === filter
   );
 
   const counts = {
@@ -81,35 +83,47 @@ export function AlertsView({ lang }: { lang: Lang }) {
     <div className="space-y-4 fade-up">
       <div className="grid gap-3 sm:grid-cols-3">
         {[
-          { k: lang === "id" ? "Total peringatan" : "Total alerts", v: counts.total, tone: "var(--battery)", icon: <Bell className="h-4 w-4" /> },
-          { k: lang === "id" ? "Belum dibaca" : "Unread", v: counts.unread, tone: "var(--solar)", icon: <Inbox className="h-4 w-4" /> },
-          { k: t(lang, "sevCritical"), v: counts.critical, tone: "var(--destructive)", icon: <OctagonAlert className="h-4 w-4" /> },
+          { k: lang === "id" ? "Total peringatan" : "Total alerts", v: counts.total, tone: "var(--battery)", icon: <Bell className="h-4 w-4" />, f: "all" as const },
+          { k: lang === "id" ? "Belum dibaca" : "Unread", v: counts.unread, tone: "var(--solar)", icon: <Inbox className="h-4 w-4" />, f: "unread" as const },
+          { k: t(lang, "sevCritical"), v: counts.critical, tone: "var(--destructive)", icon: <OctagonAlert className="h-4 w-4" />, f: "critical" as const },
         ].map((s) => (
-          <div key={s.k} className="pb-card flex items-center gap-3 p-3.5">
+          <button
+            key={s.k}
+            type="button"
+            aria-pressed={filter === s.f}
+            onClick={() => toggleFilter(s.f)}
+            className={`pb-card flex items-center gap-3 p-3.5 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--solar)] ${filter === s.f ? "ring-1 ring-energy/50" : ""}`}
+          >
             <span className="grid h-9 w-9 place-items-center rounded-xl" style={{ background: `color-mix(in oklab, ${s.tone} 14%, transparent)`, color: s.tone }}>{s.icon}</span>
             <div>
               <div className="stat-num text-xl font-bold leading-none">{s.v}</div>
               <div className="mt-1 text-[10px] uppercase tracking-wider text-muted-foreground">{s.k}</div>
             </div>
-          </div>
+          </button>
         ))}
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        <div className="inline-flex rounded-full border border-border/60 bg-muted/30 p-0.5">
-          {(["all", "unread", "critical"] as const).map((f) => (
-            <button key={f} onClick={() => setFilter(f)}
-              className={`rounded-full px-3 py-1 text-[11px] font-semibold transition-all ${filter === f ? "bg-background text-foreground shadow-sm ring-1 ring-border" : "text-muted-foreground hover:text-foreground"}`}>
-              {f === "all" ? t(lang, "filterAll") : f === "unread" ? t(lang, "unread") : t(lang, "sevCritical")}
-            </button>
-          ))}
+        <Select value={filter} onValueChange={(v) => setFilter(v as typeof filter)}>
+          <SelectTrigger className="h-9 w-44 rounded-full text-sm" aria-label={lang === "id" ? "Filter peringatan" : "Alert filter"}>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">{t(lang, "filterAll")}</SelectItem>
+            <SelectItem value="unread">{t(lang, "unread")}</SelectItem>
+            <SelectItem value="info">{t(lang, "sevInfo")}</SelectItem>
+            <SelectItem value="warning">{t(lang, "sevWarning")}</SelectItem>
+            <SelectItem value="critical">{t(lang, "sevCritical")}</SelectItem>
+          </SelectContent>
+        </Select>
+        <div className="ml-auto flex items-center gap-2">
+          <Button variant="outline" size="sm" className="rounded-full text-xs" onClick={markAll}>
+            <CheckCheck className="h-3.5 w-3.5 mr-1" />{t(lang, "markAllRead")}
+          </Button>
+          <Button variant="outline" size="sm" className="rounded-full text-xs" onClick={sendTest}>
+            <Send className="h-3.5 w-3.5 mr-1" />{t(lang, "sendTestAlert")}
+          </Button>
         </div>
-        <Button variant="outline" size="sm" className="rounded-full text-xs" onClick={markAll}>
-          <CheckCheck className="h-3.5 w-3.5 mr-1" />{t(lang, "markAllRead")}
-        </Button>
-        <Button variant="outline" size="sm" className="rounded-full text-xs" onClick={sendTest}>
-          <Send className="h-3.5 w-3.5 mr-1" />{t(lang, "sendTestAlert")}
-        </Button>
       </div>
 
       {!alerts ? (

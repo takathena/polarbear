@@ -341,25 +341,14 @@ export function EnergyFlow({ online, pvW, loadW, battW, soc, gridW }: FlowProps)
 
         {/* ===== node: matahari / PV ===== */}
         <g className={pvActive ? "" : "opacity-60"}>
-          <circle cx="104" cy="82" r="34" fill="color-mix(in oklab, var(--solar) 14%, var(--card))" stroke="color-mix(in oklab, var(--solar) 45%, transparent)" strokeWidth="1.4" />
-          <g transform="translate(104 82)" stroke="var(--solar)" strokeWidth="2.4" strokeLinecap="round" fill="none">
-            <circle r="8.5" fill="var(--solar)" stroke="none" />
-            <g className={pvActive ? "spin-slow" : ""}>
-              <path d="M0-17v4M0 13v4M-17 0h4M13 0h4M-12-12l3 3M9 9l3 3M12-12l-3 3M-9 9l-3 3" />
-            </g>
-          </g>
+          <image href="/flow/pv-sun.png" x="68" y="46" width="72" height="72" preserveAspectRatio="xMidYMid meet" />
           <text x="104" y="136" textAnchor="middle" fontSize="11" fontWeight="700" fill="var(--foreground)">PLTS</text>
           <text x="104" y="152" textAnchor="middle" fontSize="13" fontWeight="700" fill="var(--solar)" className="stat-num">{W(pvW)}</text>
         </g>
 
         {/* ===== node: baterai ===== */}
         <g className={battActive ? "" : "opacity-60"}>
-          <rect x="556" y="58" width="88" height="58" rx="16" fill="color-mix(in oklab, var(--grid) 12%, var(--card))" stroke="color-mix(in oklab, var(--grid) 42%, transparent)" strokeWidth="1.4" />
-          <g transform="translate(600 87)" stroke="var(--grid)" strokeWidth="2" fill="none" strokeLinecap="round">
-            <rect x="-13" y="-8" width="26" height="16" rx="3" />
-            <path d="M15-3v6" />
-            <path d="M-5-3h6v6h4" />
-          </g>
+          <image href="/flow/battery.png" x="577" y="49" width="46" height="76" preserveAspectRatio="xMidYMid meet" />
           <text x="600" y="136" textAnchor="middle" fontSize="11" fontWeight="700" fill="var(--foreground)">BATERAI · {Math.round(soc)}%</text>
           <text x="600" y="152" textAnchor="middle" fontSize="12" fontWeight="700" fill="var(--grid)" className="stat-num">
             {charging ? "↑ " : discharging ? "↓ " : ""}{W(battFlow)}

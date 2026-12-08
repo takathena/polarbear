@@ -53,6 +53,7 @@ pub async fn refresh_weather(state: &AppState, loc_key_str: &str) -> bool {
     let url = format!(
         "https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}\
          &daily=weather_code,temperature_2m_max,temperature_2m_min,cloud_cover_mean,precipitation_sum,wind_speed_10m_max,relative_humidity_2m_mean\
+         &hourly=temperature_2m,cloud_cover,precipitation\
          &past_days=1&forecast_days=7&timezone=auto"
     );
     let data: serde_json::Value = match state.http.get(&url).send().await {
@@ -124,6 +125,55 @@ pub async fn refresh_weather(state: &AppState, loc_key_str: &str) -> bool {
         .bind(payload["forecast"].as_bool().unwrap_or(false))
         .execute(&state.pool)
         .await;
+    }
+
+    // Per jam: strip "6 jam ke depan" dashboard. ponytail: hujan per jam pakai
+    // ambang 0.2 mm/jam (bukan 1 mm/hari di condition_of); upgrade bila perlu presisi.
+    if let Some(hourly) = data.get("hourly") {
+        let htime = hourly.get("time").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+        let harr = |key: &str| -> Vec<f64> {
+            hourly
+                .get(key)
+                .and_then(|v| v.as_array())
+                .map(|a| a.iter().map(|x| x.as_f64().unwrap_or(0.0)).collect())
+                .unwrap_or_default()
+        };
+        let htemp = harr("temperature_2m");
+        let hcloud = harr("cloud_cover");
+        let hprecip = harr("precipitation");
+        for (i, t) in htime.iter().enumerate() {
+            let Some(ts) = t.as_str() else { continue };
+            let c = hcloud.get(i).copied().unwrap_or(50.0);
+            let p = hprecip.get(i).copied().unwrap_or(0.0);
+            let cond = if p >= 0.2 && c > overcast_min {
+                "rain"
+            } else if c < clear_max {
+                "clear"
+            } else if c < (clear_max + overcast_min) / 2.0 + 10.0 {
+                "partly"
+            } else {
+                "cloudy"
+            };
+            let _ = sqlx::query(
+                "INSERT INTO weather_hourly (loc_key, hour_ts, temp_c, cloud_pct, precip_mm, condition, updated_at) \
+                 VALUES ($1,$2::timestamp,$3,$4,$5,$6,now()) \
+                 ON CONFLICT (loc_key, hour_ts) DO UPDATE SET \
+                   temp_c = EXCLUDED.temp_c, cloud_pct = EXCLUDED.cloud_pct, \
+                   precip_mm = EXCLUDED.precip_mm, condition = EXCLUDED.condition, updated_at = now()",
+            )
+            .bind(loc_key_str)
+            .bind(ts)
+            .bind(crate::util::js_round(htemp.get(i).copied().unwrap_or(0.0) * 10.0) / 10.0)
+            .bind(crate::util::js_round(c))
+            .bind(p)
+            .bind(cond)
+            .execute(&state.pool)
+            .await;
+        }
+        let _ = sqlx::query("DELETE FROM weather_hourly WHERE loc_key = $1 AND hour_ts < (now() AT TIME ZONE 'Asia/Jakarta') - interval '1 day'")
+            .bind(loc_key_str)
+            .execute(&state.pool)
+            .await;
     }
     true
 }

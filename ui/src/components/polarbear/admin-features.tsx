@@ -45,7 +45,7 @@ export function BusinessTab({ lang }: { lang: Lang }) {
         <Card><CardContent className="p-4">
           <div className="flex items-center gap-2 text-xs text-muted-foreground"><Wallet className="h-3.5 w-3.5" /> MRR {L(lang, "berjalan", "current")}</div>
           <div className="text-xl font-semibold">{fmtRp(stats.mrrNow)}</div>
-          <div className={`flex items-center gap-1 text-[11px] ${up ? "text-emerald-600 dark:text-emerald-400" : "text-red-600 dark:text-red-400"}`}>
+          <div className={`flex items-center gap-1 text-[11px] ${up ? "text-foreground dark:text-foreground" : "text-foreground dark:text-foreground"}`}>
             {up ? <TrendingUp className="h-3 w-3" /> : <TrendingDown className="h-3 w-3" />}
             {stats.growthPct === null ? "-" : `${up ? "+" : ""}${stats.growthPct.toFixed(0)}%`} {L(lang, "vs bulan lalu", "vs last month")}
           </div>
@@ -211,7 +211,7 @@ export function CouponsTab({ lang }: { lang: Lang }) {
                 <span className="flex items-center gap-2">
                   {!c.active && <Badge variant="outline">{L(lang, "nonaktif", "inactive")}</Badge>}
                   {c.active && (
-                    <Button size="sm" variant="ghost" className="h-7 rounded-full px-2 text-red-600"
+                    <Button size="sm" variant="ghost" className="h-7 rounded-full px-2 text-foreground"
                       onClick={async () => { await pbPost("/api/admin/coupons", { action: "disable", id: c.id }); load(); }}>
                       <Trash2 className="h-3 w-3" />
                     </Button>
@@ -384,8 +384,8 @@ export function AssistTab({ lang }: { lang: Lang }) {
             <Input className="rounded-xl h-9 pl-8 w-72" placeholder={L(lang, "Cari nama / email…", "Search name / email…")} value={search} onChange={(e) => setSearch(e.target.value)} />
           </div>
           {tempPw && (
-            <div className="space-y-1 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3">
-              <div className="text-[11px] font-semibold text-amber-700 dark:text-amber-400">
+            <div className="space-y-1 rounded-xl border border-foreground/40 bg-foreground/10 p-3">
+              <div className="text-[11px] font-semibold text-foreground dark:text-foreground">
                 {L(lang, `Password sementara untuk ${tempPw.email} — TAMPIL SEKALI:`, `Temporary password for ${tempPw.email} — SHOWN ONCE:`)}
               </div>
               <div className="flex items-center gap-2">
@@ -404,7 +404,7 @@ export function AssistTab({ lang }: { lang: Lang }) {
                   <span className="font-medium">{u.name}</span>
                   <span className="text-xs text-muted-foreground">{u.email}</span>
                   <Badge variant="outline" className="text-[10px]">{u.role}</Badge>
-                  {!u.isActive && <Badge variant="outline" className="text-[10px] text-red-600">{L(lang, "nonaktif", "inactive")}</Badge>}
+                  {!u.isActive && <Badge variant="outline" className="text-[10px] text-foreground">{L(lang, "nonaktif", "inactive")}</Badge>}
                   <span className="text-[11px] text-muted-foreground">{u.devices} device</span>
                 </span>
                 <span className="flex items-center gap-2">

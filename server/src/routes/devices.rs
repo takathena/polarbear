@@ -6,7 +6,7 @@ use crate::util::{current_jakarta_month, iso, jakarta_date, jakarta_hour_f32, ro
 use axum::Json;
 use axum::extract::State;
 use axum::http::HeaderMap;
-use chrono::{Datelike, Duration, Timelike, Utc};
+use chrono::{Datelike, Duration, NaiveDateTime, Timelike, Utc};
 use serde_json::{json, Value};
 use sqlx::Row;
 
@@ -283,8 +283,29 @@ pub async fn dashboard(
         })
         .collect();
 
+    // 8b) dailyYear — 366 hari terakhir untuk dropdown rentang 30 hari sampai 1 tahun di dashboard.
+    let daily_year_rows: Vec<(String, f64, f64, f64, f64, f64, f64)> = sqlx::query_as(
+        "SELECT to_char(day, 'YYYY-MM-DD'), pv_kwh, load_kwh, hemat_kwh, batt_charge_kwh, batt_discharge_kwh, grid_import_kwh \
+         FROM daily_energy WHERE device_id = $1 ORDER BY day DESC LIMIT 366",
+    )
+    .bind(&device_id)
+    .fetch_all(&state.pool)
+    .await?;
+    let daily_year: Vec<Value> = daily_year_rows
+        .iter()
+        .rev()
+        .map(|d| {
+            json!({
+                "day": d.0, "pvKwh": round2(d.1), "loadKwh": round2(d.2), "hematKwh": round2(d.3),
+                "battChargeKwh": round2(d.4), "battDischargeKwh": round2(d.5), "gridImportKwh": round2(d.6),
+            })
+        })
+        .collect();
+
     // 9) cuaca per lokasi device (F-8)
     let mut weather: Vec<Value> = vec![];
+    let mut weather_hourly: Vec<Value> = vec![];
+    let mut weather_tomorrow_hourly: Vec<Value> = vec![];
     if let (Some(_lat), Some(_lon), Some(lk)) = (device.lat, device.lon, &device.loc_key) {
         let rows: Vec<(String, f64, String, f64, f64, f64, f64, bool)> = sqlx::query_as(
             "SELECT day, cloud_pct, condition, temp_min_c, temp_max_c, humidity, precip_mm, forecast \
@@ -301,6 +322,46 @@ pub async fn dashboard(
                     "day": w.0, "cloudPct": w.1, "condition": w.2,
                     "tempMinC": w.3, "tempMaxC": w.4, "humidity": w.5,
                     "precipMm": w.6, "forecast": w.7,
+                })
+            })
+            .collect();
+
+        // Per jam: jam ini + 6 jam ke depan (strip cuaca dashboard). Kosong sampai
+        // job cuaca (:07) pertama setelah migrasi 0008.
+        let hourly_rows: Vec<(NaiveDateTime, f64, f64, f64, String)> = sqlx::query_as(
+            "SELECT hour_ts, temp_c, cloud_pct, precip_mm, condition FROM weather_hourly \
+             WHERE loc_key = $1 AND hour_ts >= date_trunc('hour', now() AT TIME ZONE 'Asia/Jakarta') \
+             ORDER BY hour_ts ASC LIMIT 7",
+        )
+        .bind(lk)
+        .fetch_all(&state.pool)
+        .await?;
+        weather_hourly = hourly_rows
+            .into_iter()
+            .map(|w| {
+                json!({
+                    "ts": w.0.format("%Y-%m-%dT%H:%M:%S").to_string(),
+                    "tempC": w.1, "cloudPct": w.2, "precipMm": w.3, "condition": w.4,
+                })
+            })
+            .collect();
+
+        // Per jam 3 hari ke depan penuh: jam hujan/cerah akurat per hari.
+        let tomorrow_rows: Vec<(NaiveDateTime, f64, f64, f64, String)> = sqlx::query_as(
+            "SELECT hour_ts, temp_c, cloud_pct, precip_mm, condition FROM weather_hourly \
+             WHERE loc_key = $1 AND hour_ts >= ($2::date + 1)::timestamp \
+             AND hour_ts < ($2::date + 4)::timestamp ORDER BY hour_ts ASC LIMIT 72",
+        )
+        .bind(lk)
+        .bind(&today_str)
+        .fetch_all(&state.pool)
+        .await?;
+        weather_tomorrow_hourly = tomorrow_rows
+            .into_iter()
+            .map(|w| {
+                json!({
+                    "ts": w.0.format("%Y-%m-%dT%H:%M:%S").to_string(),
+                    "tempC": w.1, "cloudPct": w.2, "precipMm": w.3, "condition": w.4,
                 })
             })
             .collect();
@@ -350,7 +411,11 @@ pub async fn dashboard(
             "socAvg": round2(h.4),
         })).collect::<Vec<_>>(),
         "daily30": daily30,
+        "dailyYear": daily_year,
         "weather": weather,
+        "weatherHourly": weather_hourly,
+        "weatherTomorrowHourly": weather_tomorrow_hourly.clone(),
+        "weatherAheadHourly": weather_tomorrow_hourly,
         "pendingCommands": pending_commands.iter().map(|c| json!({
             "id": c.0, "reg": c.1, "value": c.2, "label": c.3,
         })).collect::<Vec<_>>(),

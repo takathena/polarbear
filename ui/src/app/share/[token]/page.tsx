@@ -68,7 +68,7 @@ export default function SharePage({ params }: { params: Promise<{ token: string 
                 </p>
               </div>
               <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
-                <span className={`h-2 w-2 rounded-full ${data.device.status === "online" ? "bg-emerald-500" : "bg-muted-foreground/40"}`} />
+                <span className={`h-2 w-2 rounded-full ${data.device.status === "online" ? "bg-foreground" : "bg-muted-foreground/40"}`} />
                 diperbarui {fmtClock(data.generatedAt)} · 30 dtk
               </div>
             </div>

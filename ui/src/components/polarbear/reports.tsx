@@ -28,12 +28,20 @@ export function ReportsView({ lang }: { lang: Lang }) {
   const { selectedDeviceId, session, refreshTick } = useStore();
   const [data, setData] = useState<ReportData | null>(null);
   const [month, setMonth] = useState<string>("");
+  const [wxFilter, setWxFilter] = useState<string | null>(null);
 
   useEffect(() => {
     if (!selectedDeviceId) return;
     const url = `/api/reports?deviceId=${selectedDeviceId}${month ? `&month=${month}` : ""}`;
     pbGet<ReportData>(url).then(setData).catch(() => setData(null));
   }, [selectedDeviceId, month, refreshTick]);
+
+  // Scroll ke hari cocok pertama saat filter cuaca dipilih.
+  useEffect(() => {
+    if (!wxFilter || !data) return;
+    const first = data.daily.find((d) => conditionIconKey(d.weatherCondition) === wxFilter);
+    if (first) document.getElementById(`wx-day-${first.day}`)?.scrollIntoView({ block: "center" });
+  }, [wxFilter, data]);
 
   const csv = useMemo(() => {
     if (!data) return "";
@@ -81,7 +89,7 @@ export function ReportsView({ lang }: { lang: Lang }) {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <Select value={data.month} onValueChange={setMonth}>
+        <Select value={data.month} onValueChange={(m) => { setMonth(m); setWxFilter(null); }}>
           <SelectTrigger className="h-9 w-44 rounded-full text-sm">
             <SelectValue />
           </SelectTrigger>
@@ -93,14 +101,16 @@ export function ReportsView({ lang }: { lang: Lang }) {
             ))}
           </SelectContent>
         </Select>
-        <Button variant="outline" size="sm" className="rounded-full text-xs" onClick={exportCsv} disabled={!data.daily.length}>
-          <Download className="h-3.5 w-3.5 mr-1" />{t(lang, "exportCsv")}
-        </Button>
-        <Button variant="outline" size="sm" className="rounded-full text-xs"
-          onClick={() => window.open(`/report?deviceId=${selectedDeviceId}&month=${data.month}`, "_blank")}
-          disabled={!data.daily.length}>
-          <Printer className="h-3.5 w-3.5 mr-1" />{lang === "id" ? "Cetak PDF" : "Print PDF"}
-        </Button>
+        <div className="ml-auto flex items-center gap-2">
+          <Button variant="outline" size="sm" className="rounded-full text-xs" onClick={exportCsv} disabled={!data.daily.length}>
+            <Download className="h-3.5 w-3.5 mr-1" />{t(lang, "exportCsv")}
+          </Button>
+          <Button variant="outline" size="sm" className="rounded-full text-xs"
+            onClick={() => window.open(`/report?deviceId=${selectedDeviceId}&month=${data.month}`, "_blank")}
+            disabled={!data.daily.length}>
+            <Printer className="h-3.5 w-3.5 mr-1" />{lang === "id" ? "Cetak PDF" : "Print PDF"}
+          </Button>
+        </div>
       </div>
 
       {data.daily.length === 0 ? (
@@ -110,48 +120,45 @@ export function ReportsView({ lang }: { lang: Lang }) {
         </div>
       ) : (
         <>
-          {/* hero summary */}
-          <div className="pb-card overflow-hidden p-4 md:p-5">
-            <div className="flex flex-wrap items-center justify-between gap-5">
-              <div className="min-w-0">
-                <div className="eyebrow flex items-center gap-1.5"><Sparkles className="h-3 w-3" />{lang === "id" ? "Ringkasan bulan" : "Monthly summary"}</div>
-                <div className="mt-1.5 flex flex-wrap items-baseline gap-x-2 gap-y-1">
-                  <span className="stat-num text-4xl font-bold tracking-tight text-gradient">{fmtKwh2(T.hematKwh)}</span>
-                  <span className="text-base font-medium text-muted-foreground">kWh {lang === "id" ? "dihemat" : "saved"}</span>
-                  <span className="rounded-full bg-emerald-500/10 px-2.5 py-1 text-sm font-semibold text-emerald-400">≈ {fmtRp(T.hematRp)}</span>
-                </div>
-                <p className="mt-1 max-w-md text-[11px] text-muted-foreground">
-                  {lang === "id"
-                    ? `PLTS menutup ${selfSufficiency.toFixed(0)}% kebutuhan listrik bulan ini. Sisa ${fmtKwh(T.gridImportKwh)} kWh masih dari PLN.`
-                    : `Solar covered ${selfSufficiency.toFixed(0)}% of this month's demand. ${fmtKwh(T.gridImportKwh)} kWh still came from the grid.`}
-                </p>
+          {/* hero summary + kemandirian + energi bersih (card terpisah, layout sketsa) */}
+          <div className="grid gap-3 lg:grid-cols-4">
+            <div className="pb-card overflow-hidden p-4 md:p-5 lg:col-span-2">
+              <div className="eyebrow flex items-center gap-1.5"><Sparkles className="h-3 w-3" />{lang === "id" ? "Ringkasan bulan" : "Monthly summary"}</div>
+              <div className="mt-1.5 flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                <span className="stat-num text-4xl font-bold tracking-tight text-gradient">{fmtKwh2(T.hematKwh)}</span>
+                <span className="text-base font-medium text-muted-foreground">kWh {lang === "id" ? "dihemat" : "saved"}</span>
+                <span className="rounded-full bg-foreground/10 px-2.5 py-1 text-sm font-semibold text-foreground">≈ {fmtRp(T.hematRp)}</span>
               </div>
-              <div className="grid w-full max-w-xs grid-cols-2 gap-2">
-                <div className="rounded-xl border border-border/60 bg-muted/25 p-2.5">
-                  <div className="flex items-center gap-1 text-[10px] text-muted-foreground"><Gauge className="h-3 w-3" />{lang === "id" ? "Kemandirian" : "Independence"}</div>
-                  <div className="stat-num mt-0.5 text-lg font-bold text-energy">{selfSufficiency.toFixed(0)}%</div>
-                  <Meter pct={selfSufficiency} color="var(--energy)" height={5} />
-                </div>
-                <div className="rounded-xl border border-border/60 bg-muted/25 p-2.5">
-                  <div className="flex items-center gap-1 text-[10px] text-muted-foreground"><Leaf className="h-3 w-3" />{lang === "id" ? "Energi bersih" : "Clean energy"}</div>
-                  <div className="stat-num mt-0.5 text-lg font-bold" style={{ color: "var(--solar)" }}>{fmtKwh(T.pvKwh)}</div>
-                  <div className="text-[9px] text-muted-foreground">kWh PV</div>
-                </div>
-              </div>
+              <p className="mt-1 max-w-md text-[11px] text-muted-foreground">
+                {lang === "id"
+                  ? `PLTS menutup ${selfSufficiency.toFixed(0)}% kebutuhan listrik bulan ini. Sisa ${fmtKwh(T.gridImportKwh)} kWh masih dari PLN.`
+                  : `Solar covered ${selfSufficiency.toFixed(0)}% of this month's demand. ${fmtKwh(T.gridImportKwh)} kWh still came from the grid.`}
+              </p>
+            </div>
+            <div className="pb-card flex flex-col justify-center p-4 md:p-5">
+              <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground"><Gauge className="h-3.5 w-3.5" />{lang === "id" ? "Kemandirian" : "Independence"}</div>
+              <div className="stat-num mt-2 text-3xl font-bold leading-none text-energy">{selfSufficiency.toFixed(0)}%</div>
+              <div className="mt-2 text-[11px] text-muted-foreground">PLN {fmtKwh(T.gridImportKwh)} kWh</div>
+              <div className="mt-3"><Meter pct={selfSufficiency} color="var(--energy)" height={6} /></div>
+            </div>
+            <div className="pb-card flex flex-col justify-center p-4 md:p-5">
+              <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground"><Leaf className="h-3.5 w-3.5" />{lang === "id" ? "Energi bersih" : "Clean energy"}</div>
+              <div className="stat-num mt-2 flex items-baseline gap-1.5 text-3xl font-bold leading-none" style={{ color: "var(--solar)" }}>{fmtKwh(T.pvKwh)}<span className="text-xs font-normal text-muted-foreground">kWh</span></div>
+              <div className="mt-2 text-[11px] text-muted-foreground">{lang === "id" ? "Total PV bulan ini" : "Total PV this month"}</div>
             </div>
           </div>
 
-          {/* totals */}
+          {/* totals: 5 sumber + hemat */}
           <div className="grid gap-3 grid-cols-2 md:grid-cols-3 xl:grid-cols-6">
             {rows.map((r) => (
-              <div key={r.label} className="pb-card p-3.5">
+              <div key={r.label} className="pb-card flex min-h-[92px] flex-col justify-center p-4">
                 <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
                   <span style={{ color: r.tone }}>{r.icon}</span>{r.label}
                 </div>
                 <div className="stat-num mt-1 text-[22px] font-semibold leading-tight">{fmtKwh(r.kwh)}<span className="text-xs font-normal text-muted-foreground"> kWh</span></div>
               </div>
             ))}
-            <div className="pb-card border-energy/30 p-3.5">
+            <div className="pb-card flex min-h-[92px] flex-col justify-center border-energy/30 p-4">
               <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground"><TrendingUp className="h-3.5 w-3.5 text-energy" />{t(lang, "hemat")}</div>
               <div className="stat-num mt-1 flex flex-wrap items-baseline gap-x-1.5 text-[22px] font-semibold leading-tight text-energy">{fmtKwh2(T.hematKwh)}<span className="text-xs font-normal text-muted-foreground">kWh</span><span className="text-[11px] font-normal text-muted-foreground">≈ {fmtRp(T.hematRp)}</span></div>
             </div>
@@ -179,12 +186,22 @@ export function ReportsView({ lang }: { lang: Lang }) {
           {/* weather mix */}
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">{lang === "id" ? "Cuaca bulan ini" : "Weather this month"}:</span>
-            {data.weatherMix.map((w) => (
-              <span key={w.condition} className="inline-flex items-center gap-1.5 rounded-full border border-border/60 bg-muted/25 px-3 py-1 text-xs">
-                <WxIcon cond={conditionIconKey(w.condition)} size={3} />
-                {wxLabel(lang, w.condition)} · {w.days} {lang === "id" ? "hari" : "days"}
-              </span>
-            ))}
+            {data.weatherMix.map((w) => {
+              const key = conditionIconKey(w.condition);
+              const active = wxFilter === key;
+              return (
+                <button
+                  key={w.condition}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setWxFilter(active ? null : key)}
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--solar)] ${active ? "border-energy/60 bg-energy/15 font-semibold text-foreground ring-1 ring-energy/50" : "border-border/60 bg-muted/25 hover:bg-muted/50"}`}
+                >
+                  <WxIcon cond={key} size={3} />
+                  {wxLabel(lang, w.condition)} · {w.days} {lang === "id" ? "hari" : "days"}
+                </button>
+              );
+            })}
           </div>
 
           {/* daily table */}
@@ -207,7 +224,11 @@ export function ReportsView({ lang }: { lang: Lang }) {
                   </thead>
                   <tbody>
                     {data.daily.map((d) => (
-                      <tr key={d.day} className="border-b border-border/60 hover:bg-muted/40">
+                      <tr
+                        key={d.day}
+                        id={`wx-day-${d.day}`}
+                        className={`border-b border-border/60 transition hover:bg-muted/40 ${wxFilter && conditionIconKey(d.weatherCondition) === wxFilter ? "bg-energy/15" : wxFilter ? "opacity-35" : ""}`}
+                      >
                         <td className="px-4 py-2 font-medium">{d.day.slice(8)}/{d.day.slice(5, 7)}</td>
                         <td className="px-3 py-2 text-right tabular-nums">{fmtKwh(d.pvKwh)}</td>
                         <td className="px-3 py-2 text-right tabular-nums">{fmtKwh(d.loadKwh)}</td>
