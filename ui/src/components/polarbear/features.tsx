@@ -337,6 +337,9 @@ function badgeProgress(code: string, data: GoalsData, lang: Lang): { pct: number
   return null;
 }
 
+type BurstPiece = { id: number; tx: number; ty: number; rot: number; color: string; size: number; dur: number; delay: number };
+type FlameDrop = { id: number; left: number; tx: number; ty: number; rot: number; size: number; dur: number; delay: number; color: string };
+
 export function ProgressView({ lang }: { lang: Lang }) {
   const { selectedDeviceId, bumpRefresh } = useStore();
   const [data, setData] = useState<GoalsData | null>(null);
@@ -348,7 +351,7 @@ export function ProgressView({ lang }: { lang: Lang }) {
   const [selMonth, setSelMonth] = useState<string | null>(null);
   const [yearData, setYearData] = useState<YearData | null>(null);
   const [dispStreak, setDispStreak] = useState(0);
-  const [burst, setBurst] = useState<{ k: number; x: number; y: number } | null>(null);
+  const [burst, setBurst] = useState<{ k: number; x: number; y: number; pieces: BurstPiece[]; rain: FlameDrop[] } | null>(null);
 
   const load = useCallback(() => {
     if (!selectedDeviceId) return;
@@ -407,28 +410,51 @@ export function ProgressView({ lang }: { lang: Lang }) {
 
   useEffect(() => {
     if (!data) return;
-    setBurst({ k: 1, x: -1, y: -1 });
+    setBurst(makeBurst(1, -1, -1, 320, false));
     return runCountUp(data.streak);
   }, [data?.streak, runCountUp]);
+
+  // Pola ledakan acak penuh setiap klik: arah, jarak, ukuran, rotasi, warna, dan jeda
+  // semuanya diundi ulang, ditambah hujan logo api yang jatuh dari atas kartu ke bawah.
+  const BURST_COLORS = ["#ffffff", "#fde68a", "#fbbf24", "#fff7ed", "#f59e0b"];
+  const pickColor = () => BURST_COLORS[Math.floor(Math.random() * BURST_COLORS.length)];
+  const makeBurst = (k: number, x: number, y: number, cardH: number, withRain: boolean) => ({
+    k, x, y,
+    pieces: Array.from({ length: 24 }, (_, i) => {
+      const ang = Math.random() * Math.PI * 2;
+      const dist = 40 + Math.random() * 90;
+      return {
+        id: i,
+        tx: Math.cos(ang) * dist,
+        ty: Math.sin(ang) * dist - 16,
+        rot: Math.random() * 360 - 180,
+        color: pickColor(),
+        size: 5 + Math.random() * 6,
+        dur: 0.75 + Math.random() * 0.55,
+        delay: Math.random() * 0.08,
+      };
+    }),
+    rain: withRain
+      ? Array.from({ length: 18 }, (_, i) => ({
+          id: i,
+          left: 4 + Math.random() * 92,
+          tx: Math.random() * 80 - 40,
+          ty: cardH + 80,
+          rot: Math.random() * 90 - 45,
+          size: 13 + Math.random() * 11,
+          dur: 0.9 + Math.random() * 0.9,
+          delay: Math.random() * 0.4,
+          color: pickColor(),
+        }))
+      : [],
+  });
 
   const replayStreak = (e: React.MouseEvent<HTMLDivElement>) => {
     if (!data) return;
     const r = e.currentTarget.getBoundingClientRect();
-    setBurst((b) => ({ k: (b?.k ?? 0) + 1, x: e.clientX - r.left, y: e.clientY - r.top }));
+    setBurst((b) => makeBurst((b?.k ?? 0) + 1, e.clientX - r.left, e.clientY - r.top, r.height, true));
     runCountUp(data.streak);
   };
-
-  const confettiPieces = !burst ? [] : Array.from({ length: 16 }, (_, i) => {
-    const ang = (i / 16) * Math.PI * 2 + burst.k * 0.7;
-    const dist = 44 + ((i * 37 + burst.k * 13) % 30);
-    return {
-      id: i,
-      tx: Math.cos(ang) * dist,
-      ty: Math.sin(ang) * dist - 14,
-      rot: ((i * 67) % 260) - 130,
-      color: ["#ffffff", "#fde68a", "#fbbf24", "#fff7ed"][i % 4],
-    };
-  });
 
   // Kalender streak: bangun grid satu bulan penuh (hari tanpa baris data = belum ada data).
   const calByDay = new Map((data?.days ?? []).map((d) => [d.day, d]));
@@ -489,13 +515,23 @@ export function ProgressView({ lang }: { lang: Lang }) {
               onClick={replayStreak}
             >
               <span aria-hidden className="pointer-events-none absolute -top-16 left-1/2 h-44 w-44 -translate-x-1/2 rounded-full bg-white/35 blur-3xl" />
-              {burst && confettiPieces.map((p) => (
+              {burst && burst.pieces.map((p) => (
                 <span
-                  key={`${burst.k}-${p.id}`}
+                  key={`b${burst.k}-${p.id}`}
                   aria-hidden
-                  className="animate-confetti-fly pointer-events-none absolute h-2 w-2 rounded-[2px]"
-                  style={{ left: burst.x >= 0 ? burst.x : "50%", top: burst.y >= 0 ? burst.y : "38%", backgroundColor: p.color, "--tx": `${p.tx}px`, "--ty": `${p.ty}px`, "--rot": `${p.rot}deg` } as React.CSSProperties}
+                  className="animate-confetti-fly pointer-events-none absolute rounded-[2px]"
+                  style={{ left: burst.x >= 0 ? burst.x : "50%", top: burst.y >= 0 ? burst.y : "38%", width: p.size, height: p.size, backgroundColor: p.color, animationDuration: `${p.dur}s`, animationDelay: `${p.delay}s`, "--tx": `${p.tx}px`, "--ty": `${p.ty}px`, "--rot": `${p.rot}deg` } as React.CSSProperties}
                 />
+              ))}
+              {burst && burst.rain.map((f) => (
+                <span
+                  key={`f${burst.k}-${f.id}`}
+                  aria-hidden
+                  className="animate-confetti-fly pointer-events-none absolute top-[-16px]"
+                  style={{ left: `${f.left}%`, animationDuration: `${f.dur}s`, animationDelay: `${f.delay}s`, "--tx": `${f.tx}px`, "--ty": `${f.ty}px`, "--rot": `${f.rot}deg` } as React.CSSProperties}
+                >
+                  <Flame style={{ width: f.size, height: f.size, color: f.color }} />
+                </span>
               ))}
               <CardContent className="relative flex h-full flex-col items-center justify-center gap-1.5 p-5 text-center">
                 <span className="relative grid h-16 w-16 place-items-center">
