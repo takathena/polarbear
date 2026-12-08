@@ -435,12 +435,15 @@ export function ProgressView({ lang }: { lang: Lang }) {
     }),
   });
 
-  const lastBurstAt = useRef(0);
+  const [burstLocked, setBurstLocked] = useState(false);
+  const burstTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (burstTimer.current) clearTimeout(burstTimer.current); }, []);
   const replayStreak = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (!data) return;
-    // Anti-spam: abaikan klik beruntun terlalu cepat.
-    if (Date.now() - lastBurstAt.current < 2200) return;
-    lastBurstAt.current = Date.now();
+    if (!data || burstLocked) return;
+    // Anti-spam: kunci klik selama 4 detik sampai efek selesai dan reda.
+    setBurstLocked(true);
+    if (burstTimer.current) clearTimeout(burstTimer.current);
+    burstTimer.current = setTimeout(() => setBurstLocked(false), 4000);
     const r = e.currentTarget.getBoundingClientRect();
     setBurst((b) => makeBurst((b?.k ?? 0) + 1, e.clientX - r.left, e.clientY - r.top));
     runCountUp(data.streak);
@@ -500,7 +503,7 @@ export function ProgressView({ lang }: { lang: Lang }) {
           <div className="flex flex-col gap-4 md:col-span-2">
           <div className="grid gap-4 md:grid-cols-2">
             <Card
-              className="animate-streak-pop group relative cursor-pointer overflow-hidden border-0 text-white shadow-lg"
+              className={`animate-streak-pop group relative ${burstLocked ? "cursor-default" : "cursor-pointer"} overflow-hidden border-0 text-white shadow-lg`}
               style={{ backgroundImage: "linear-gradient(to bottom, #ffa53a 0%, #f97b16 55%, #ef5d0a 100%)" }}
               onClick={replayStreak}
             >
