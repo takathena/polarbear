@@ -227,7 +227,7 @@ export function CompareView({ lang }: { lang: Lang }) {
                   className={`pb-card group relative overflow-hidden p-4 text-left transition-all ${m === metric ? "ring-1 ring-energy/50" : ""}`}
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
+                    <div className="flex min-w-0 flex-col justify-center self-stretch">
                       <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
                         <span className="h-1.5 w-1.5 rounded-full" style={{ background: tone }} />{label}
                       </div>
