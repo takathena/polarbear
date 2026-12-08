@@ -740,7 +740,6 @@ export function DevicesView({ lang }: { lang: Lang }) {
                     />
                   ) : (
                     <div className="flex h-full items-center justify-center p-3">
-                      <span aria-hidden className="pointer-events-none absolute -right-8 -top-8 h-28 w-28 rounded-full bg-white/25 blur-2xl" />
                       <div className={`relative w-full max-w-[110px] ${isOnline ? "" : "opacity-60 saturate-50"}`}>
                         <InverterArt soc={d.latest?.soc ?? 0} online={isOnline} />
                       </div>

@@ -224,7 +224,7 @@ function SidebarInner({ onNavigate }: { onNavigate?: () => void }) {
 
 export function Sidebar() {
   return (
-    <aside className="sticky top-0 hidden h-screen w-[258px] shrink-0 border-r border-border/60 bg-sidebar/80 backdrop-blur-xl lg:flex lg:flex-col">
+    <aside className="sticky top-0 hidden h-screen w-[258px] shrink-0 border-r border-border/60 bg-sidebar lg:flex lg:flex-col">
       <SidebarInner />
     </aside>
   );
@@ -246,7 +246,7 @@ export function Topbar({ title }: { title: string }) {
   }, []);
 
   return (
-    <header className="sticky top-0 z-30 flex h-16 items-center gap-2 border-b border-border/60 bg-background/70 px-3 backdrop-blur-xl md:px-6">
+    <header className="sticky top-0 z-30 flex h-16 items-center gap-2 border-b border-border/60 bg-background px-3 md:px-6">
       <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
         <SheetTrigger asChild>
           <Button variant="ghost" size="icon" className="rounded-full lg:hidden" aria-label="Menu">

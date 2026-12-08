@@ -105,48 +105,48 @@
 }
 
 .dark {
-  --background: #071321;
-  --foreground: #e8f1f8;
-  --card: #0c1d2f;
-  --card-foreground: #e8f1f8;
-  --popover: #0c1d2f;
-  --popover-foreground: #e8f1f8;
+  --background: #191c1e;          /* abu gelap netral */
+  --foreground: #ececec;
+  --card: #232628;
+  --card-foreground: #ececec;
+  --popover: #232628;
+  --popover-foreground: #ececec;
   --primary: #38bdf8;
-  --primary-foreground: #082f49;
-  --secondary: #13293f;
-  --secondary-foreground: #cfe3f5;
-  --muted: #122539;
-  --muted-foreground: #8ba3ba;
-  --accent: #0d2f4a;
-  --accent-foreground: #bae6fd;
+  --primary-foreground: #10222e;
+  --secondary: #2e3234;
+  --secondary-foreground: #e2e5e6;
+  --muted: #2a2e30;
+  --muted-foreground: #a8adb0;
+  --accent: #33383b;
+  --accent-foreground: #ececec;
   --destructive: #f87171;
-  --border: oklch(1 0 0 / 9%);
-  --input: oklch(1 0 0 / 12%);
+  --border: oklch(1 0 0 / 12%);
+  --input: oklch(1 0 0 / 14%);
   --ring: #38bdf8;
 
   --solar: #fbbf24;
-  --energy: #94a3b8;
+  --energy: #a8b0b5;
   --battery: #2dd4bf;
-  --grid: #a78bfa;
-  --surface: rgb(12 29 47 / 0.55);
+  --grid: #b3a1fc;
+  --surface: rgb(35 38 40 / 0.6);
 
   --ice: #7dd3fc;
   --ice-strong: #38bdf8;
   --ice-deep: #0284c7;
 
   --chart-1: #fbbf24;
-  --chart-2: #94a3b8;
+  --chart-2: #a8b0b5;
   --chart-3: #2dd4bf;
-  --chart-4: #a78bfa;
+  --chart-4: #b3a1fc;
   --chart-5: #fb7185;
 
-  --sidebar: #0a1a2b;
-  --sidebar-foreground: #dbe7f3;
+  --sidebar: #151719;
+  --sidebar-foreground: #e2e5e6;
   --sidebar-primary: #38bdf8;
-  --sidebar-primary-foreground: #082f49;
-  --sidebar-accent: #13293f;
-  --sidebar-accent-foreground: #dbe7f3;
-  --sidebar-border: oklch(1 0 0 / 8%);
+  --sidebar-primary-foreground: #10222e;
+  --sidebar-accent: #26292c;
+  --sidebar-accent-foreground: #e2e5e6;
+  --sidebar-border: oklch(1 0 0 / 10%);
   --sidebar-ring: #38bdf8;
 }
 
@@ -197,8 +197,7 @@
 
 /* ---------- surfaces ---------- */
 .glass {
-  background: color-mix(in oklab, var(--card) 82%, transparent);
-  backdrop-filter: blur(14px) saturate(1.15);
+  background: color-mix(in oklab, var(--card) 94%, transparent);
   border: 1px solid color-mix(in oklab, var(--foreground) 8%, transparent);
 }
 .dark .glass {
@@ -228,7 +227,6 @@
   border-radius: var(--radius-2xl);
   border: 1px solid color-mix(in oklab, var(--foreground) 8%, transparent);
   background: color-mix(in oklab, var(--card) 90%, transparent);
-  backdrop-filter: blur(14px);
   transition: border-color 0.25s, box-shadow 0.25s, transform 0.25s;
 }
 .dark [data-slot="card"] {

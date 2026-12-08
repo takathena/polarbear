@@ -62,8 +62,6 @@ function LoginScreen({ lang }: { lang: Lang }) {
   return (
     <div className="relative min-h-screen overflow-hidden">
       <div className="pointer-events-none absolute inset-0" aria-hidden>
-        <div className="absolute -left-32 -top-40 h-[32rem] w-[32rem] rounded-full bg-solar/20 blur-[120px]" />
-        <div className="absolute -bottom-40 right-1/4 h-[28rem] w-[28rem] rounded-full bg-energy/15 blur-[120px]" />
       </div>
 
       <div className="relative mx-auto grid min-h-screen w-full max-w-7xl items-center gap-10 px-5 py-8 lg:grid-cols-[1.1fr_minmax(400px,0.9fr)] lg:px-10">
@@ -92,7 +90,7 @@ function LoginScreen({ lang }: { lang: Lang }) {
               : "Track solar production, battery state, home load, and savings in real time. Control your inverter from anywhere — without a clunky factory app."}
           </p>
 
-          <div className="mt-8 rounded-3xl border border-border/60 bg-card/40 p-2 backdrop-blur-sm">
+          <div className="mt-8 rounded-3xl border border-border/60 bg-card/90 p-2">
             <EnergyFlow online pvW={3240} loadW={780} battW={-1460} soc={78} gridW={0} />
           </div>
 

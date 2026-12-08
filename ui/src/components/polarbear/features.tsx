@@ -532,7 +532,6 @@ export function ProgressView({ lang }: { lang: Lang }) {
               style={{ backgroundImage: "linear-gradient(160deg,#0284c7 0%,#0369a1 55%,#0c4a6e 100%)" }}
               onClick={replayStreak}
             >
-              <span aria-hidden className="pointer-events-none absolute -top-16 left-1/2 h-44 w-44 -translate-x-1/2 rounded-full bg-white/50 blur-3xl" />
               {burst && burst.pieces.map((p) => (
                 <span
                   key={`b${burst.k}-${p.id}`}
