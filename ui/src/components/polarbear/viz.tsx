@@ -369,10 +369,7 @@ export function EnergyFlow({ online, pvW, loadW, battW, soc, gridW }: FlowProps)
         {/* ===== node: PLN ===== */}
         <g className={gridActive ? "" : "opacity-60"}>
           <rect x="60" y="232" width="88" height="58" rx="16" fill="color-mix(in oklab, var(--battery) 10%, var(--card))" stroke="color-mix(in oklab, var(--battery) 35%, transparent)" strokeWidth="1.4" />
-          <g transform="translate(104 261)" stroke="var(--battery)" strokeWidth="2" fill="none" strokeLinecap="round">
-            <path d="M0-11 10 11H-10L0-11Z" />
-            <path d="M-6 3h12M-3 8h6" />
-          </g>
+          <image href="/flow/grid-tower.png" x="78" y="224" width="52" height="70" preserveAspectRatio="xMidYMid meet" style={{ filter: "brightness(1.55)" }} />
           <text x="104" y="310" textAnchor="middle" fontSize="11" fontWeight="700" fill="var(--foreground)">PLN</text>
           <text x="104" y="326" textAnchor="middle" fontSize="12" fontWeight="700" fill="var(--battery)" className="stat-num">
             {gridW > 5 ? W(gridW) : "0 W"}
@@ -383,10 +380,7 @@ export function EnergyFlow({ online, pvW, loadW, battW, soc, gridW }: FlowProps)
         <g>
           <circle cx="363" cy="170" r="60" fill="none" stroke="color-mix(in oklab, var(--energy) 28%, transparent)" strokeWidth="1.4" strokeDasharray="4 6" className={online ? "spin-slow" : ""} />
           <circle cx="363" cy="170" r="48" fill="color-mix(in oklab, var(--energy) 12%, var(--card))" stroke="color-mix(in oklab, var(--energy) 50%, transparent)" strokeWidth="1.6" />
-          <g transform="translate(363 170)" stroke="var(--energy)" strokeWidth="2.2" fill="none" strokeLinecap="round" strokeLinejoin="round">
-            <rect x="-15" y="-11" width="30" height="22" rx="4" />
-            <path d="M-7 0h4l3-6 4 12 3-6h4" />
-          </g>
+          <image href="/flow/inverter.png" x="331" y="128" width="64" height="84" preserveAspectRatio="xMidYMid meet" />
           <text x="363" y="242" textAnchor="middle" fontSize="10.5" fontWeight="700" letterSpacing="1.6" fill="var(--muted-foreground)">INVERTER</text>
           <text x="363" y="258" textAnchor="middle" fontSize="11" fontWeight="700" fill={online ? "var(--energy)" : "var(--muted-foreground)"}>
             {online ? "● ONLINE" : "○ OFFLINE"}
