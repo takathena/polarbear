@@ -231,18 +231,15 @@ export function CompareView({ lang }: { lang: Lang }) {
                       <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
                         <span className="h-1.5 w-1.5 rounded-full" style={{ background: tone }} />{label}
                       </div>
-                      <div className="stat-num mt-1.5 text-2xl font-bold leading-none" style={{ color: tone }}>{fmtKwh(nowV)}<span className="ml-1 text-xs font-medium text-muted-foreground">kWh</span></div>
+                      <div className="stat-num mt-1.5 text-[32px] font-bold leading-none" style={{ color: tone }}>{fmtKwh(nowV)}<span className="ml-1 text-xs font-medium text-muted-foreground">kWh</span></div>
                       <div className="mt-1 text-[11px] text-muted-foreground">{L(lang, "vs", "vs")} {fmtKwh(prevV)} kWh</div>
                     </div>
                     <div className="shrink-0 opacity-90 transition-opacity group-hover:opacity-100">
                       <Sparkline data={series} color={tone} width={84} height={38} />
                     </div>
                   </div>
-                  <div className="mt-3 flex items-center justify-between">
+                  <div className="mt-3 flex items-center justify-end">
                     {pctChip(pctV)}
-                    <span className="text-[10px] font-medium text-muted-foreground">
-                      {m === metric ? L(lang, "sedang ditampilkan", "shown in chart") : L(lang, "lihat grafik", "view chart")}
-                    </span>
                   </div>
                 </button>
               );
