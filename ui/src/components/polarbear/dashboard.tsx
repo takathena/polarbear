@@ -28,11 +28,11 @@ export function WxIcon({ cond, size = 4 }: { cond: string; size?: number }) {
 const WX_COLORS: Record<string, string> = { clear: "#f59e0b", partly: "#64748b", cloudy: "#94a3b8", rain: "#0ea5e9", nodata: "#9ca3af" };
 /* Langit kartu cuaca per kondisi: hue langit membedakan cerah/hujan sekilas. */
 const WX_SKY: Record<string, string> = {
-  clear: "linear-gradient(160deg,#0284c7 0%,#0369a1 60%,#0c4a6e 100%)",
-  partly: "linear-gradient(160deg,#64748b 0%,#475569 60%,#334155 100%)",
-  cloudy: "linear-gradient(160deg,#5b6b7f 0%,#3d4c61 60%,#2a3648 100%)",
-  rain: "linear-gradient(160deg,#33506e 0%,#22364f 55%,#16283d 100%)",
-  nodata: "linear-gradient(160deg,#6b7c8f 0%,#475569 60%,#334155 100%)",
+  clear: "linear-gradient(160deg,#f59e0b 0%,#ea580c 60%,#c2410c 100%)",
+  partly: "linear-gradient(160deg,#78716c 0%,#57534e 60%,#44403c 100%)",
+  cloudy: "linear-gradient(160deg,#6b7280 0%,#4b5563 60%,#374151 100%)",
+  rain: "linear-gradient(160deg,#3b82f6 0%,#2563eb 55%,#1e40af 100%)",
+  nodata: "linear-gradient(160deg,#525252 0%,#404040 60%,#2e2e2e 100%)",
 };
 
 type AlertMini = { id: string; severity: string; message: string; ts: string; readAt: string | null; deviceName?: string };
