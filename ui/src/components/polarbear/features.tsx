@@ -338,7 +338,6 @@ function badgeProgress(code: string, data: GoalsData, lang: Lang): { pct: number
 }
 
 type BurstPiece = { id: number; tx: number; ty: number; rot: number; color: string; size: number; dur: number; delay: number };
-type FlameDrop = { id: number; left: number; tx: number; ty: number; rot: number; size: number; dur: number; delay: number; color: string };
 
 export function ProgressView({ lang }: { lang: Lang }) {
   const { selectedDeviceId, bumpRefresh } = useStore();
@@ -351,7 +350,7 @@ export function ProgressView({ lang }: { lang: Lang }) {
   const [selMonth, setSelMonth] = useState<string | null>(null);
   const [yearData, setYearData] = useState<YearData | null>(null);
   const [dispStreak, setDispStreak] = useState(0);
-  const [burst, setBurst] = useState<{ k: number; x: number; y: number; pieces: BurstPiece[]; rain: FlameDrop[] } | null>(null);
+  const [burst, setBurst] = useState<{ k: number; x: number; y: number; pieces: BurstPiece[] } | null>(null);
 
   const load = useCallback(() => {
     if (!selectedDeviceId) return;
@@ -410,15 +409,15 @@ export function ProgressView({ lang }: { lang: Lang }) {
 
   useEffect(() => {
     if (!data) return;
-    setBurst(makeBurst(1, -1, -1, 320, false));
+    setBurst(makeBurst(1, -1, -1));
     return runCountUp(data.streak);
   }, [data?.streak, runCountUp]);
 
   // Pola ledakan acak penuh setiap klik: arah, jarak, ukuran, rotasi, warna, dan jeda
-  // semuanya diundi ulang, ditambah hujan logo api yang jatuh dari atas kartu ke bawah.
+  // semuanya diundi ulang setiap klik.
   const BURST_COLORS = ["#ffffff", "#fde68a", "#fbbf24", "#fff7ed", "#f59e0b"];
   const pickColor = () => BURST_COLORS[Math.floor(Math.random() * BURST_COLORS.length)];
-  const makeBurst = (k: number, x: number, y: number, cardH: number, withRain: boolean) => ({
+  const makeBurst = (k: number, x: number, y: number) => ({
     k, x, y,
     pieces: Array.from({ length: 24 }, (_, i) => {
       const ang = Math.random() * Math.PI * 2;
@@ -434,29 +433,16 @@ export function ProgressView({ lang }: { lang: Lang }) {
         delay: Math.random() * 0.08,
       };
     }),
-    rain: withRain
-      ? Array.from({ length: 18 }, (_, i) => ({
-          id: i,
-          left: 4 + Math.random() * 92,
-          tx: Math.random() * 110 - 55,
-          ty: cardH + 80,
-          rot: Math.random() * 70 - 35,
-          size: 20 + Math.random() * 10,
-          dur: 2.2 + Math.random() * 1.6,
-          delay: Math.random() * 0.9,
-          color: pickColor(),
-        }))
-      : [],
   });
 
   const lastBurstAt = useRef(0);
   const replayStreak = (e: React.MouseEvent<HTMLDivElement>) => {
     if (!data) return;
-    // Anti-spam: abaikan klik selama hujan api sebelumnya masih jatuh.
+    // Anti-spam: abaikan klik beruntun terlalu cepat.
     if (Date.now() - lastBurstAt.current < 2200) return;
     lastBurstAt.current = Date.now();
     const r = e.currentTarget.getBoundingClientRect();
-    setBurst((b) => makeBurst((b?.k ?? 0) + 1, e.clientX - r.left, e.clientY - r.top, r.height, true));
+    setBurst((b) => makeBurst((b?.k ?? 0) + 1, e.clientX - r.left, e.clientY - r.top));
     runCountUp(data.streak);
   };
 
@@ -527,16 +513,7 @@ export function ProgressView({ lang }: { lang: Lang }) {
                   style={{ left: burst.x >= 0 ? burst.x : "50%", top: burst.y >= 0 ? burst.y : "38%", width: p.size, height: p.size, backgroundColor: p.color, animationDuration: `${p.dur}s`, animationDelay: `${p.delay}s`, "--tx": `${p.tx}px`, "--ty": `${p.ty}px`, "--rot": `${p.rot}deg` } as React.CSSProperties}
                 />
               ))}
-              {burst && burst.rain.map((f) => (
-                <span
-                  key={`f${burst.k}-${f.id}`}
-                  aria-hidden
-                  className="animate-flame-fall pointer-events-none absolute top-[-16px]"
-                  style={{ left: `${f.left}%`, animationDuration: `${f.dur}s`, animationDelay: `${f.delay}s`, "--tx": `${f.tx}px`, "--ty": `${f.ty}px`, "--rot": `${f.rot}deg` } as React.CSSProperties}
-                >
-                  <Flame style={{ width: f.size, height: f.size, color: f.color }} />
-                </span>
-              ))}
+
               <CardContent className="relative flex h-full flex-col items-center justify-center gap-1.5 p-5 text-center">
                 <span className="relative grid h-16 w-16 place-items-center">
                   <Flame className="animate-flame-wobble h-10 w-10 text-white drop-shadow-[0_0_16px_rgba(255,255,255,0.85)]" />
