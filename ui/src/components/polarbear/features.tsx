@@ -2,7 +2,7 @@
 // Fitur v1.1 sisi client (FEATURE-PLAN): B4 Perbandingan, B2 Progres & Lencana,
 // C2 Grup Perangkat, C1+C3+C4+B3 di halaman Integrasi (Telegram, share link,
 // API key, webhook, preferensi notifikasi).
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   Copy, Check, Plus, Trash2, Flame, Trophy, Target, Send, Link2, KeyRound,
@@ -438,19 +438,23 @@ export function ProgressView({ lang }: { lang: Lang }) {
       ? Array.from({ length: 18 }, (_, i) => ({
           id: i,
           left: 4 + Math.random() * 92,
-          tx: Math.random() * 80 - 40,
+          tx: Math.random() * 110 - 55,
           ty: cardH + 80,
-          rot: Math.random() * 90 - 45,
-          size: 13 + Math.random() * 11,
-          dur: 0.9 + Math.random() * 0.9,
-          delay: Math.random() * 0.4,
+          rot: Math.random() * 70 - 35,
+          size: 20 + Math.random() * 10,
+          dur: 2.2 + Math.random() * 1.6,
+          delay: Math.random() * 0.9,
           color: pickColor(),
         }))
       : [],
   });
 
+  const lastBurstAt = useRef(0);
   const replayStreak = (e: React.MouseEvent<HTMLDivElement>) => {
     if (!data) return;
+    // Anti-spam: abaikan klik selama hujan api sebelumnya masih jatuh.
+    if (Date.now() - lastBurstAt.current < 2200) return;
+    lastBurstAt.current = Date.now();
     const r = e.currentTarget.getBoundingClientRect();
     setBurst((b) => makeBurst((b?.k ?? 0) + 1, e.clientX - r.left, e.clientY - r.top, r.height, true));
     runCountUp(data.streak);
@@ -527,7 +531,7 @@ export function ProgressView({ lang }: { lang: Lang }) {
                 <span
                   key={`f${burst.k}-${f.id}`}
                   aria-hidden
-                  className="animate-confetti-fly pointer-events-none absolute top-[-16px]"
+                  className="animate-flame-fall pointer-events-none absolute top-[-16px]"
                   style={{ left: `${f.left}%`, animationDuration: `${f.dur}s`, animationDelay: `${f.delay}s`, "--tx": `${f.tx}px`, "--ty": `${f.ty}px`, "--rot": `${f.rot}deg` } as React.CSSProperties}
                 >
                   <Flame style={{ width: f.size, height: f.size, color: f.color }} />
