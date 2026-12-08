@@ -662,7 +662,7 @@ export function ProgressView({ lang }: { lang: Lang }) {
                       const isCircle = green && (stateAt(flatIdx - 1) !== "green" || !nextSame);
                       const roundCls = isToday ? "rounded-full" : "rounded-xl";
                       const cls = [
-                        "group relative flex aspect-[4/3] w-full items-center justify-center text-sm font-semibold transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--solar)]",
+                        "group relative flex aspect-[4/3] w-full items-center justify-center text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--solar)]",
                         green && isCircle
                           ? "text-white"
                           : green
@@ -690,7 +690,7 @@ export function ProgressView({ lang }: { lang: Lang }) {
                           {(green || yellow) && (
                             <span
                               aria-hidden
-                              className={`absolute top-1/2 h-[54%] -translate-y-1/2 ${prevTrack ? "-left-[3px]" : "left-0"} ${nextTrack ? "-right-[3px]" : "right-0"} ${green ? "bg-[var(--solar)]/25" : "bg-amber-400/25"} ${prevTrack ? "" : "rounded-l-full"} ${nextTrack ? "" : "rounded-r-full"}`}
+                              className={`absolute top-1/2 h-[54%] -translate-y-1/2 ${prevTrack ? "-left-[3px]" : "left-0"} ${nextTrack ? "-right-[3px]" : "right-0"} ${green ? "bg-[var(--solar)]/25" : "bg-amber-400/40"} ${prevTrack ? "" : "rounded-l-full"} ${nextTrack ? "" : "rounded-r-full"}`}
                             />
                           )}
                           {isCircle && (
@@ -699,10 +699,16 @@ export function ProgressView({ lang }: { lang: Lang }) {
                               className="absolute left-1/2 top-1/2 aspect-square w-[64%] -translate-x-1/2 -translate-y-1/2 rounded-full bg-[var(--solar)]"
                             />
                           )}
+                          {yellow && (!prevTrack || !nextTrack) && (
+                            <span
+                              aria-hidden
+                              className="absolute left-1/2 top-1/2 aspect-square w-[64%] -translate-x-1/2 -translate-y-1/2 rounded-full bg-amber-400/35"
+                            />
+                          )}
                           {isToday ? (
-                            <Flame className={`relative h-5 w-5 ${green && isCircle ? "text-white" : "text-[var(--solar)]"}`} />
+                            <Flame className={`relative h-5 w-5 transition-transform group-hover:scale-125 ${green && isCircle ? "text-white" : "text-[var(--solar)]"}`} />
                           ) : (
-                            <span className="relative">{Number(dateStr.slice(8))}</span>
+                            <span className="relative inline-block transition-transform group-hover:scale-125">{Number(dateStr.slice(8))}</span>
                           )}
                           {info && (
                             <span className={`pointer-events-none absolute bottom-full z-30 mb-2 flex w-44 flex-col gap-1 rounded-xl border border-border bg-card p-2.5 text-left opacity-0 shadow-lg transition-opacity group-hover:opacity-100 ${ci === 0 ? "left-0" : ci === 6 ? "right-0" : "left-1/2 -translate-x-1/2"}`}>
