@@ -685,7 +685,7 @@ export function ProgressView({ lang }: { lang: Lang }) {
                           {(green || yellow) && (
                             <span
                               aria-hidden
-                              className={`absolute top-1/2 h-[54%] -translate-y-1/2 ${prevTrack ? "-left-[3px]" : "left-0"} ${nextTrack ? "-right-[3px]" : "right-0"} ${green ? "bg-[var(--solar)]/25" : "bg-amber-400/40"} ${prevTrack ? "" : "rounded-l-full"} ${nextTrack ? "" : "rounded-r-full"}`}
+                              className={`absolute top-1/2 h-[54%] -translate-y-1/2 ${prevTrack ? "-left-[3px]" : "left-0"} ${nextTrack ? "-right-[3px]" : "right-0"} ${green ? "bg-[var(--solar)]/55" : "bg-amber-400/20"} ${prevTrack ? "" : "rounded-l-full"} ${nextTrack ? "" : "rounded-r-full"}`}
                             />
                           )}
 
