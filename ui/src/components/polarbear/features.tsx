@@ -654,8 +654,10 @@ export function ProgressView({ lang }: { lang: Lang }) {
                       // menyambung antar-sel (ekor/kepala run membulat, tengah kotak).
                       const flatIdx = wi * 7 + ci;
                       const stateAt = (i: number) => { const d = calCells[i]; return d ? calByDay.get(d)?.state : undefined; };
-                      const prevSame = (green || yellow) && stateAt(flatIdx - 1) === info?.state;
                       const nextSame = (green || yellow) && stateAt(flatIdx + 1) === info?.state;
+                      const isTrack = (s?: string) => s === "green" || s === "yellow";
+                      const prevTrack = (green || yellow) && isTrack(stateAt(flatIdx - 1));
+                      const nextTrack = (green || yellow) && isTrack(stateAt(flatIdx + 1));
                       const isRunEnd = green && !nextSame;
                       const roundCls = isToday ? "rounded-full" : "rounded-xl";
                       const cls = [
@@ -683,16 +685,16 @@ export function ProgressView({ lang }: { lang: Lang }) {
                           onClick={() => setSelDay(dateStr)}
                         >
                           {(green || yellow) && (
-                            <>
-                              <span
-                                aria-hidden
-                                className={`absolute top-1/2 h-[94%] -translate-y-1/2 ${prevSame ? "-left-[3px]" : "left-0"} ${nextSame ? "-right-[3px]" : "right-0"} ${green ? "bg-[var(--solar)]/25" : "bg-amber-400/20"} ${prevSame ? "" : "rounded-l-full"} ${nextSame ? "" : "rounded-r-full"}`}
-                              />
-                              <span
-                                aria-hidden
-                                className={`absolute top-1/2 h-[62%] -translate-y-1/2 ${prevSame ? "-left-[3px]" : "left-0"} ${nextSame ? "-right-[3px]" : "right-0"} ${green ? "bg-[var(--solar)]" : "bg-amber-400/45"} ${prevSame ? "" : "rounded-l-full"} ${nextSame ? "" : "rounded-r-full"}`}
-                              />
-                            </>
+                            <span
+                              aria-hidden
+                              className={`absolute top-1/2 h-[54%] -translate-y-1/2 ${prevTrack ? "-left-[3px]" : "left-0"} ${nextTrack ? "-right-[3px]" : "right-0"} ${green ? "bg-[var(--solar)]/25" : "bg-amber-400/25"} ${prevTrack ? "" : "rounded-l-full"} ${nextTrack ? "" : "rounded-r-full"}`}
+                            />
+                          )}
+                          {green && (
+                            <span
+                              aria-hidden
+                              className="absolute left-1/2 top-1/2 aspect-square w-[64%] -translate-x-1/2 -translate-y-1/2 rounded-full bg-[var(--solar)]"
+                            />
                           )}
                           {isToday ? (
                             <Flame className={`relative h-5 w-5 ${green ? "text-white" : "text-[var(--solar)]"}`} />
