@@ -658,12 +658,15 @@ export function ProgressView({ lang }: { lang: Lang }) {
                       const isTrack = (s?: string) => s === "green" || s === "yellow";
                       const prevTrack = (green || yellow) && isTrack(stateAt(flatIdx - 1));
                       const nextTrack = (green || yellow) && isTrack(stateAt(flatIdx + 1));
-                      const isRunEnd = green && !nextSame;
+                      // Lingkaran hanya di batas rangkaian hijau (hari pertama/terakhir), tengah polos.
+                      const isCircle = green && (stateAt(flatIdx - 1) !== "green" || !nextSame);
                       const roundCls = isToday ? "rounded-full" : "rounded-xl";
                       const cls = [
                         "group relative flex aspect-[4/3] w-full items-center justify-center text-sm font-semibold transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--solar)]",
-                        green
+                        green && isCircle
                           ? "text-white"
+                          : green
+                            ? "text-amber-700 dark:text-amber-300"
                           : yellow
                             ? "text-amber-700 dark:text-amber-200"
                             : isFuture
@@ -690,16 +693,14 @@ export function ProgressView({ lang }: { lang: Lang }) {
                               className={`absolute top-1/2 h-[54%] -translate-y-1/2 ${prevTrack ? "-left-[3px]" : "left-0"} ${nextTrack ? "-right-[3px]" : "right-0"} ${green ? "bg-[var(--solar)]/25" : "bg-amber-400/25"} ${prevTrack ? "" : "rounded-l-full"} ${nextTrack ? "" : "rounded-r-full"}`}
                             />
                           )}
-                          {green && (
+                          {isCircle && (
                             <span
                               aria-hidden
                               className="absolute left-1/2 top-1/2 aspect-square w-[64%] -translate-x-1/2 -translate-y-1/2 rounded-full bg-[var(--solar)]"
                             />
                           )}
                           {isToday ? (
-                            <Flame className={`relative h-5 w-5 ${green ? "text-white" : "text-[var(--solar)]"}`} />
-                          ) : isRunEnd ? (
-                            <Flame className="relative h-4 w-4 text-white" />
+                            <Flame className={`relative h-5 w-5 ${green && isCircle ? "text-white" : "text-[var(--solar)]"}`} />
                           ) : (
                             <span className="relative">{Number(dateStr.slice(8))}</span>
                           )}
