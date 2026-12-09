@@ -745,55 +745,24 @@ export function DevicesView({ lang }: { lang: Lang }) {
                       </div>
                     </div>
                   )}
-                  <span className={`absolute left-2.5 top-2.5 h-2 w-2 rounded-full ${isOnline ? "bg-emerald-400 pulse-dot" : "bg-white/40"}`} />
+                  <span className="absolute right-2 top-2 z-10 inline-flex items-center gap-1.5 rounded-full border border-border/60 bg-background/85 px-2 py-0.5 text-[10px] font-medium backdrop-blur-sm">
+                    <span className={`h-1.5 w-1.5 rounded-full ${isOnline ? "bg-emerald-400" : "bg-muted-foreground/50"}`} />
+                    {isOnline ? t(lang, "online") : t(lang, "offline")}
+                  </span>
                 </div>
 
-                <div className="flex min-w-0 flex-1 flex-col p-4">
-                  <div className="flex items-start justify-between gap-2">
-                    <span className="stat-num min-w-0 truncate text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
-                      {(() => { const prof = profiles.find((p) => p.key === d.profileKey); return prof ? [prof.vendor, prof.model].filter(Boolean).join(" ") : `Code #${d.serial ?? d.id.slice(0, 8).toUpperCase()}`; })()}
-                    </span>
+                <div className="flex min-w-0 flex-1 flex-col justify-center gap-1.5 p-4">
+                  <div className="stat-num truncate text-sm font-semibold tracking-tight">
+                    {(() => { const prof = profiles.find((p) => p.key === d.profileKey); return prof ? [prof.vendor, prof.model].filter(Boolean).join(" ") : `Code #${d.serial ?? d.id.slice(0, 8).toUpperCase()}`; })()}
                   </div>
-
-                  <div className="mt-1.5 truncate text-sm font-semibold tracking-tight">{d.name}</div>
-                  <p className="mt-0.5 flex items-start gap-1 text-[11px] leading-snug text-muted-foreground">
-                    <MapPin className="mt-px h-3 w-3 shrink-0" />
+                  <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                    <User className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">{d.owner?.name ?? t(lang, "unassigned")}</span>
+                  </p>
+                  <p className="flex items-start gap-1.5 text-xs leading-snug text-muted-foreground">
+                    <MapPin className="mt-px h-3.5 w-3.5 shrink-0" />
                     <span className="line-clamp-2">{d.location ?? "-"}</span>
                   </p>
-
-                  <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[10px]">
-                    <span className="inline-flex items-center gap-1.5 rounded-full border border-border/60 bg-muted/40 px-2 py-0.5 font-medium">
-                      <span className={`h-1.5 w-1.5 rounded-full ${isOnline ? "bg-emerald-400" : "bg-muted-foreground/50"}`} />
-                      {isOnline ? t(lang, "online") : t(lang, "offline")}
-                    </span>
-                    <span className="inline-flex items-center gap-1 rounded-full border border-border/60 bg-muted/40 px-2 py-0.5 font-medium">
-                      SOC {d.latest ? fmtPct(d.latest.soc) : "–"}
-                    </span>
-                    <span className="stat-num text-[11px] text-muted-foreground">
-                      {d.latest ? `${lang === "id" ? "Beban" : "Load"} ${fmtW(d.latest.loadW)} W · ${lang === "id" ? "Baterai" : "Batt."} ${d.latest.battW === 0 ? "" : d.latest.battW < 0 ? "+" : "−"}${fmtW(Math.abs(d.latest.battW))} W` : "–"}
-                    </span>
-                  </div>
-
-                  <div className="mt-auto">
-                    <div className="mt-3 flex items-end justify-between gap-3 border-t border-border/50 pt-2.5">
-                      <span className="flex min-w-0 items-center gap-1 self-end text-[11px] leading-none text-muted-foreground">
-                        <User className="h-3 w-3 shrink-0" />
-                        <span className="truncate">{d.owner?.name ?? t(lang, "unassigned")}</span>
-                      </span>
-                      <span className="flex shrink-0 flex-col items-end gap-0.5">
-                        {d.subscription ? (
-                          <span className={`text-[11px] font-medium ${expired ? "text-destructive" : ""}`}>
-                            {expired ? t(lang, "expired") : `${daysLeft} ${t(lang, "daysLeft")}`}
-                          </span>
-                        ) : (
-                          <Badge variant="outline" className="rounded-full text-[10px]">{t(lang, "noSubscription")}</Badge>
-                        )}
-                        <span className="stat-num text-xl font-bold leading-none">
-                          {d.latest ? fmtW(d.latest.pvW) : "–"}<span className="ml-0.5 text-[11px] font-medium text-muted-foreground">W</span>
-                        </span>
-                      </span>
-                    </div>
-                  </div>
                 </div>
               </div>
             </button>

@@ -7,7 +7,7 @@ import { useTheme } from "next-themes";
 import {
   LayoutDashboard, RadioTower, Bell, BarChart3, CreditCard, ShieldCheck, Settings,
   Sun, Moon, Menu, MonitorSmartphone, LogOut, GitCompareArrows, Trophy, Layers, Plug,
-  Zap, ChevronRight,
+  ChevronRight,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTrigger, SheetTitle } from "@/components/ui/sheet";
@@ -144,17 +144,20 @@ function NavList({ onNavigate }: { onNavigate?: () => void }) {
                     key={item.key}
                     onClick={() => { setView(item.key); onNavigate?.(); }}
                     aria-current={active ? "page" : undefined}
-                    className={`group relative flex w-full items-center gap-3 rounded-xl px-3 py-2 text-[13px] transition-all ${
+                    className={`group relative flex w-full items-center gap-3 rounded-xl px-3 py-2 text-[13px] transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--solar)] ${
                       active
-                        ? "bg-gradient-to-r from-primary/90 to-energy/70 font-semibold text-primary-foreground shadow-lg shadow-primary/20"
+                        ? "bg-primary/10 font-semibold text-primary shadow-[inset_0_0_0_1px_var(--primary)]"
                         : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
                     }`}
                   >
-                    <Icon className={`h-4 w-4 shrink-0 ${active ? "opacity-100" : "opacity-75 group-hover:opacity-100"}`} />
+                    {active && <span aria-hidden className="absolute left-0 top-1/2 h-5 w-1 -translate-y-1/2 rounded-r-full bg-primary" />}
+                    <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg transition-all ${active ? "bg-primary text-primary-foreground shadow-sm" : "bg-muted/70 text-muted-foreground group-hover:bg-muted group-hover:text-foreground"}`}>
+                      <Icon className="h-4 w-4" />
+                    </span>
                     <span className="flex-1 text-left">{t(lang, item.label)}</span>
                     {item.key === "alerts" && unread > 0 && (
                       <span className={`flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[10px] font-bold ${
-                        active ? "bg-black/20 text-primary-foreground" : "bg-foreground text-background"
+                        active ? "bg-primary/20 text-primary" : "bg-foreground text-background"
                       }`}>{unread}</span>
                     )}
                     {active && <ChevronRight className="h-3.5 w-3.5 opacity-70" />}
@@ -174,22 +177,10 @@ function SidebarInner({ onNavigate }: { onNavigate?: () => void }) {
   return (
     <div className="flex h-full flex-col">
       <div className="flex items-center gap-3 px-5 pb-5 pt-5">
-        <div className="grid h-10 w-10 place-items-center rounded-2xl bg-gradient-to-br from-ice via-ice-strong to-ice-deep text-[#111111] shadow-lg shadow-energy/30">
-          <BearLogo size={24} />
-        </div>
         <div className="min-w-0 leading-tight">
           <div className="truncate text-[15px] font-bold tracking-tight">{t(lang, "appName")}</div>
           <div className="truncate text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">Solar Command Center</div>
         </div>
-      </div>
-
-      <div className="mx-5 mb-4 flex items-center gap-2 rounded-xl border border-border/60 bg-muted/30 px-3 py-2">
-        <span className="grid h-6 w-6 place-items-center rounded-lg bg-energy/15 text-energy"><Zap className="h-3.5 w-3.5" /></span>
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-[11px] font-semibold">{session?.name ?? "—"}</div>
-          <div className="text-[10px] capitalize text-muted-foreground">{session?.role === "admin" ? (lang === "id" ? "Administrator" : "Administrator") : lang === "id" ? "Pelanggan" : "Customer"}</div>
-        </div>
-        <span className="h-1.5 w-1.5 rounded-full bg-foreground" aria-hidden />
       </div>
 
       <div className="flex-1 overflow-y-auto" style={{ scrollbarWidth: "thin" }}>

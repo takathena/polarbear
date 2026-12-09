@@ -382,7 +382,7 @@ export function ProgressView({ lang }: { lang: Lang }) {
   const [selMonth, setSelMonth] = useState<string | null>(null);
   const [yearData, setYearData] = useState<YearData | null>(null);
   const [dispStreak, setDispStreak] = useState(0);
-  const [burst, setBurst] = useState<{ k: number; x: number; y: number; pieces: BurstPiece[] } | null>(null);
+  const [bursts, setBursts] = useState<Array<{ k: number; x: number; y: number; pieces: BurstPiece[] }>>([]);
 
   const load = useCallback(() => {
     if (!selectedDeviceId) return;
@@ -441,7 +441,7 @@ export function ProgressView({ lang }: { lang: Lang }) {
 
   useEffect(() => {
     if (!data) return;
-    setBurst(makeBurst(1, -1, -1));
+    setBursts([makeBurst(1, -1, -1)]);
     return runCountUp(data.streak);
   }, [data?.streak, runCountUp]);
 
@@ -470,7 +470,7 @@ export function ProgressView({ lang }: { lang: Lang }) {
   const replayStreak = (e: React.MouseEvent<HTMLDivElement>) => {
     if (!data) return;
     const r = e.currentTarget.getBoundingClientRect();
-    setBurst((b) => makeBurst((b?.k ?? 0) + 1, e.clientX - r.left, e.clientY - r.top));
+    setBursts((bs) => [...bs.slice(-5), makeBurst((bs[bs.length - 1]?.k ?? 0) + 1, e.clientX - r.left, e.clientY - r.top)]);
     runCountUp(data.streak);
   };
 
@@ -528,33 +528,35 @@ export function ProgressView({ lang }: { lang: Lang }) {
           <div className="flex flex-col gap-4 md:col-span-2">
           <div className="grid gap-4 md:grid-cols-2">
             <Card
-              className="animate-streak-pop group relative cursor-pointer overflow-hidden border-0 text-white shadow-lg"
+              className="animate-streak-pop group relative cursor-pointer overflow-hidden border-0 pb-0 text-white shadow-lg"
               style={{ backgroundImage: "linear-gradient(160deg,#0284c7 0%,#0369a1 55%,#0c4a6e 100%)" }}
               onClick={replayStreak}
             >
-              {burst && burst.pieces.map((p) => (
+              {bursts.flatMap((burst) => burst.pieces.map((p) => (
                 <span
                   key={`b${burst.k}-${p.id}`}
                   aria-hidden
                   className="animate-confetti-fly pointer-events-none absolute rounded-[2px]"
                   style={{ left: burst.x >= 0 ? burst.x : "50%", top: burst.y >= 0 ? burst.y : "38%", width: p.size, height: p.size, backgroundColor: p.color, animationDuration: `${p.dur}s`, animationDelay: `${p.delay}s`, "--tx": `${p.tx}px`, "--ty": `${p.ty}px`, "--rot": `${p.rot}deg` } as React.CSSProperties}
                 />
-              ))}
+              )))}
 
-              <CardContent className="relative flex h-full flex-col items-center justify-center gap-1.5 p-5 text-center">
-                <span className="relative grid h-16 w-16 place-items-center">
-                  <Flame className="animate-flame-wobble h-10 w-10 fill-[#e0f2fe] text-[#e0f2fe] drop-shadow-[0_0_16px_rgba(255,255,255,0.9)]" />
-                </span>
-                <div className="stat-num mt-1 text-[22px] font-extrabold leading-none">
-                  {dispStreak} {L(lang, "Hari Streak", "Days Streak")}
+              <CardContent className="relative flex h-full flex-col items-center px-5 pb-5 pt-5 text-center">
+                <div className="flex flex-1 flex-col items-center justify-center gap-1.5">
+                  <span className="relative grid h-16 w-16 place-items-center">
+                    <Flame className="animate-flame-wobble h-10 w-10 fill-[#e0f2fe] text-[#e0f2fe] drop-shadow-[0_0_16px_rgba(255,255,255,0.9)]" />
+                  </span>
+                  <div className="stat-num mt-1 text-[22px] font-extrabold leading-none">
+                    {dispStreak} {L(lang, "Hari Streak", "Days Streak")}
+                  </div>
+                  <div className="text-sm text-white/85">{streakCheer}</div>
                 </div>
-                <div className="text-sm text-white/85">{streakCheer}</div>
                 <div className="mt-3 grid w-full grid-cols-7 gap-1 rounded-2xl bg-black/20 p-3">
                   {weekStrip.map((d) => (
-                    <div key={d.date} className="flex flex-col items-center gap-1.5">
+                    <div key={d.date} className={`flex flex-col items-center gap-1.5 rounded-xl px-1 py-1.5 ${d.isToday ? "bg-white/25" : "bg-white/10"}`}>
                       {d.isToday ? (
-                        <span className="grid h-8 w-8 place-items-center rounded-full bg-white/40">
-                          <Flame className="h-5 w-5 fill-[#1c6ca6] text-[#1c6ca6]" />
+                        <span className="grid h-8 w-8 place-items-center rounded-full">
+                          <Flame className="h-5 w-5 fill-white text-white" />
                         </span>
                       ) : d.met ? (
                         <span className="grid h-8 w-8 place-items-center rounded-full bg-white text-[#2778ad] shadow">

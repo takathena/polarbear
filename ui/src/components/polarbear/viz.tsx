@@ -292,6 +292,20 @@ function flowStroke(active: boolean, color: string) {
   return { stroke: active ? color : "color-mix(in oklab, var(--foreground) 14%, transparent)", opacity: active ? 1 : 0.75 };
 }
 
+/* partikel ala referensi 9Router: orb putih besar di depan, titik kecil warna-warni berkedip di belakang */
+const FLOW_PALETTE = ["#ffffff", "#22c55e", "#14b8a6", "#2dd4bf", "#4ade80", "#34d399", "#5eead4", "#86efac"];
+function comet(path: string, dur: number) {
+  return [5, 3.2, 2.8, 2.3, 1.9, 1.5, 1.2, 0.9].map((r, i) => {
+    const peak = 1 - i * 0.09;
+    return (
+      <circle key={i} r={r} fill={FLOW_PALETTE[i % FLOW_PALETTE.length]} filter="url(#flowGlow)">
+        <animateMotion dur={`${dur}s`} begin={`${(i * dur * 0.045).toFixed(3)}s`} repeatCount="indefinite" rotate="auto" path={path} />
+        <animate attributeName="opacity" values={`${peak};${(peak * 0.35).toFixed(2)};${peak}`} dur="0.8s" begin={`${(i * 0.13).toFixed(2)}s`} repeatCount="indefinite" />
+      </circle>
+    );
+  });
+}
+
 export function EnergyFlow({ online, pvW, loadW, battW, soc, gridW }: FlowProps) {
   const charging = battW < -1;
   const discharging = battW > 1;
@@ -313,24 +327,31 @@ export function EnergyFlow({ online, pvW, loadW, battW, soc, gridW }: FlowProps)
         </defs>
 
         {/* jalur */}
+        {/* glow underlay: hanya jalur aktif */}
+        {pvActive && <path d="M 104 82 C 218 108, 272 128, 363 170" fill="none" style={{ stroke: "#14b8a6" }} strokeWidth="9" opacity="0.38" filter="url(#flowGlow)" strokeLinecap="round" />}
+        {loadActive && <path d="M 363 170 C 452 210, 496 226, 600 262" fill="none" style={{ stroke: "#14b8a6" }} strokeWidth="9" opacity="0.38" filter="url(#flowGlow)" strokeLinecap="round" />}
+        {battActive && <path d="M 363 170 C 452 120, 496 106, 600 87" fill="none" style={{ stroke: "#14b8a6" }} strokeWidth="9" opacity="0.38" filter="url(#flowGlow)" strokeLinecap="round" />}
+        {gridActive && <path d="M 104 259 C 216 246, 272 222, 363 170" fill="none" style={{ stroke: "#14b8a6" }} strokeWidth="9" opacity="0.38" filter="url(#flowGlow)" strokeLinecap="round" />}
         {/* PV -> inverter */}
-        <path id="p-sun" d="M 146 96 C 218 108, 272 128, 322 152" fill="none" strokeWidth="2.2" className="flow-dash" style={flowStroke(pvActive, "var(--solar)")} />
+        <path id="p-sun" d="M 104 82 C 218 108, 272 128, 363 170" fill="none" strokeWidth={pvActive ? 3.5 : 2.2} className="flow-dash" style={flowStroke(pvActive, "#22c55e")} />
         {/* inverter -> rumah */}
-        <path id="p-house" d="M 404 188 C 452 210, 496 226, 548 246" fill="none" strokeWidth="2.2" className="flow-dash" style={flowStroke(loadActive, "var(--battery)")} />
-        {/* inverter <-> baterai */}
-        <path id="p-batt" d="M 400 146 C 452 120, 496 106, 548 92" fill="none" strokeWidth="2.2" className="flow-dash" style={flowStroke(battActive, "var(--grid)")} />
+        <path id="p-house" d="M 363 170 C 452 210, 496 226, 600 262" fill="none" strokeWidth={loadActive ? 3.5 : 2.2} className="flow-dash" style={flowStroke(loadActive, "#22c55e")} />
+        {/* inverter <-> baterai: dash mundur saat baterai menyuplai */}
+        <path id="p-batt" d="M 363 170 C 452 120, 496 106, 600 87" fill="none" strokeWidth={battActive ? 3.5 : 2.2} className="flow-dash" style={battActive && !charging ? { ...flowStroke(battActive, "#22c55e"), animationDirection: "reverse" as const } : flowStroke(battActive, "#22c55e")} />
         {/* grid -> inverter */}
-        <path id="p-grid" d="M 146 258 C 216 246, 272 222, 322 196" fill="none" strokeWidth="2.2" className="flow-dash" style={flowStroke(gridActive, "var(--battery)")} />
+        <path id="p-grid" d="M 104 259 C 216 246, 272 222, 363 170" fill="none" strokeWidth={gridActive ? 3.5 : 2.2} className="flow-dash" style={flowStroke(gridActive, "#22c55e")} />
 
-        {/* partikel mengalir */}
-        {pvActive && <circle r="3.6" fill="var(--solar)" filter="url(#flowGlow)"><animateMotion dur={`${Math.max(1.6, 4.4 - Math.min(2.4, pvW / 1600))}s`} repeatCount="indefinite" rotate="auto" path="M 146 96 C 218 108, 272 128, 322 152" /></circle>}
-        {loadActive && <circle r="3.2" fill="var(--battery)" filter="url(#flowGlow)"><animateMotion dur="2.6s" repeatCount="indefinite" path="M 404 188 C 452 210, 496 226, 548 246" /></circle>}
-        {battActive && (
-          <circle r="3.2" fill="var(--grid)" filter="url(#flowGlow)">
-            <animateMotion dur={`${Math.max(1.5, 4.2 - Math.min(2.4, battFlow / 900))}s`} repeatCount="indefinite" path={charging ? "M 400 146 C 452 120, 496 106, 548 92" : "M 548 92 C 496 106, 452 120, 400 146"} />
-          </circle>
-        )}
-        {gridActive && <circle r="3.2" fill="var(--battery)" filter="url(#flowGlow)"><animateMotion dur="2.8s" repeatCount="indefinite" path="M 146 258 C 216 246, 272 222, 322 196" /></circle>}
+        {/* dash putih di atas tabung teal, selaras animasi dash hijau */}
+        {pvActive && <path d="M 104 82 C 218 108, 272 128, 363 170" fill="none" stroke="#ffffff" strokeWidth="2.2" strokeLinecap="round" style={{ strokeDasharray: "8 24", animation: "flowDash 1.1s linear infinite" }} />}
+        {loadActive && <path d="M 363 170 C 452 210, 496 226, 600 262" fill="none" stroke="#ffffff" strokeWidth="2.2" strokeLinecap="round" style={{ strokeDasharray: "8 24", animation: "flowDash 1.1s linear infinite" }} />}
+        {battActive && <path d="M 363 170 C 452 120, 496 106, 600 87" fill="none" stroke="#ffffff" strokeWidth="2.2" strokeLinecap="round" style={{ strokeDasharray: "8 24", animation: "flowDash 1.1s linear infinite", animationDirection: !charging ? "reverse" : undefined }} />}
+        {gridActive && <path d="M 104 259 C 216 246, 272 222, 363 170" fill="none" stroke="#ffffff" strokeWidth="2.2" strokeLinecap="round" style={{ strokeDasharray: "8 24", animation: "flowDash 1.1s linear infinite" }} />}
+
+        {/* partikel komet mengalir */}
+        {pvActive && comet("M 104 82 C 218 108, 272 128, 363 170", Math.max(1.6, 4.4 - Math.min(2.4, pvW / 1600)))}
+        {loadActive && comet("M 363 170 C 452 210, 496 226, 600 262", 2.6)}
+        {battActive && comet(charging ? "M 363 170 C 452 120, 496 106, 600 87" : "M 600 87 C 496 106, 452 120, 363 170", Math.max(1.5, 4.2 - Math.min(2.4, battFlow / 900)))}
+        {gridActive && comet("M 104 259 C 216 246, 272 222, 363 170", 2.8)}
 
         {/* ===== node: matahari / PV ===== */}
         <g className={pvActive ? "" : "opacity-60"}>
@@ -350,11 +371,7 @@ export function EnergyFlow({ online, pvW, loadW, battW, soc, gridW }: FlowProps)
 
         {/* ===== node: rumah / beban ===== */}
         <g className={loadActive ? "" : "opacity-60"}>
-          <rect x="556" y="238" width="88" height="58" rx="16" fill="color-mix(in oklab, var(--battery) 12%, var(--card))" stroke="color-mix(in oklab, var(--battery) 42%, transparent)" strokeWidth="1.4" />
-          <g transform="translate(600 267)" stroke="var(--battery)" strokeWidth="2" fill="none" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M-12 1 0-9 12 1" />
-            <path d="M-8 1v9h16V1" />
-          </g>
+          <image href="/flow/house.png" x="536" y="224" width="128" height="77" preserveAspectRatio="xMidYMid meet" />
           <text x="600" y="316" textAnchor="middle" fontSize="11" fontWeight="700" fill="var(--foreground)">BEBAN</text>
           <text x="600" y="332" textAnchor="middle" fontSize="13" fontWeight="700" fill="var(--battery)" className="stat-num">{W(loadW)}</text>
         </g>

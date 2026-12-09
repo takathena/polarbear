@@ -125,9 +125,9 @@ export function ReportsView({ lang }: { lang: Lang }) {
             <div className="pb-card overflow-hidden p-4 md:p-5 lg:col-span-2">
               <div className="eyebrow flex items-center gap-1.5"><Sparkles className="h-3 w-3" />{lang === "id" ? "Ringkasan bulan" : "Monthly summary"}</div>
               <div className="mt-1.5 flex flex-wrap items-baseline gap-x-2 gap-y-1">
-                <span className="stat-num text-4xl font-bold tracking-tight text-gradient">{fmtKwh2(T.hematKwh)}</span>
+                <span className="stat-num text-4xl font-bold tracking-tight text-energy">{fmtKwh2(T.hematKwh)}</span>
                 <span className="text-base font-medium text-muted-foreground">kWh {lang === "id" ? "dihemat" : "saved"}</span>
-                <span className="rounded-full bg-foreground/10 px-2.5 py-1 text-sm font-semibold text-emerald-600 dark:text-emerald-400">≈ {fmtRp(T.hematRp)}</span>
+                <span className="rounded-full px-2.5 py-1 text-lg font-semibold text-emerald-600 dark:text-emerald-400">≈ {fmtRp(T.hematRp)}</span>
               </div>
               <p className="mt-1 max-w-md text-[11px] text-muted-foreground">
                 {lang === "id"

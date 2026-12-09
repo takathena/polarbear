@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import {
   Sun, Home, BatteryCharging, BatteryMedium, ArrowLeftRight,
   CloudSun, Cloud, CloudRain, CloudOff, Zap, ChevronUp, ChevronDown,
-  Activity, Gauge, Sparkles, Clock3, Bell, ArrowUpRight, Flame, Check, CreditCard, MessageCircle,
+  Activity, Gauge, Sparkles, Clock3, Bell, ArrowUpRight, Flame, Check, CreditCard, MessageCircle, Crown, Gem, Shield,
 } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -117,7 +117,7 @@ export function DashboardView({ lang }: { lang: Lang }) {
     pbGet<DashboardData>(`/api/dashboard?deviceId=${selectedDeviceId}`)
       .then((d) => { if (alive) setData(d); })
       .catch(() => { if (alive) toast.error(L(lang, "Gagal memuat dashboard", "Failed to load dashboard")); });
-    pbGet<{ alerts: AlertMini[] }>(`/api/alerts?limit=3`)
+    pbGet<{ alerts: AlertMini[] }>(`/api/alerts?limit=10`)
       .then((d) => { if (alive) setAlerts(d.alerts ?? []); })
       .catch(() => {});
     pbGet<{ streak: number; days: { day: string; state: string }[] }>(`/api/goals?deviceId=${selectedDeviceId}`)
@@ -171,7 +171,7 @@ export function DashboardView({ lang }: { lang: Lang }) {
   const rate = data.rate || 1444.7;
   const sunnyPot = data.sunnyPotentialKwh;
   const wxToday = data.weather[0];
-  const wxAheadDays = data.weather.slice(1, 4);
+  const wxAheadDays = data.weather.slice(1, 3);
   const wxAheadHourly = data.weatherAheadHourly ?? data.weatherTomorrowHourly ?? [];
   const wxDayName = (day: string) =>
     new Intl.DateTimeFormat(lang === "id" ? "id-ID" : "en-US", { weekday: "short" }).format(new Date(day + "T00:00:00"));
@@ -186,7 +186,7 @@ export function DashboardView({ lang }: { lang: Lang }) {
       else ranges.push({ start: h, end: h });
     }
     const p2 = (x: number) => String(x).padStart(2, "0");
-    return ranges.map((r) => `${p2(r.start)}–${p2(r.end + 1)}`).join(", ");
+    return ranges.map((r) => `${p2(r.start)}.00–${p2(r.end + 1)}.00`).join(", ");
   };
   const wxDayHours = (day: string) => {
     const rows = wxAheadHourly.filter((w) => w.ts.slice(0, 10) === day);
@@ -226,6 +226,60 @@ export function DashboardView({ lang }: { lang: Lang }) {
   const sub = data.device.subscription;
   const subDaysLeft = sub ? (sub.daysLeft ?? daysUntil(sub.expiresAt)) : 0;
   const suggestedPlan = plans.find((p) => p.key === sub?.plan) ?? plans[0];
+  // Rank kartu langganan menurut panjang paket (hari): <=1bln biru, <=6bln ungu, <=1thn emas, <=3thn merah, >3thn hitam, tanpa paket abu.
+  const subSpanDays = sub ? Math.round((new Date(sub.expiresAt).getTime() - new Date(sub.startsAt).getTime()) / 86400000) : 0;
+  const planDays = sub ? suggestedPlan.days || subSpanDays : 0;
+  const RANK = {
+    gray: { id: "Tanpa Paket", en: "No Plan", bg: "#43484f", border: "#9aa3ab", accent: "#c8cfd6", Icon: Shield, medal: "/rank/medal1.png" },
+    blue: { id: "Biru", en: "Blue", bg: "#075985", border: "#38bdf8", accent: "#7dd3fc", Icon: Shield, medal: "/rank/medal4.png" },
+    purple: { id: "Ungu", en: "Purple", bg: "#4c1d95", border: "#a78bfa", accent: "#ddd6fe", Icon: Gem, medal: "/rank/medal6.png" },
+    gold: { id: "Emas", en: "Gold", bg: "#854d0e", border: "#facc15", accent: "#fde68a", Icon: Crown, medal: "/rank/medal5.png" },
+    red: { id: "Merah", en: "Red", bg: "#991b1b", border: "#f87171", accent: "#fecaca", Icon: Flame, medal: "/rank/medal3.png" },
+    black: { id: "Hitam", en: "Black", bg: "#0b0b0d", border: "#e5e7eb", accent: "#f9fafb", Icon: Crown, medal: "/rank/medal2.png" },
+  } as const;
+  type RankKey = keyof typeof RANK;
+  const rankKey: RankKey = !sub ? "gray" : planDays <= 31 ? "blue" : planDays <= 183 ? "purple" : planDays <= 366 ? "gold" : planDays <= 1096 ? "red" : "black";
+  const rank = RANK[rankKey];
+  const RankIcon = rank.Icon;
+  const subPct = sub && planDays > 0 ? Math.max(0, Math.min(100, (subDaysLeft / planDays) * 100)) : 0;
+  const rankFrame = (
+    <>
+      {rankKey === "gray" && <div aria-hidden className="pointer-events-none absolute inset-1.5 rounded-[20px] border border-dashed border-white/35" />}
+      {(rankKey === "purple" || rankKey === "black" || rankKey === "gold") && (
+        <div aria-hidden className="pointer-events-none absolute inset-1.5 rounded-[20px] border" style={{ borderColor: `${rank.accent}66` }} />
+      )}
+      {rankKey !== "gray" &&
+        rankKey !== "red" &&
+        ["left-1 top-1", "right-1 top-1 -scale-x-100", "bottom-1 left-1 -scale-y-100", "bottom-1 right-1 -scale-x-100 -scale-y-100"].map((pos) => (
+          <svg key={pos} aria-hidden viewBox="0 0 36 36" className={`pointer-events-none absolute h-9 w-9 ${pos}`}>
+            <path d="M3 33 V13 Q3 3 13 3 H33" fill="none" stroke={rank.accent} strokeWidth={2} opacity={0.9} />
+            <path d="M9 33 V16 Q9 9 16 9 H33" fill="none" stroke={rank.accent} strokeWidth={1.2} opacity={0.55} />
+            <path d="M3 33 Q14 28 13 16 Q4 22 3 33 Z" fill={rank.accent} opacity={0.28} />
+            <circle cx={20} cy={20} r={2} fill={rank.accent} opacity={0.9} />
+          </svg>
+        ))}
+      {rankKey === "purple" &&
+        ["left-[5px] top-[5px]", "right-[5px] top-[5px]", "bottom-[5px] left-[5px]", "bottom-[5px] right-[5px]"].map((pos) => (
+          <span key={pos} aria-hidden className={`pointer-events-none absolute h-2 w-2 rotate-45 ${pos}`} style={{ background: rank.accent }} />
+        ))}
+      {rankKey === "red" && (
+        <>
+          <svg aria-hidden viewBox="0 0 320 10" preserveAspectRatio="none" className="pointer-events-none absolute inset-x-0 top-0 h-2.5 w-full" fill={rank.accent} opacity={0.75}>
+            <path d={`M0 10 ${Array.from({ length: 16 }, (_, i) => `L${i * 20 + 10} 0 L${i * 20 + 20} 10`).join(" ")} Z`} />
+          </svg>
+          <svg aria-hidden viewBox="0 0 320 10" preserveAspectRatio="none" className="pointer-events-none absolute inset-x-0 bottom-0 h-2.5 w-full" fill={rank.accent} opacity={0.75} style={{ transform: "scaleY(-1)" }}>
+            <path d={`M0 10 ${Array.from({ length: 16 }, (_, i) => `L${i * 20 + 10} 0 L${i * 20 + 20} 10`).join(" ")} Z`} />
+          </svg>
+        </>
+      )}
+      {rankKey === "black" &&
+        ["left-[5px] top-[5px]", "right-[5px] top-[5px]", "bottom-[5px] left-[5px]", "bottom-[5px] right-[5px]"].map((pos) => (
+          <svg key={pos} aria-hidden viewBox="0 0 16 16" className={`pointer-events-none absolute h-3.5 w-3.5 ${pos}`} fill={rank.accent}>
+            <path d="M8 0 L10 6 L16 8 L10 10 L8 16 L6 10 L0 8 L6 6 Z" />
+          </svg>
+        ))}
+    </>
+  );
   const waText = suggestedPlan
     ? `Halo admin PolarBear, saya ingin memperpanjang langganan.\n\nDevice: ${data.device.name}\nPaket: ${lang === "id" ? suggestedPlan.labelId : suggestedPlan.labelEn}\nHarga: ${fmtRp(suggestedPlan.priceRp)}`
     : `Halo admin PolarBear, saya ingin memperpanjang langganan device ${data.device.name}.`;
@@ -264,7 +318,7 @@ export function DashboardView({ lang }: { lang: Lang }) {
       </div>
 
       {/* ===== KPI cards + peringatan terbaru ===== */}
-      <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_320px] xl:[grid-template-areas:'kpi_warn'_'flow_warn'_'flow_wx'] xl:[grid-template-rows:auto_auto_1fr]">
+      <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_400px] xl:[grid-template-areas:'kpi_warn'_'flow_warn'_'flow_wx'] xl:[grid-template-rows:auto_auto_1fr]">
         <div className="grid gap-3 grid-cols-2 xl:grid-cols-4 xl:[grid-area:kpi]">
           <KpiCard
             icon={<Sun className="h-4 w-4" />} tone="var(--solar)" label={L(lang, "PV saat ini", "Live PV")}
@@ -288,21 +342,41 @@ export function DashboardView({ lang }: { lang: Lang }) {
           />
         </div>
 
-        <div className="pb-card p-4 xl:[grid-area:warn]">
-          <SectionTitle icon={<Bell className="h-4 w-4" />} title={L(lang, "Peringatan terbaru", "Latest alerts")}
-            right={<a href="#" onClick={(e) => { e.preventDefault(); setView("alerts"); }} className="text-[11px] font-semibold text-energy hover:underline">{L(lang, "Lihat semua", "View all")} <ArrowUpRight className="inline h-3 w-3" /></a>}
-          />
-          <div className="mt-2 space-y-1.5">
-            {alerts.length === 0 && <div className="py-4 text-center text-xs text-muted-foreground">{L(lang, "Tidak ada peringatan.", "No alerts.")}</div>}
-            {alerts.slice(0, 3).map((a) => (
-              <div key={a.id} className="flex items-start gap-2 rounded-xl bg-muted/30 px-2.5 py-2">
-                <span className={`mt-1 h-2 w-2 shrink-0 rounded-full ${a.severity === "critical" ? "bg-rose-500" : a.severity === "warning" ? "bg-amber-400" : "bg-sky-400"}`} />
-                <div className="min-w-0">
-                  <div className="truncate text-[11px] font-medium">{a.message}</div>
-                  <div className="text-[10px] text-muted-foreground">{a.deviceName ?? data.device.name} · {timeAgo(a.ts)}</div>
-                </div>
+        <div
+          role="button"
+          tabIndex={0}
+          onClick={() => setView("progress")}
+          onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setView("progress"); } }}
+          className="relative flex cursor-pointer flex-col overflow-hidden rounded-3xl p-4 text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ice-strong)] md:p-5 xl:[grid-area:warn]"
+          style={{ backgroundImage: "linear-gradient(160deg,#0284c7 0%,#0369a1 55%,#0c4a6e 100%)" }}
+        >
+          <Flame aria-hidden className="animate-flame-wobble pointer-events-none absolute right-2 top-1/2 h-32 w-32 -translate-y-1/2 text-white/15" />
+          <Flame aria-hidden style={{ animationDelay: "0.4s" }} className="animate-flame-wobble pointer-events-none absolute right-28 top-4 h-12 w-12 text-white/20" />
+          <Flame aria-hidden style={{ animationDelay: "1.2s" }} className="animate-flame-wobble pointer-events-none absolute right-5 top-2 h-8 w-8 text-white/25" />
+          <div className="relative flex flex-1 flex-col justify-between">
+            <div>
+              <div className="flex items-center gap-2">
+                <Flame aria-hidden className="animate-flame-wobble h-7 w-7 fill-[#e0f2fe] text-[#e0f2fe]" />
+                <div className="stat-num text-xl font-extrabold leading-none">{streakNow} {L(lang, "Hari Streak", "Days Streak")}</div>
               </div>
-            ))}
+              <div className="mt-1 text-sm text-white/85">{streakCheer}</div>
+            </div>
+            <div className="relative mt-3 max-w-xs">
+              <div className="grid grid-cols-7 gap-1">
+                {weekStrip.map((d) => (
+                  <div key={d.date} className={`flex flex-col items-center gap-1 rounded-xl px-1 py-1.5 ${d.isToday ? "bg-white/25" : "bg-white/10"}`}>
+                    {d.isToday ? (
+                      <span className="grid h-8 w-8 place-items-center"><Flame className="animate-flame-wobble h-8 w-8 fill-white text-white" /></span>
+                    ) : d.met ? (
+                      <span className="grid h-8 w-8 place-items-center text-white"><Check className="h-6 w-6" /></span>
+                    ) : (
+                      <span className="grid h-8 w-8 place-items-center"><span className="h-2 w-2 rounded-full bg-white/40" /></span>
+                    )}
+                    <span className={`text-[10px] ${d.isToday ? "font-bold text-white" : "text-white/70"}`}>{d.label}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
           </div>
         </div>
 
@@ -336,40 +410,46 @@ export function DashboardView({ lang }: { lang: Lang }) {
           </div>
         </div>
 
-        <div className="pb-card flex flex-col p-5 xl:[grid-area:wx]">
-          <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0">
-              <div className="truncate text-lg font-bold leading-tight">{data.device.location || data.device.name}</div>
-            </div>
-            <div className="mt-0.5 shrink-0 text-right text-[11px] text-muted-foreground">{wxToday ? `${wxLabel(lang, wxToday.condition)}${lang === "id" ? " sekarang" : " now"}` : "—"}</div>
-          </div>
+        <div className="flex flex-col gap-3 xl:[grid-area:wx]">
           {wxToday ? (
             <>
               <div
-                className="relative mt-3 h-44 shrink-0 overflow-hidden rounded-2xl"
+                className="relative h-64 shrink-0 overflow-hidden rounded-2xl"
                 style={{ background: WX_SKY[wxKey] ?? WX_SKY.partly }}
               >
+                <div className="absolute inset-x-4 top-3 z-10 flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="truncate text-lg font-bold leading-tight text-white drop-shadow-[0_1px_4px_rgba(0,0,0,0.45)]">{data.device.location || data.device.name}</div>
+                  </div>
+                </div>
                 {wxKey === "rain" || wxKey === "clear" || wxKey === "cloudy" ? (
                   /* GIF cuaca transparan (12/2026): clear Pixabay, cloudy awan putih, rain Tenor. */
-                  <img src={wxKey === "rain" ? "/weather/rain.gif" : wxKey === "clear" ? "/weather/clear.gif" : "/weather/cloudy.gif"} alt="" aria-hidden className="absolute right-3 top-2 h-32 w-32 object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.35)]" />
+                  <img src={wxKey === "rain" ? "/weather/rain.gif" : wxKey === "clear" ? "/weather/clear.gif" : "/weather/cloudy.gif"} alt="" aria-hidden className="absolute right-4 top-12 h-44 w-44 object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.35)]" />
                 ) : (
                   <>
-                    <div aria-hidden className="absolute -bottom-8 -right-6 text-white/15">
-                      <WxIcon cond={wxKey} size={40} />
+                    <div aria-hidden className="absolute -bottom-10 -right-8 text-white/15">
+                      <WxIcon cond={wxKey} size={56} />
                     </div>
-                    <div aria-hidden className="absolute right-6 top-6 text-white/90 drop-shadow-[0_2px_6px_rgba(0,0,0,0.35)]">
-                      <WxIcon cond={wxKey} size={14} />
+                    <div aria-hidden className="absolute right-6 top-16 text-white/90 drop-shadow-[0_2px_6px_rgba(0,0,0,0.35)]">
+                      <WxIcon cond={wxKey} size={20} />
                     </div>
                   </>
                 )}
-                <div className="absolute inset-x-4 bottom-3 flex items-end justify-between gap-3">
-                  <div className="stat-num text-3xl font-bold leading-none text-white">{wxToday.tempMaxC}°</div>
+                <div className="absolute inset-x-5 bottom-4 flex items-end justify-between gap-3">
+                  <div>
+                    <div className="stat-num text-5xl font-bold leading-none text-white">{wxToday.tempMaxC}°</div>
+                    <div className="mt-1 text-[11px] font-medium text-white/80">{L(lang, "Potensi PV hari ini", "Today PV potential")} · <span className="stat-num font-semibold text-white">{sunnyPot != null ? `${fmtKwh(sunnyPot)} kWh` : "–"}</span></div>
+                  </div>
                   <div className="text-right">
-                    <div className="text-base font-semibold leading-tight text-white">{wxLabel(lang, wxToday.condition)}</div>
+                    <div className="text-lg font-semibold leading-tight text-white">{wxLabel(lang, wxToday.condition)}</div>
                   </div>
                 </div>
               </div>
 
+              <div className="pb-card p-4 sm:p-5">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                {L(lang, "Cuaca nanti", "Later today")}
+              </div>
               {data.weatherHourly && data.weatherHourly.length > 0 ? (
                 <div className="mt-3 grid grid-cols-7 gap-1 text-center">
                   {data.weatherHourly.slice(0, 7).map((w) => {
@@ -404,7 +484,7 @@ export function DashboardView({ lang }: { lang: Lang }) {
 
               <div className="mt-3 border-t border-border/60 pt-3">
                 <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                  {L(lang, "3 hari ke depan", "Next 3 days")}
+                  {L(lang, "2 hari ke depan", "Next 2 days")}
                 </div>
                 {wxAheadDays.length ? (
                   <div className="mt-1 divide-y divide-border/60">
@@ -415,15 +495,14 @@ export function DashboardView({ lang }: { lang: Lang }) {
                       const rainValue = h.rain && precip ? `${h.rain} (${precip})` : h.rain || precip;
                       return (
                         <div key={w.day} className="py-2 first:pt-1 last:pb-0">
-                          <div className="grid grid-cols-[2rem_minmax(0,1fr)_auto] items-center gap-x-2">
+                          <div className="grid grid-cols-[2rem_minmax(0,1fr)] items-center gap-x-2">
                             <span className="text-sm font-bold">{wxDayName(w.day)}</span>
                             <span className="flex min-w-0 items-center gap-1.5 text-sm" title={wxLabel(lang, w.condition)}>
                               <span style={{ color: WX_COLORS[k] }} className="shrink-0"><WxIcon cond={k} size={3.5} /></span>
                               <span className="truncate">{wxLabel(lang, w.condition)}</span>
                             </span>
-                            <span className="whitespace-nowrap text-sm font-semibold tabular-nums font-mono">{w.tempMinC}–{w.tempMaxC}°</span>
                           </div>
-                          <div className="mt-1 grid grid-cols-[2rem_minmax(0,1fr)_auto] gap-x-2 text-[11px] tabular-nums font-mono">
+                          <div className="mt-1 grid grid-cols-[2rem_minmax(0,1fr)] gap-x-2 text-[11px] tabular-nums font-mono">
                             <span aria-hidden />
                             <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 text-muted-foreground">
                               {h.hasHourly ? (
@@ -446,29 +525,28 @@ export function DashboardView({ lang }: { lang: Lang }) {
                                 <span>{L(lang, "Jam per jam belum tersedia.", "Hourly not available yet.")}</span>
                               )}
                             </span>
-                            <span aria-hidden />
                           </div>
                         </div>
                       );
                     })}
                   </div>
                 ) : (
-                  <p className="mt-1 text-sm text-muted-foreground">{L(lang, "Prakiraan 3 hari ke depan belum tersedia.", "No 3-day outlook yet.")}</p>
+                  <p className="mt-1 text-sm text-muted-foreground">{L(lang, "Prakiraan 2 hari ke depan belum tersedia.", "No 2-day outlook yet.")}</p>
                 )}
               </div>
-
-              <div className="mt-auto pt-3">
-                <div className="flex items-center justify-between text-[11px]">
-                  <span className="text-muted-foreground">{L(lang, "Potensi PV hari ini", "Today PV potential")}</span>
-                  <span className="stat-num font-semibold">{sunnyPot != null ? `${fmtKwh(sunnyPot)} kWh` : "–"}</span>
-                </div>
               </div>
+
             </>
           ) : (
-            <div className="flex flex-1 flex-col items-center justify-center gap-2 py-8 text-center text-muted-foreground">
-              <CloudOff className="h-8 w-8 opacity-50" />
-              <div className="text-xs">{L(lang, "Data cuaca tidak tersedia untuk perangkat ini.", "Weather data not available for this device.")}</div>
-            </div>
+            <>
+              <div className="pb-card flex flex-1 flex-col p-5">
+              <div className="truncate text-lg font-bold leading-tight">{data.device.location || data.device.name}</div>
+              <div className="flex flex-1 flex-col items-center justify-center gap-2 py-8 text-center text-muted-foreground">
+                <CloudOff className="h-8 w-8 opacity-50" />
+                <div className="text-xs">{L(lang, "Data cuaca tidak tersedia untuk perangkat ini.", "Weather data not available for this device.")}</div>
+              </div>
+              </div>
+            </>
           )}
         </div>
       </div>
@@ -487,32 +565,39 @@ export function DashboardView({ lang }: { lang: Lang }) {
             {data.device.imageUrl ? (
               <img src={data.device.imageUrl} alt={data.device.name} className="min-h-52 w-full flex-1 object-cover" />
             ) : (
-              <div className="grid min-h-52 flex-1 place-items-center" style={{ background: "color-mix(in oklab, var(--solar) 18%, transparent)", color: "var(--solar)" }}>
+              <div className="grid min-h-52 flex-1 place-items-center" style={{ background: "color-mix(in oklab, var(--foreground) 8%, transparent)", color: "var(--muted-foreground)" }}>
                 <Zap className="h-10 w-10" />
               </div>
             )}
             <div className="p-4">
-              <div className="truncate text-sm font-semibold">{data.device.name}</div>
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0 truncate text-sm font-semibold">{data.device.name}</div>
+                {data.device.owner && <div className="shrink-0 text-[11px] text-muted-foreground">{data.device.owner.name}</div>}
+              </div>
               {data.device.location && <div className="mt-0.5 truncate text-[11px] text-muted-foreground">{data.device.location}</div>}
-              <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px]">
-                <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-semibold ${online ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" : "bg-muted text-muted-foreground"}`}>{online ? L(lang, "Online", "Online") : L(lang, "Offline", "Offline")}</span>
-                <span className="text-muted-foreground font-mono">SOC {n ? fmtPct(n.soc) : "-"}</span>
+              <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[11px] text-muted-foreground">
+                <span>SOC {n ? fmtPct(n.soc) : "-"}</span>
+                <span>{L(lang, "Beban", "Load")} {fmtW(loadLive)} W</span>
+                <span>{L(lang, "Baterai", "Battery")} {n ? fmtW(Math.abs(n.battW)) : 0} W</span>
               </div>
-              <div className="mt-2 text-[11px] text-muted-foreground font-mono">
-                {L(lang, "Beban", "Load")} {fmtW(loadLive)} W · {L(lang, "Baterai", "Battery")} {n ? fmtW(Math.abs(n.battW)) : 0} W
-              </div>
-              {data.device.owner && <div className="mt-1 truncate text-[11px] text-muted-foreground">{data.device.owner.name}</div>}
+              <span className={`absolute right-3 top-3 z-10 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${online ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" : "bg-muted text-muted-foreground"}`}>{online ? L(lang, "Online", "Online") : L(lang, "Offline", "Offline")}</span>
             </div>
           </div>
 
           <div>
-            <div className="overflow-hidden rounded-3xl p-4 text-white" style={{ background: "linear-gradient(135deg,#0ea5e9 0%,#0369a1 55%,#082f49 100%)" }}>
-              <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 text-sm font-semibold"><CreditCard className="h-4 w-4" />PolarBear</span>
-                {sub && suggestedPlan && <span className="text-[10px] font-semibold uppercase tracking-wider text-white/80">{lang === "id" ? suggestedPlan.labelId : suggestedPlan.labelEn}</span>}
+            <div className="relative mt-8">
+              <img src={rank.medal} alt={lang === "id" ? rank.id : rank.en} className="absolute -top-8 left-1/2 z-20 h-16 w-16 -translate-x-1/2 object-contain drop-shadow-[0_8px_18px_rgba(0,0,0,0.5)]" />
+            <div className="relative overflow-hidden rounded-3xl px-4 pb-4 pt-11 text-white shadow-lg" style={{ background: rank.bg, border: `2px solid ${rank.border}` }}>
+              {rankFrame}
+              <RankIcon aria-hidden className="pointer-events-none absolute -bottom-9 -right-5 h-36 w-36 rotate-12 text-white/10" />
+              <div className="relative flex items-center justify-between gap-2">
+                <span>
+                  <span className="block text-sm font-bold leading-none tracking-wide">PolarBear</span>
+                  {sub && <span className="mt-1 block text-[9px] font-semibold uppercase tracking-widest text-white/70">{lang === "id" ? suggestedPlan.labelId : suggestedPlan.labelEn}</span>}
+                </span>
+                <span className="shrink-0 rounded-full border bg-black/30 px-2.5 py-1 text-[10px] font-bold uppercase tracking-widest" style={{ borderColor: `${rank.accent}aa`, color: rank.accent }}>{lang === "id" ? rank.id : rank.en}</span>
               </div>
-              <div className="mt-4 h-8 w-11 rounded-md bg-foreground/90" aria-hidden />
-              <div className="mt-4 grid grid-cols-2 gap-2">
+              <div className="relative mt-5 grid grid-cols-2 gap-2">
                 <div>
                   <div className="text-[9px] uppercase tracking-wider text-white/70">Card holder</div>
                   <div className="mt-0.5 truncate text-xs font-semibold uppercase">{data.device.owner?.name ?? data.device.name}</div>
@@ -522,9 +607,16 @@ export function DashboardView({ lang }: { lang: Lang }) {
                   <div className="mt-0.5 text-xs font-semibold">{sub ? `${pad2(new Date(sub.expiresAt).getMonth() + 1)}/${String(new Date(sub.expiresAt).getFullYear()).slice(2)}` : "—"}</div>
                 </div>
               </div>
-              <div className="mt-2 text-[11px] text-white/85">
-                {sub ? `${Math.max(0, subDaysLeft)} ${L(lang, "hari lagi", "days left")}` : L(lang, "Belum ada paket aktif", "No active plan")}
+              <div className="relative mt-3">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-white/85">{sub ? `${Math.max(0, subDaysLeft)} ${L(lang, "hari lagi", "days left")}` : L(lang, "Belum ada paket aktif", "No active plan")}</span>
+                  {sub && planDays > 0 && <span className="font-semibold" style={{ color: rank.accent }}>{planDays} {L(lang, "hari", "days")}</span>}
+                </div>
+                <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-black/35">
+                  <div className="h-full rounded-full" style={{ width: `${subPct}%`, background: rank.accent }} />
+                </div>
               </div>
+            </div>
             </div>
             {waLink ? (
               <a href={waLink} target="_blank" rel="noreferrer" className="mt-3 flex items-center justify-center gap-1.5 rounded-full bg-[#22c55e] px-3 py-2 text-xs font-semibold text-white transition hover:bg-[#16a34a] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22c55e]/50">
@@ -538,9 +630,9 @@ export function DashboardView({ lang }: { lang: Lang }) {
           </div>
         </div>
 
-        <div className="grid gap-3 xl:col-span-3 xl:grid-cols-2">
+        <div className="grid gap-3 xl:col-span-3 xl:grid-cols-5">
         <div
-          className="pb-card cursor-pointer p-4 md:p-5"
+          className="pb-card flex cursor-pointer flex-col p-4 md:p-5 xl:col-span-2"
           role="button"
           tabIndex={0}
           aria-label={showToday ? L(lang, "Tampilkan hasil bulan ini", "Show this month") : L(lang, "Tampilkan hasil hari ini", "Show today")}
@@ -561,74 +653,53 @@ export function DashboardView({ lang }: { lang: Lang }) {
               <ArrowUpRight className="h-3.5 w-3.5" />
             </a>
           </div>
-          <div className="relative mt-4 min-h-[118px]">
-            <div aria-hidden={showToday} className={`absolute inset-0 flex flex-col justify-end pb-3 transition-opacity duration-700 ${showToday ? "pointer-events-none opacity-0" : "opacity-100"}`}>
+          <div className="relative mt-3 min-h-[92px]">
+            <div aria-hidden={showToday} className={`absolute inset-0 flex flex-col justify-end pb-0 transition-opacity duration-700 ${showToday ? "pointer-events-none opacity-0" : "opacity-100"}`}>
               <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-                <span className="stat-num text-[40px] font-bold leading-none tracking-tight text-gradient">{fmtKwh2(monthTotals.hemat)}</span>
+                <span className="stat-num text-[44px] font-bold leading-none tracking-tight">{fmtKwh2(monthTotals.hemat)}</span>
                 <span className="text-base font-medium text-muted-foreground">kWh {L(lang, "dihemat", "saved")}</span>
               </div>
-              <div className="mt-1.5 text-xl font-semibold text-emerald-600 dark:text-emerald-400">≈ {fmtRp(monthTotals.hemat * rate)}</div>
-              <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
-                {lang === "id"
-                  ? `PLTS menutup ${monthTotals.ind.toFixed(0)}% kebutuhan listrik bulan ini. Sisa ${fmtKwh(monthTotals.grid)} kWh masih dari PLN.`
-                  : `Solar covered ${monthTotals.ind.toFixed(0)}% of this month's demand. ${fmtKwh(monthTotals.grid)} kWh still came from the grid.`}
-              </p>
+              <div className="mt-1 text-xl font-semibold text-emerald-600 dark:text-emerald-400">≈ {fmtRp(monthTotals.hemat * rate)}</div>
             </div>
-            <div aria-hidden={!showToday} className={`absolute inset-0 flex flex-col justify-end pb-3 transition-opacity duration-700 ${showToday ? "opacity-100" : "pointer-events-none opacity-0"}`}>
+            <div aria-hidden={!showToday} className={`absolute inset-0 flex flex-col justify-end pb-0 transition-opacity duration-700 ${showToday ? "opacity-100" : "pointer-events-none opacity-0"}`}>
               <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-                <span className="stat-num text-[40px] font-bold leading-none tracking-tight text-gradient">{fmtKwh2(today.hematKwh)}</span>
+                <span className="stat-num text-[44px] font-bold leading-none tracking-tight">{fmtKwh2(today.hematKwh)}</span>
                 <span className="text-base font-medium text-muted-foreground">kWh {L(lang, "dihemat", "saved")}</span>
               </div>
-              <div className="mt-1.5 text-xl font-semibold text-emerald-600 dark:text-emerald-400">≈ {fmtRp(today.hematKwh * rate)}</div>
-              <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
-                {lang === "id"
-                  ? `PLTS menutup ${independence.toFixed(0)}% kebutuhan listrik hari ini. Sisa ${fmtKwh(today.gridImportKwh)} kWh masih dari PLN.`
-                  : `Solar covered ${independence.toFixed(0)}% of today's demand. ${fmtKwh(today.gridImportKwh)} kWh still came from the grid.`}
-              </p>
+              <div className="mt-1 text-xl font-semibold text-emerald-600 dark:text-emerald-400">≈ {fmtRp(today.hematKwh * rate)}</div>
             </div>
           </div>
-        </div>
-
-        <div
-          role="button"
-          tabIndex={0}
-          onClick={() => setView("progress")}
-          onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setView("progress"); } }}
-          className="relative flex cursor-pointer flex-col overflow-hidden rounded-3xl p-4 text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ice-strong)] md:p-5"
-          style={{ backgroundImage: "linear-gradient(160deg,#0284c7 0%,#0369a1 55%,#0c4a6e 100%)" }}
-        >
-          <Flame aria-hidden className="animate-flame-wobble pointer-events-none absolute right-2 top-1/2 h-32 w-32 -translate-y-1/2 text-white/15" />
-          <Flame aria-hidden style={{ animationDelay: "0.4s" }} className="animate-flame-wobble pointer-events-none absolute right-28 top-4 h-12 w-12 text-white/20" />
-          <Flame aria-hidden style={{ animationDelay: "1.2s" }} className="animate-flame-wobble pointer-events-none absolute right-5 top-2 h-8 w-8 text-white/25" />
-          <div className="relative flex flex-1 flex-col justify-between">
-            <div>
-              <div className="flex items-center gap-2">
-                <Flame aria-hidden className="animate-flame-wobble h-7 w-7 fill-[#e0f2fe] text-[#e0f2fe]" />
-                <div className="stat-num text-xl font-extrabold leading-none">{streakNow} {L(lang, "Hari Streak", "Days Streak")}</div>
-              </div>
-              <div className="mt-1 text-sm text-white/85">{streakCheer}</div>
-            </div>
-            <div className="relative mt-3 max-w-xs">
-              <div className="grid grid-cols-7 gap-1">
-                {weekStrip.map((d) => (
-                  <div key={d.date} className="flex flex-col items-center gap-1">
-                    {d.isToday ? (
-                      <span className="grid h-8 w-8 place-items-center"><Flame className="animate-flame-wobble h-8 w-8 fill-white text-white" /></span>
-                    ) : d.met ? (
-                      <span className="grid h-8 w-8 place-items-center text-white"><Check className="h-6 w-6" /></span>
-                    ) : (
-                      <span className="grid h-8 w-8 place-items-center"><span className="h-2 w-2 rounded-full bg-white/40" /></span>
-                    )}
-                    <span className={`text-[10px] ${d.isToday ? "font-bold text-white" : "text-white/70"}`}>{d.label}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        </div>
+          <p className="mt-auto pt-2 text-[11px] leading-relaxed text-muted-foreground">
+            {lang === "id"
+              ? showToday
+                ? `PLTS menutup ${independence.toFixed(0)}% kebutuhan listrik hari ini. Sisa ${fmtKwh(today.gridImportKwh)} kWh masih dari PLN.`
+                : `PLTS menutup ${monthTotals.ind.toFixed(0)}% kebutuhan listrik bulan ini. Sisa ${fmtKwh(monthTotals.grid)} kWh masih dari PLN.`
+              : showToday
+                ? `Solar covered ${independence.toFixed(0)}% of today's demand. ${fmtKwh(today.gridImportKwh)} kWh still came from the grid.`
+                : `Solar covered ${monthTotals.ind.toFixed(0)}% of this month's demand. ${fmtKwh(monthTotals.grid)} kWh still came from the grid.`}
+          </p>
         </div>
 
         <div className="pb-card p-4 md:p-5 xl:col-span-3">
+          <SectionTitle icon={<Bell className="h-4 w-4" />} title={L(lang, "Peringatan terbaru", "Latest alerts")}
+            right={<a href="#" onClick={(e) => { e.preventDefault(); setView("alerts"); }} className="text-[11px] font-semibold text-energy hover:underline">{L(lang, "Lihat semua", "View all")} <ArrowUpRight className="inline h-3 w-3" /></a>}
+          />
+          <div className="mt-3 max-h-36 space-y-2.5 overflow-y-auto pr-1 [scrollbar-width:thin]">
+            {alerts.length === 0 && <div className="py-5 text-center text-base text-muted-foreground">{L(lang, "Tidak ada peringatan.", "No alerts.")}</div>}
+            {alerts.slice(0, 10).map((a) => (
+              <div key={a.id} className="flex items-start gap-3 rounded-xl bg-muted/30 px-4 py-3">
+                <span className={`mt-2 h-2.5 w-2.5 shrink-0 rounded-full ${a.severity === "critical" ? "bg-rose-500" : a.severity === "warning" ? "bg-amber-400" : "bg-sky-400"}`} />
+                <div className="min-w-0">
+                  <div className="truncate text-[15px] font-semibold leading-snug">{a.message}</div>
+                  <div className="mt-1 text-xs text-muted-foreground">{a.deviceName ?? data.device.name} · {timeAgo(a.ts)}</div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+        </div>
+
+        <div className="pb-card p-4 pb-3 md:p-5 md:pb-3 xl:col-span-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <SectionTitle icon={<Gauge className="h-4 w-4" />} title={chartCfg.title} />
             <Select value={range} onValueChange={(v) => setRange(v as typeof range)}>

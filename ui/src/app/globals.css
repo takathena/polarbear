@@ -53,8 +53,8 @@
 }
 
 /* ============================================================
-   PolarBear — glacier theme: basis slate kebiruan, aksen biru es,
-   amber khusus PV. Biru es (--ice*) terkuat di streak.
+   PolarBear — glacier theme: basis slate kebiruan, aksen biru es
+   menyeluruh, amber khusus PV. Warna data (--solar/--battery/--grid) tetap.
    ============================================================ */
 :root {
   --radius: 0.875rem;
