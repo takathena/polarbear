@@ -6,8 +6,6 @@
 use crate::state::AppState;
 use chrono::{Duration, Timelike, Utc};
 
-pub const RULES: [&str; 5] = ["morning", "pv_anomaly", "night_load", "battery", "good_news"];
-
 pub struct SmartSummary {
     pub checked: usize,
     pub attempts: Vec<(String, String)>, // (device, rule) yang layak dikirim
@@ -16,7 +14,6 @@ pub struct SmartSummary {
 
 struct Target {
     user_id: String,
-    locale: String,
     bot: Option<String>,
     chat: Option<String>,
     morning: bool,
@@ -173,7 +170,7 @@ async fn target_for(state: &AppState, owner: &str) -> Result<Option<Target>, sql
     .bind(owner)
     .fetch_optional(&state.pool)
     .await?;
-    let Some((user_id, locale, bot, chat, _en)) = u else { return Ok(None) };
+    let Some((user_id, _locale, bot, chat, _en)) = u else { return Ok(None) };
     // chat prioritas: telegram_links (C1) → users.chat_id
     let linked: Option<String> =
         sqlx::query_scalar("SELECT chat_id FROM telegram_links WHERE user_id = $1")
@@ -194,11 +191,11 @@ async fn target_for(state: &AppState, owner: &str) -> Result<Option<Target>, sql
     .await?;
     Ok(Some(match prefs {
         Some((m, pv, nl, bat, gn)) => Target {
-            user_id, locale, bot, chat,
+            user_id, bot, chat,
             morning: m, pv_anomaly: pv, night_load: nl, battery: bat, good_news: gn,
         },
         None => Target {
-            user_id, locale, bot, chat,
+            user_id, bot, chat,
             morning: false, pv_anomaly: true, night_load: true, battery: true, good_news: true,
         },
     }))

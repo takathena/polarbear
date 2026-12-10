@@ -273,7 +273,6 @@ pub struct DeviceFull {
     pub created_at: chrono::DateTime<Utc>,
     pub owner: Option<(String, String, String)>, // id, name, email
     pub subscription: Option<SubRow>,
-    pub sub_active: bool,
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -321,10 +320,6 @@ pub fn map_device(r: DeviceRowRaw) -> DeviceFull {
         }),
         _ => None,
     };
-    let sub_active = match &sub {
-        Some(s) => s.status == "active" && s.expires_at > Utc::now(),
-        None => false,
-    };
     DeviceFull {
         id: r.d_id,
         name: r.d_name,
@@ -344,7 +339,6 @@ pub fn map_device(r: DeviceRowRaw) -> DeviceFull {
             _ => None,
         },
         subscription: sub,
-        sub_active,
     }
 }
 

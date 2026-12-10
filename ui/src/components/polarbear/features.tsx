@@ -7,10 +7,10 @@ import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import {
   Copy, Check, Plus, Trash2, Flame, Trophy, Target, Send, Link2, KeyRound,
-  Webhook, Share2, BellRing, RefreshCw, Printer, Sparkles, Unplug, Layers,
-  CalendarCheck2, Sunrise, Zap, Lock, ChevronRight, MoreHorizontal, Eye,
-  Flag, Leaf, Medal, Sun, Factory, Sunset, BatteryCharging, PlugZap, Wallet, X,
-  Crown, CalendarDays, Coins, Ban, ImagePlus, ChevronDown, ChevronUp,
+  Webhook, Share2, BellRing, RefreshCw, Sparkles, Unplug, Layers,
+  Sunrise, Zap, Lock, MoreHorizontal, Eye,
+  Flag, Leaf, Sun, Factory, Sunset, BatteryCharging, PlugZap, Wallet, X,
+  CalendarDays, Coins, Ban, ImagePlus, ChevronDown, ChevronUp,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -25,7 +25,7 @@ import { Sparkline, Meter } from "@/components/polarbear/viz";
 import { useStore } from "@/lib/store";
 import {
   pbGet, pbPost, pbDelete, getAchievements, fmtKwh, fmtRp, fmtDate,
-  type DeviceRow, type Lang,
+  type Lang,
 } from "@/lib/pb";
 
 const L = (lang: Lang, id: string, en: string) => (lang === "id" ? id : en);
@@ -448,7 +448,7 @@ function badgeProgress(code: string, level: number, data: GoalsData, lang: Lang)
 type BurstPiece = { id: number; tx: number; ty: number; rot: number; color: string; size: number; dur: number; delay: number };
 
 export function ProgressView({ lang, selMonth, setSelMonth }: { lang: Lang; selMonth: string | null; setSelMonth: (m: string | null) => void }) {
-  const { selectedDeviceId, bumpRefresh, session } = useStore();
+  const { selectedDeviceId, session } = useStore();
   const rate = session?.rateRpPerKwh || 1444.7;
   const [data, setData] = useState<GoalsData | null>(null);
   const [selDay, setSelDay] = useState<string | null>(null);
@@ -641,8 +641,7 @@ export function ProgressView({ lang, selMonth, setSelMonth }: { lang: Lang; selM
       isToday: ds === calToday,
     };
   });
-  const last7 = (data?.days ?? []).slice(-7);
-  const maxBar = Math.max(data?.dailyTargetKwh ?? 0, ...last7.map((d) => d.hematKwh), 0.01);
+
   const unlock = unlocks[0];
   const unlockFam = unlock ? BADGE_LEVELS[unlock.code] : undefined;
   const unlockMax = unlockFam?.thresholds.length ?? 0;

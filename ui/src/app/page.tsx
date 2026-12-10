@@ -120,7 +120,7 @@ function LoginScreen({ lang }: { lang: Lang }) {
                 <div className="text-[9px] font-bold uppercase tracking-[0.2em] text-muted-foreground">Command Center</div>
               </div>
             </div>
-            <LangToggle compact />
+            <LangToggle />
           </div>
 
           <div className="pb-card p-6 md:p-7">
@@ -130,7 +130,7 @@ function LoginScreen({ lang }: { lang: Lang }) {
                 {lang === "id" ? "Sistem siap" : "System ready"}
               </span>
               <div className="hidden items-center gap-1.5 lg:flex">
-                <LangToggle compact />
+                <LangToggle />
               </div>
             </div>
 
@@ -185,8 +185,7 @@ function LoginScreen({ lang }: { lang: Lang }) {
 }
 
 export default function Page() {
-  const { lang, view, setView, session, setSession, devices, setDevices, profiles, setProfiles, selectedDeviceId, setSelectedDeviceId, refreshTick, bumpRefresh } = useStore();
-  const [users, setUsers] = useState<MetaUser[]>([]);
+  const { lang, view, session, setSession, setDevices, setProfiles, selectedDeviceId, setSelectedDeviceId, refreshTick, bumpRefresh } = useStore();
   const [booted, setBooted] = useState(false);
   // Bulan terpilih di Progres; heatmap Langganan di bawahnya menyorot bulan yang sama.
   const [selMonth, setSelMonth] = useState<string | null>(null);
@@ -224,7 +223,6 @@ export default function Page() {
     let alive = true;
     pbGet<Meta>("/api/meta").then((m) => {
       if (!alive) return;
-      setUsers(m.users ?? []);
       setProfiles(m.profiles);
       setBooted(true);
     }).catch(() => {});

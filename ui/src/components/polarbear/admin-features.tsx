@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import {
   Plus, TicketPercent, Send, Megaphone, LifeBuoy,
-  Wallet, Radar, Copy, Check, Trash2, Search, Eye, RefreshCw, Receipt, Save, MessageCircle, Pencil, X,
+  Wallet, Copy, Check, Trash2, Search, Eye, RefreshCw, Receipt, Save, MessageCircle, Pencil, X,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";

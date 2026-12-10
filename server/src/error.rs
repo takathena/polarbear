@@ -49,4 +49,3 @@ impl From<sqlx::Error> for ApiError {
     }
 }
 
-pub type ApiResult = Result<axum::Json<serde_json::Value>, ApiError>;

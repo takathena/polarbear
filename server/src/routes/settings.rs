@@ -117,7 +117,7 @@ pub async fn queue_setting(
     // rate limit 1 command/device/10s (DR-24)
     let now_ms = crate::auth::now_ms();
     {
-        let mut map = state.cmd_rl.lock().unwrap();
+        let map = state.cmd_rl.lock().unwrap();
         let last = map.get(&device_id).copied().unwrap_or(0);
         if now_ms - last < 10_000 {
             let retry = ((10_000 - (now_ms - last)) as f64 / 1000.0).ceil() as i64;

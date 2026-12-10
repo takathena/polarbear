@@ -34,13 +34,6 @@ pub struct WritableChoice {
 }
 
 #[derive(Debug, Deserialize, Clone)]
-pub struct WritableFlag {
-    pub key: String,
-    pub label: String,
-    pub bit: u32,
-}
-
-#[derive(Debug, Deserialize, Clone)]
 #[allow(non_snake_case)]
 pub struct WritableSpec {
     pub id: String,
@@ -55,21 +48,13 @@ pub struct WritableSpec {
     pub choices: Option<Vec<WritableChoice>>,
     /// Bitmask: bit yang bisa dinyalakan/dimatikan tanpa menghapus bit lain.
     #[serde(default)]
-    pub flags: Option<Vec<WritableFlag>>,
-    #[serde(default)]
-    pub hint: Option<String>,
-    #[serde(default)]
     pub min: Option<f64>,
     #[serde(default)]
     pub max: Option<f64>,
     #[serde(default)]
-    pub step: Option<f64>,
-    #[serde(default)]
     pub scale: Option<f64>,
     #[serde(default)]
     pub danger: Option<bool>,
-    #[serde(default)]
-    pub dangerNote: Option<String>,
 }
 
 pub fn u16(v: i64) -> i64 {

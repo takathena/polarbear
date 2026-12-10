@@ -1,7 +1,7 @@
 // /api/auth/* — login, logout, me (port dari v1 + perbaikan P1-18).
 use crate::auth::{
     audit, check_locked, clear_cookie_value, clear_fails, client_ip, create_session, get_auth,
-    record_fail, require_auth, session_cookie_value, verify_pw, AuditEntry, AuthUser,
+    record_fail, session_cookie_value, verify_pw, AuditEntry, AuthUser,
 };
 use crate::error::ApiError;
 use crate::state::AppState;
@@ -229,7 +229,3 @@ pub async fn me(
     Ok(res)
 }
 
-// Helper publik untuk handler lain: requireAuth versi ringkas.
-pub async fn auth_or_err(state: &AppState, headers: &HeaderMap) -> Result<AuthUser, ApiError> {
-    require_auth(state, &headers).await
-}

@@ -2,7 +2,7 @@
 // Subscription view — ring, plan info, expired banner (402 explainer)
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Info, Check, ArrowUpRight } from "lucide-react";
 import { BADGE_LEVELS } from "./features";

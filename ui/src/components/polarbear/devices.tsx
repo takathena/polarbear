@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import {
   RadioTower, MapPin, User, BatteryMedium, Sun, Home, Thermometer, KeyRound, Copy, Check,
   AlertTriangle, ChevronDown, Lock, Eye, EyeOff, RefreshCw, History,
-  Zap, ChevronRight, Activity, BatteryCharging, Leaf,
+  Zap, Activity, BatteryCharging, Leaf,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -658,7 +658,7 @@ export function InverterArt({ soc, online }: { soc: number; online: boolean }) {
 }
 
 export function DevicesView({ lang }: { lang: Lang }) {
-  const { devices, refreshTick, session, profiles } = useStore();
+  const { devices, session, profiles } = useStore();
   const [openId, setOpenId] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<"up" | "offline" | null>(null);
   const isOwner = session?.role === "admin";
@@ -714,7 +714,6 @@ export function DevicesView({ lang }: { lang: Lang }) {
       ) : (
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {shown.map((d) => {
-          const daysLeft = d.subscription ? (d.subscription.daysLeft ?? daysUntil(d.subscription.expiresAt)) : null;
           const expired = d.subscription?.status !== "active";
           const isOnline = d.status === "online";
           const prof = profiles.find((p) => p.key === d.profileKey);

@@ -7,7 +7,7 @@ use crate::state::AppState;
 use axum::extract::State;
 use axum::http::HeaderMap;
 use axum::Json;
-use chrono::{Duration, NaiveDate, Timelike, Utc};
+use chrono::{Duration, NaiveDate, Utc};
 use serde_json::{json, Value};
 
 async fn plan_info(state: &AppState, key: &str) -> Option<(i64, f64)> {
@@ -125,7 +125,6 @@ pub async fn get_admin(
                 " AND (detail ILIKE ${n} OR target ILIKE ${n} OR new_val ILIKE ${n})"
             ));
             binds.push(format!("%{q}%"));
-            n += 1;
         }
         sql.push_str(&format!(" ORDER BY ts DESC LIMIT {limit}"));
         let mut q = sqlx::query_as::<
@@ -588,40 +587,6 @@ pub async fn post_admin(
                 new_val: Some(format!("Rp {}", amount as i64)),
                 status: None,
                 detail: Some(&format!("metode {method}")),
-            })
-            .await;
-            return Ok(Json(json!({ "ok": true })));
-        }
-
-        "simulate-expire" => {
-            let device_id = b.get("deviceId").and_then(|v| v.as_str()).unwrap_or("").to_string();
-            let n = sqlx::query("UPDATE subscriptions SET status = 'expired', expires_at = $2 WHERE device_id = $1")
-                .bind(&device_id)
-                .bind(Utc::now() - Duration::hours(24))
-                .execute(&state.pool)
-                .await?
-                .rows_affected();
-            if n == 0 {
-                return Err(ApiError::new(axum::http::StatusCode::NOT_FOUND, "no_subscription"));
-            }
-            let _ = sqlx::query(
-                "INSERT INTO alerts (id, device_id, type, severity, message) VALUES ($1,$2,'subscription_expired','critical',$3)",
-            )
-            .bind(gen_id())
-            .bind(&device_id)
-            .bind("Langganan KEDALUWARSA — ingest ditolak (HTTP 402). Gateway masuk mode buffer offline.")
-            .execute(&state.pool)
-            .await;
-            audit(&state.pool, AuditEntry {
-                device_id: Some(&device_id),
-                user_id: Some(&admin.id),
-                actor: "admin",
-                action: "subscription_expire",
-                target: None,
-                old_val: None,
-                new_val: None,
-                status: None,
-                detail: Some("disimulasikan utk uji 402"),
             })
             .await;
             return Ok(Json(json!({ "ok": true })));
@@ -1185,52 +1150,6 @@ pub async fn post_admin(
         }
 
         // ---------- simulator ingest server-side ----------
-        "simulate-ingest" => {
-            let device_id = b.get("deviceId").and_then(|v| v.as_str()).unwrap_or("");
-            let enc: Option<String> = sqlx::query_scalar("SELECT token_enc FROM devices WHERE id = $1")
-                .bind(device_id)
-                .fetch_optional(&state.pool)
-                .await?
-                .flatten();
-            let Some(enc) = enc else {
-                return Err(ApiError::not_found());
-            };
-            let Some(token) = crypto::decrypt_token(&state.cfg.app_secret, &enc) else {
-                return Err(ApiError::new(axum::http::StatusCode::INTERNAL_SERVER_ERROR, "decrypt_failed"));
-            };
-            let now = Utc::now() + Duration::hours(7); // jam lokal WIB untuk pola simulasi
-            let hour = now.hour() as f64 + now.minute() as f64 / 60.0;
-            let day_factor = if (6.0..=18.0).contains(&hour) {
-                (std::f64::consts::PI * ((hour - 6.0) / 12.0)).sin()
-            } else {
-                0.0
-            };
-            let pv_w = (4300.0 * day_factor.max(0.02)) as i64;
-            let load_w = (280.0 + 320.0 * ((hour / 3.0).sin().abs())) as i64;
-            let body2 = json!({
-                "pvW": pv_w,
-                "loadW": load_w,
-                "battW": if day_factor > 0.4 { -420 } else { 180 },
-                "soc": (38.0 + day_factor * 40.0) as i64,
-                "gridW": 0,
-                "tempC": (29.0 + day_factor * 8.0) as i64,
-            });
-            let out = crate::ingest::process_ingest(&state, &token, &body2).await;
-            audit(&state.pool, AuditEntry {
-                device_id: Some(device_id),
-                user_id: Some(&admin.id),
-                actor: "admin",
-                action: "simulate_ingest",
-                target: None,
-                old_val: None,
-                new_val: None,
-                status: Some(if out.status == 200 { "ok" } else { "rejected" }),
-                detail: Some(&format!("HTTP {}", out.status)),
-            })
-            .await;
-            return Ok(Json(json!({ "status": out.status, "body": body2 })));
-        }
-
         _ => Err(ApiError::bad("unknown_action")),
     }
 }

@@ -154,7 +154,6 @@ async fn finish_or_retry(
 
 // ---------- otentikasi API key untuk /api/v1/* ----------
 pub struct ApiKeyCtx {
-    pub key_id: String,
     pub user_id: String,
     pub device_ids: Vec<String>, // kosong = semua device milik user
 }
@@ -223,7 +222,6 @@ pub async fn authenticate_api_key(
         .execute(&state.pool)
         .await;
     Ok(ApiKeyCtx {
-        key_id,
         user_id,
         device_ids: device_ids
             .split(',')

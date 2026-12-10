@@ -22,7 +22,7 @@ import { BusinessTab, CouponsTab, BroadcastTab, AssistTab, PlansTab, ProfilesTab
 import { useStore } from "@/lib/store";
 import { t, type DictKey } from "@/lib/i18n";
 import {
-  pbGet, pbPost, fmtRp, fmtDate, timeAgo, fmtDateTime,
+  pbGet, pbPost, fmtDate, fmtDateTime,
   type DeviceRow, type Lang, type PlanRow,
 } from "@/lib/pb";
 import { InverterArt } from "@/components/polarbear/devices";
@@ -458,7 +458,7 @@ function RenewDialog({ lang, device, open, onClose, onDone }: {
 }
 
 // ---------------- device management ----------------
-function DeviceMgmt({ lang, users, reloadUsers }: { lang: Lang; users: MetaUser[]; reloadUsers: () => void }) {
+function DeviceMgmt({ lang, users }: { lang: Lang; users: MetaUser[] }) {
   const { devices, profiles, bumpRefresh, setDevices, setSelectedDeviceId, setView } = useStore();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [renewFor, setRenewFor] = useState<DeviceRow | null>(null);
@@ -882,7 +882,7 @@ export function AdminView({ lang }: { lang: Lang }) {
         <OnboardWizard lang={lang} users={users} serverUrl={serverUrl} reloadUsers={loadUsers} />
       </AdminSection>
       <AdminSection id="admin-devices" icon={RadioTower} title={t(lang, "tabDevices")}>
-        <DeviceMgmt lang={lang} users={users} reloadUsers={loadUsers} />
+        <DeviceMgmt lang={lang} users={users} />
       </AdminSection>
       <AdminSection id="admin-profiles" icon={Cpu} title={lang === "id" ? "Profil & Peta Register" : "Profiles & Register Maps"}>
         <ProfilesTab lang={lang} />

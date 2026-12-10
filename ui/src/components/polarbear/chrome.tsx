@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTrigger, SheetTitle } from "@/components/ui/sheet";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/ui/select";
 import { useStore } from "@/lib/store";
 import { t, type DictKey } from "@/lib/i18n";
 import type { Lang, ViewKey } from "@/lib/pb";
@@ -92,7 +92,7 @@ function FlagGb() {
   );
 }
 
-export function LangToggle({ compact = false }: { compact?: boolean }) {
+export function LangToggle() {
   const { lang, setLang } = useStore();
   const next: Lang = lang === "id" ? "en" : "id";
   return (
@@ -318,7 +318,7 @@ export function Topbar({ title }: { title: string }) {
 
       <div className="flex items-center gap-2">
         <ThemeToggle />
-        <LangToggle compact />
+        <LangToggle />
         <Button
           variant="ghost" size="icon" aria-label={t(lang, "navAlerts")}
           className="relative rounded-full bg-background/40 hover:bg-transparent dark:hover:bg-transparent"

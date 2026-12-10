@@ -40,11 +40,10 @@ function typeLabel(type: string, lang: Lang) {
 }
 
 export function AlertsView({ lang }: { lang: Lang }) {
-  const { session, bumpRefresh } = useStore();
+  const { bumpRefresh } = useStore();
   const [alerts, setAlerts] = useState<AlertRow[] | null>(null);
   const [filter, setFilter] = useState<"all" | "unread" | "info" | "warning" | "critical">("all");
   const toggleFilter = (f: typeof filter) => setFilter((prev) => (prev === f && f !== "all" ? "all" : f));
-  const isOwner = session?.role === "admin";
 
   const load = () => {
     pbGet<{ alerts: AlertRow[] }>("/api/alerts?limit=100").then((d) => setAlerts(d.alerts)).catch(() => setAlerts([]));
