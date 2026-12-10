@@ -3,7 +3,7 @@
 export type Lang = "id" | "en";
 export type ViewKey =
   | "dashboard" | "devices" | "alerts" | "reports" | "subscription" | "settings" | "admin"
-  | "compare" | "progress" | "groups" | "integrations";
+  | "compare" | "progress" | "groups";
 
 export type SessionUser = {
   id: string; name: string; email: string; role: "client" | "admin"; rateRpPerKwh: number;
@@ -145,6 +145,16 @@ export async function pbGet<T>(url: string): Promise<T> {
   const r = await fetch(url, { cache: "no-store" });
   if (!r.ok) throw new Error(`GET ${url} ${r.status}`);
   return r.json() as Promise<T>;
+}
+// Achievements dihitung server dari seluruh bacaan (300-900ms) dan dipakai Progres sekaligus Langganan;
+// cache promise 60 dtk per perangkat supaya tidak dobel request tiap kedua section mount bersamaan.
+const achCache = new Map<string, { at: number; p: Promise<unknown> }>();
+export function getAchievements<T>(deviceId: string): Promise<T> {
+  const hit = achCache.get(deviceId);
+  if (hit && Date.now() - hit.at < 60000) return hit.p as Promise<T>;
+  const p = pbGet<unknown>(`/api/achievements?deviceId=${deviceId}`).catch((e) => { achCache.delete(deviceId); throw e; });
+  achCache.set(deviceId, { at: Date.now(), p });
+  return p as Promise<T>;
 }
 export async function pbPost<T>(url: string, body: unknown): Promise<T> {
   const r = await fetch(url, {

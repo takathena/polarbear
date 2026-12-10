@@ -20,6 +20,9 @@ type PBEStore = {
   setWeather: (w: WeatherRow[]) => void;
   refreshTick: number;
   bumpRefresh: () => void;
+  sidebarW: number;
+  sidebarLastW: number;
+  setSidebarW: (w: number) => void;
 };
 
 export const useStore = create<PBEStore>()(
@@ -30,8 +33,9 @@ export const useStore = create<PBEStore>()(
       view: "dashboard",
       setView: (v) => set({ view: v }),
       session: null,
-      // view "admin" dipertahankan agar route /admin tidak ter-reset saat sesi boot (DR-13)
-      setSession: (u) => set((s) => ({ session: u, view: s.view === "admin" ? "admin" : "dashboard" })),
+      // Section terakhir dipertahankan antar-refresh (view ikut terpersist, DR-13); hanya admin
+      // yang tidak valid untuk role non-admin sehingga jatuh ke dashboard.
+      setSession: (u) => set((s) => ({ session: u, view: u && u.role !== "admin" && s.view === "admin" ? "dashboard" : s.view })),
       selectedDeviceId: null,
       setSelectedDeviceId: (id) => set({ selectedDeviceId: id }),
       devices: [],
@@ -42,7 +46,10 @@ export const useStore = create<PBEStore>()(
       setWeather: (w) => set({ weather: w }),
       refreshTick: 0,
       bumpRefresh: () => set((s) => ({ refreshTick: s.refreshTick + 1 })),
+      sidebarW: 258,
+      sidebarLastW: 258,
+      setSidebarW: (w) => { const c = Math.min(420, Math.max(0, Math.round(w))); set(c >= 120 ? { sidebarW: c, sidebarLastW: c } : { sidebarW: c }); },
     }),
-    { name: "polarbear-ui", partialize: (s) => ({ lang: s.lang, session: s.session, selectedDeviceId: s.selectedDeviceId }) }
+    { name: "polarbear-ui", partialize: (s) => ({ lang: s.lang, view: s.view, session: s.session, selectedDeviceId: s.selectedDeviceId, sidebarW: s.sidebarW, sidebarLastW: s.sidebarLastW }) }
   )
 );

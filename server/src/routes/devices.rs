@@ -248,7 +248,7 @@ pub async fn dashboard(
         .map(|(_, h, _)| *h)
         .collect();
     clear_days.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-    let sunny_potential_kwh: Option<f64> = if clear_days.is_empty() {
+    let mut sunny_potential_kwh: Option<f64> = if clear_days.is_empty() {
         None
     } else {
         Some(clear_days[clear_days.len() / 2])
@@ -367,6 +367,21 @@ pub async fn dashboard(
             .collect();
     }
 
+    // Potensi PV hari ini diskalakan mengikuti kondisi hari ini (ramalan lokasi device):
+    // cerah penuh, hujan seperempatnya. Tanpa data cuaca hari ini nilai mentah dipakai.
+    if let Some(tw) = weather.first() {
+        let factor = match tw.get("condition").and_then(|v| v.as_str()).unwrap_or("") {
+            "clear" => 1.0,
+            "partly" => 0.75,
+            "cloudy" => 0.45,
+            "rain" => 0.25,
+            _ => 1.0,
+        };
+        if let Some(p) = sunny_potential_kwh {
+            sunny_potential_kwh = Some(p * factor);
+        }
+    }
+
     // 10) pending commands
     let pending_commands: Vec<(String, i32, i32, String)> = sqlx::query_as(
         "SELECT id, reg, value, label FROM commands WHERE device_id = $1 AND status = 'pending'",
@@ -380,7 +395,7 @@ pub async fn dashboard(
     Ok(Json(json!({
         "device": {
             "id": device.id, "name": device.name, "serial": device.serial, "profileKey": device.profile_key,
-            "location": device.location, "imageUrl": device.image_url, "status": device.status,
+            "location": device.location, "lat": device.lat, "lon": device.lon, "imageUrl": device.image_url, "status": device.status,
             "lastSeenAt": device.last_seen_at.map(iso),
             "createdAt": iso(device.created_at),
             "owner": device.owner.as_ref().map(|o| json!({ "id": o.0, "name": o.1, "email": o.2 })),

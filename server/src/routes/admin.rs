@@ -183,6 +183,26 @@ pub async fn get_admin(
     })))
 }
 
+// GET /api/admin/profiles — daftar profil inverter lengkap (decoder/writable/metrics) untuk editor admin.
+pub async fn get_admin_profiles(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
+    require_admin(&state, &headers).await?;
+    let rows: Vec<(String, String, String, String, i32, Option<String>, String, String, String, i64)> = sqlx::query_as(
+        "SELECT p.key, p.vendor, p.model, p.protocol, p.baudrate, p.description, p.decoder_json, p.writable_json, p.metrics_json, COUNT(d.id) \
+         FROM profiles p LEFT JOIN devices d ON d.profile_key = p.key \
+         GROUP BY p.key ORDER BY p.key",
+    )
+    .fetch_all(&state.pool)
+    .await?;
+    Ok(Json(json!({ "profiles": rows.iter().map(|r| json!({
+        "key": r.0, "vendor": r.1, "model": r.2, "protocol": r.3, "baudrate": r.4,
+        "description": r.5, "decoderJson": r.6, "writableJson": r.7, "metricsJson": r.8,
+        "deviceCount": r.9,
+    })).collect::<Vec<_>>() })))
+}
+
 // POST /api/admin — semua mutasi owner
 pub async fn post_admin(
     State(state): State<AppState>,
@@ -387,7 +407,7 @@ pub async fn post_admin(
                  VALUES ($1,$2,$3,'active',$4,$5,$6,now()) \
                  ON CONFLICT (device_id) DO UPDATE SET \
                    plan = EXCLUDED.plan, status = 'active', starts_at = EXCLUDED.starts_at, \
-                   expires_at = EXCLUDED.expires_at, price_rp = EXCLUDED.price_rp, updated_at = now() \
+                   expires_at = EXCLUDED.expires_at, price_rp = EXCLUDED.price_rp, paused_days = 0, updated_at = now() \
                  RETURNING id, plan",
             )
             .bind(gen_id())
@@ -609,11 +629,20 @@ pub async fn post_admin(
 
         "restore-subscription" => {
             let device_id = b.get("deviceId").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            // Sisa hari yang dibekukan saat pencabutan dipulihkan; tanpa data beku (langganan
+            // lama yang dicabut sebelum paused_days ada) jatuh ke +30 hari seperti dulu.
+            let paused: i64 = sqlx::query_scalar("SELECT paused_days::bigint FROM subscriptions WHERE device_id = $1")
+                .bind(&device_id)
+                .fetch_optional(&state.pool)
+                .await?
+                .flatten()
+                .unwrap_or(0);
+            let days = if paused > 0 { paused } else { 30 };
             let n = sqlx::query(
-                "UPDATE subscriptions SET status = 'active', expires_at = $2, updated_at = now() WHERE device_id = $1",
+                "UPDATE subscriptions SET status = 'active', expires_at = $2, paused_days = 0, updated_at = now() WHERE device_id = $1",
             )
             .bind(&device_id)
-            .bind(Utc::now() + Duration::hours(24 * 30))
+            .bind(Utc::now() + Duration::hours(24 * days))
             .execute(&state.pool)
             .await?
             .rows_affected();
@@ -625,7 +654,7 @@ pub async fn post_admin(
             )
             .bind(gen_id())
             .bind(&device_id)
-            .bind("Langganan diaktifkan kembali (+30 hari) — ingest normal, tanpa reboot device.")
+            .bind(format!("Langganan diaktifkan kembali (+{days} hari) — ingest normal, tanpa reboot device."))
             .execute(&state.pool)
             .await;
             audit(&state.pool, AuditEntry {
@@ -645,7 +674,7 @@ pub async fn post_admin(
 
         "revoke-subscription" => {
             let device_id = b.get("deviceId").and_then(|v| v.as_str()).unwrap_or("").to_string();
-            let n = sqlx::query("UPDATE subscriptions SET status = 'revoked', updated_at = now() WHERE device_id = $1")
+            let n = sqlx::query("UPDATE subscriptions SET status = 'revoked', paused_days = GREATEST(0, CEIL(EXTRACT(EPOCH FROM (expires_at - now())) / 86400)::int), updated_at = now() WHERE device_id = $1")
                 .bind(&device_id)
                 .execute(&state.pool)
                 .await?
@@ -667,6 +696,94 @@ pub async fn post_admin(
                 actor: "admin",
                 action: "subscription_revoke",
                 target: None,
+                old_val: None,
+                new_val: None,
+                status: None,
+                detail: None,
+            })
+            .await;
+            return Ok(Json(json!({ "ok": true })));
+        }
+
+        // ---------- profil inverter & peta register ----------
+        "profile-create" | "profile-update" => {
+            let is_create = action == "profile-create";
+            let key = b.get("key").and_then(|v| v.as_str()).unwrap_or("").trim().to_lowercase();
+            let vendor = b.get("vendor").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+            let model = b.get("model").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+            let protocol = b.get("protocol").and_then(|v| v.as_str()).unwrap_or("modbus-rtu").trim().to_string();
+            let baudrate = b.get("baudrate").and_then(|v| v.as_i64()).unwrap_or(9600);
+            let description = b.get("description").and_then(|v| v.as_str()).map(|s| s.trim()).filter(|s| !s.is_empty()).map(|s| s.to_string());
+            let decoder = b.get("decoderJson").and_then(|v| v.as_str()).unwrap_or("{\"input\":[],\"holding\":[]}").to_string();
+            let writable = b.get("writableJson").and_then(|v| v.as_str()).unwrap_or("[]").to_string();
+            let metrics = b.get("metricsJson").and_then(|v| v.as_str()).unwrap_or("[]").to_string();
+            if key.len() < 3 || key.len() > 60 || !key.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_') {
+                return Err(ApiError::bad("invalid_key_format"));
+            }
+            if vendor.is_empty() || model.is_empty() {
+                return Err(ApiError::bad("vendor_model_required"));
+            }
+            serde_json::from_str::<crate::contract::DecoderSpec>(&decoder)
+                .map_err(|e| ApiError::bad(&format!("decoder_json_invalid: {e}")))?;
+            serde_json::from_str::<Vec<crate::contract::WritableSpec>>(&writable)
+                .map_err(|e| ApiError::bad(&format!("writable_json_invalid: {e}")))?;
+            let mv: Value = serde_json::from_str(&metrics)
+                .map_err(|e| ApiError::bad(&format!("metrics_json_invalid: {e}")))?;
+            if !mv.is_array() {
+                return Err(ApiError::bad("metrics_json_invalid: not_an_array"));
+            }
+            if is_create {
+                let exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM profiles WHERE key = $1)")
+                    .bind(&key).fetch_one(&state.pool).await?;
+                if exists {
+                    return Err(ApiError::new(axum::http::StatusCode::CONFLICT, "profile_exists"));
+                }
+                sqlx::query("INSERT INTO profiles (key, vendor, model, protocol, baudrate, description, decoder_json, writable_json, metrics_json) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)")
+                    .bind(&key).bind(&vendor).bind(&model).bind(&protocol).bind(baudrate as i32).bind(&description).bind(&decoder).bind(&writable).bind(&metrics)
+                    .execute(&state.pool).await?;
+            } else {
+                let n = sqlx::query("UPDATE profiles SET vendor = $2, model = $3, protocol = $4, baudrate = $5, description = $6, decoder_json = $7, writable_json = $8, metrics_json = $9 WHERE key = $1")
+                    .bind(&key).bind(&vendor).bind(&model).bind(&protocol).bind(baudrate as i32).bind(&description).bind(&decoder).bind(&writable).bind(&metrics)
+                    .execute(&state.pool).await?
+                    .rows_affected();
+                if n == 0 {
+                    return Err(ApiError::not_found());
+                }
+            }
+            audit(&state.pool, AuditEntry {
+                device_id: None,
+                user_id: Some(&admin.id),
+                actor: "admin",
+                action: if is_create { "profile_create" } else { "profile_update" },
+                target: Some(&key),
+                old_val: None,
+                new_val: None,
+                status: None,
+                detail: None,
+            })
+            .await;
+            return Ok(Json(json!({ "ok": true, "key": key })));
+        }
+
+        "profile-delete" => {
+            let key = b.get("key").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+            let used: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM devices WHERE profile_key = $1")
+                .bind(&key).fetch_one(&state.pool).await?;
+            if used > 0 {
+                return Err(ApiError::new(axum::http::StatusCode::CONFLICT, &format!("profile_in_use:{used}")));
+            }
+            let n = sqlx::query("DELETE FROM profiles WHERE key = $1")
+                .bind(&key).execute(&state.pool).await?
+                .rows_affected();
+            if n == 0 {
+                return Err(ApiError::not_found());
+            }
+            audit(&state.pool, AuditEntry {
+                device_id: None,
+                user_id: Some(&admin.id),
+                actor: "admin",
+                action: "profile_delete",
+                target: Some(&key),
                 old_val: None,
                 new_val: None,
                 status: None,

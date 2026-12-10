@@ -147,7 +147,7 @@ export function AlertsView({ lang }: { lang: Lang }) {
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-sm font-semibold">{typeLabel(a.type, lang)}</span>
-                    {unread && <Badge className="rounded-full text-[9px] px-1.5 h-4">{t(lang, "unread")}</Badge>}
+                    {unread && <Badge className="h-5 rounded-full border-transparent bg-foreground px-2 text-[10px] font-bold text-background">{t(lang, "unread")}</Badge>}
                     <span className="text-[11px] text-muted-foreground">{a.deviceName}</span>
                   </div>
                   <p className="mt-1 text-xs text-muted-foreground">{a.message}</p>

@@ -42,6 +42,7 @@ pub fn build_router(state: crate::state::AppState) -> Router {
         // Fase 0: paket harga + pembayaran manual
         .route("/api/plans", get(plans::get_plans))
         .route("/api/admin/plans", post(plans::admin_update_plan))
+        .route("/api/admin/profiles", get(admin::get_admin_profiles))
         .route("/api/admin/payments", get(plans::admin_payments))
         .route("/api/health", get(health))
         .route("/api", get(api_index))

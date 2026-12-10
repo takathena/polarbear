@@ -12,7 +12,7 @@ use crate::util::{iso, round2};
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::Json;
-use chrono::Utc;
+use chrono::{Datelike, Duration, Utc};
 use serde_json::{json, Value};
 
 fn gen() -> String {
@@ -186,8 +186,8 @@ pub async fn get_groups(
     headers: HeaderMap,
 ) -> Result<Json<Value>, ApiError> {
     let user = require_auth(&state, &headers).await?;
-    let rows: Vec<(String, String, i64)> = sqlx::query_as(
-        "SELECT g.id, g.name, (SELECT COUNT(1) FROM device_group_members m WHERE m.group_id = g.id) \
+    let rows: Vec<(String, String, i64, Option<String>)> = sqlx::query_as(
+        "SELECT g.id, g.name, (SELECT COUNT(1) FROM device_group_members m WHERE m.group_id = g.id), g.image_url \
          FROM device_groups g WHERE ($1 = 'admin' OR g.owner_user_id = $2) ORDER BY g.created_at ASC",
     )
     .bind(&user.role)
@@ -195,7 +195,7 @@ pub async fn get_groups(
     .fetch_all(&state.pool)
     .await?;
     Ok(Json(json!({
-        "groups": rows.iter().map(|r| json!({ "id": r.0, "name": r.1, "members": r.2 })).collect::<Vec<_>>()
+        "groups": rows.iter().map(|r| json!({ "id": r.0, "name": r.1, "members": r.2, "imageUrl": r.3 })).collect::<Vec<_>>()
     })))
 }
 
@@ -251,6 +251,19 @@ pub async fn post_groups(
                 .await?;
             Ok(Json(json!({ "ok": true })))
         }
+        "set-image" => {
+            let raw = b.get("imageUrl").and_then(|v| v.as_str()).unwrap_or("").trim();
+            if raw.chars().count() > 2048 {
+                return Err(ApiError::bad("image_too_long"));
+            }
+            let value: Option<String> = if raw.is_empty() { None } else { Some(raw.to_string()) };
+            sqlx::query("UPDATE device_groups SET image_url = $2 WHERE id = $1")
+                .bind(group_id)
+                .bind(value)
+                .execute(&state.pool)
+                .await?;
+            Ok(Json(json!({ "ok": true })))
+        }
         "add-device" | "remove-device" => {
             let device_id = b.get("deviceId").and_then(|v| v.as_str()).unwrap_or("");
             let dev = fetch_device(&state.pool, device_id).await?.ok_or_else(ApiError::not_found)?;
@@ -294,6 +307,13 @@ pub async fn group_dashboard(
 ) -> Result<Json<Value>, ApiError> {
     let user = require_auth(&state, &headers).await?;
     let group_id = q.get("groupId").cloned().unwrap_or_default();
+    let chart_month: Option<String> = q.get("month").and_then(|m| {
+        let mut parts = m.split('-');
+        let y: i32 = parts.next()?.parse().ok()?;
+        let mo: u32 = parts.next()?.parse().ok()?;
+        if parts.next().is_some() || NaiveDate::from_ymd_opt(y, mo, 1).is_none() { return None; }
+        Some(m.clone())
+    });
     let head: Option<(String, String, String)> = sqlx::query_as(
         "SELECT id, name, owner_user_id FROM device_groups WHERE id = $1",
     )
@@ -315,9 +335,36 @@ pub async fn group_dashboard(
     .fetch_all(&state.pool)
     .await?;
 
+    let today_wib = (Utc::now() + Duration::hours(7)).date_naive();
+    let cur_start = NaiveDate::from_ymd_opt(today_wib.year(), today_wib.month(), 1).unwrap_or(today_wib);
+    let (prev_year, prev_month) = if today_wib.month() == 1 { (today_wib.year() - 1, 12) } else { (today_wib.year(), today_wib.month() - 1) };
+    let prev_start = NaiveDate::from_ymd_opt(prev_year, prev_month, 1).unwrap_or(cur_start);
+    let prev_end_excl = prev_start + Duration::days(i64::from(today_wib.day()));
+    // Periode terpilih untuk kartu perbandingan + deret MTD: ?month=YYYY-MM, default bulan berjalan MTD.
+    let (sel_start, sel_end, sel_prev_start, sel_prev_end_excl) = match &chart_month {
+        Some(m) => {
+            let y: i32 = m.split('-').next().unwrap_or("0").parse().unwrap_or(0);
+            let mo: u32 = m.split('-').nth(1).unwrap_or("0").parse().unwrap_or(0);
+            let first = NaiveDate::from_ymd_opt(y, mo, 1).unwrap_or(cur_start);
+            let next_first = if mo == 12 { NaiveDate::from_ymd_opt(y + 1, 1, 1).unwrap_or(first) } else { NaiveDate::from_ymd_opt(y, mo + 1, 1).unwrap_or(first) };
+            let last = next_first - Duration::days(1);
+            let end = if last > today_wib { today_wib } else { last };
+            let (py, pm) = if mo == 1 { (y - 1, 12) } else { (y, mo - 1) };
+            let p_first = NaiveDate::from_ymd_opt(py, pm, 1).unwrap_or(prev_start);
+            let p_next = if pm == 12 { NaiveDate::from_ymd_opt(py + 1, 1, 1).unwrap_or(p_first) } else { NaiveDate::from_ymd_opt(py, pm + 1, 1).unwrap_or(p_first) };
+            let period_len = (end - first).num_days() + 1;
+            let mut p_end = p_first + Duration::days(period_len);
+            if p_end > p_next { p_end = p_next; }
+            (first, end, p_first, p_end)
+        }
+        None => (cur_start, today_wib, prev_start, prev_end_excl),
+    };
     let mut total_pv_today = 0.0;
     let mut total_load_today = 0.0;
     let mut total_hemat_today = 0.0;
+    let mut total_batt_charge_today = 0.0;
+    let mut total_batt_discharge_today = 0.0;
+    let mut total_grid_today = 0.0;
     let mut total_hemat_month = 0.0;
     let mut online = 0i64;
     let mut offline = 0i64;
@@ -332,23 +379,27 @@ pub async fn group_dashboard(
         } else {
             offline += 1;
         }
-        let today = sqlx::query_as::<_, (f64, f64, f64)>(
-            "SELECT pv_kwh, load_kwh, hemat_kwh FROM daily_energy \
+        let today = sqlx::query_as::<_, (f64, f64, f64, f64, f64, f64)>(
+            "SELECT pv_kwh, load_kwh, hemat_kwh, batt_charge_kwh, batt_discharge_kwh, grid_import_kwh FROM daily_energy \
              WHERE device_id = $1 AND day = (now() + interval '7 hours')::date",
         )
         .bind(id)
         .fetch_optional(&state.pool)
         .await?;
-        if let Some((pv, load, hemat)) = today {
+        if let Some((pv, load, hemat, batt_charge, batt_discharge, grid)) = today {
             total_pv_today += pv;
             total_load_today += load;
             total_hemat_today += hemat;
+            total_batt_charge_today += batt_charge;
+            total_batt_discharge_today += batt_discharge;
+            total_grid_today += grid;
         }
-        let month: f64 = sqlx::query_scalar(
-            "SELECT COALESCE(SUM(hemat_kwh),0) FROM daily_energy \
-             WHERE device_id = $1 AND to_char(day,'YYYY-MM') = to_char((now() + interval '7 hours')::date,'YYYY-MM')",
+        let (month, prev_month_hemat): (f64, f64) = sqlx::query_as(
+            "SELECT COALESCE(SUM(hemat_kwh) FILTER (WHERE day >= $2 AND day <= $3),0), \
+                    COALESCE(SUM(hemat_kwh) FILTER (WHERE day >= $4 AND day < $5),0) \
+             FROM daily_energy WHERE device_id = $1 AND day >= $4 AND day <= $3",
         )
-        .bind(id)
+        .bind(id).bind(sel_start).bind(sel_end).bind(sel_prev_start).bind(sel_prev_end_excl)
         .fetch_one(&state.pool)
         .await?;
         total_hemat_month += month;
@@ -366,35 +417,125 @@ pub async fn group_dashboard(
             "deviceId": id, "name": name, "status": status,
             "today": { "pvKwh": round2(today.as_ref().map(|t| t.0).unwrap_or(0.0)),
                        "loadKwh": round2(today.as_ref().map(|t| t.1).unwrap_or(0.0)),
-                       "hematKwh": round2(today.as_ref().map(|t| t.2).unwrap_or(0.0)) },
+                       "hematKwh": round2(today.as_ref().map(|t| t.2).unwrap_or(0.0)),
+                       "battChargeKwh": round2(today.as_ref().map(|t| t.3).unwrap_or(0.0)),
+                       "battDischargeKwh": round2(today.as_ref().map(|t| t.4).unwrap_or(0.0)),
+                       "gridImportKwh": round2(today.as_ref().map(|t| t.5).unwrap_or(0.0)) },
             "monthHematKwh": round2(month),
+            "prevMonthHematKwh": round2(prev_month_hemat),
             "soc": round2(soc),
         }));
     }
 
     // deret 7 hari (jumlah semua device)
     let mut series7: Vec<Value> = vec![];
+    let mut day_strs: Vec<String> = vec![];
     for back in (0..7).rev() {
         let day_sql = format!("(now() + interval '7 hours')::date - INTERVAL '{back} days'");
         let mut pv = 0.0;
         let mut hemat = 0.0;
+        let mut load = 0.0;
+        let mut batt_charge = 0.0;
+        let mut batt_discharge = 0.0;
+        let mut grid = 0.0;
         if !ids.is_empty() {
-            let (p, h): (f64, f64) = sqlx::query_as(&format!(
-                "SELECT COALESCE(SUM(pv_kwh),0), COALESCE(SUM(hemat_kwh),0) FROM daily_energy \
-                 WHERE day = {day_sql} AND device_id = ANY($1)"
+            let (p, h, l, bc, bd, g): (f64, f64, f64, f64, f64, f64) = sqlx::query_as(&format!(
+                "SELECT COALESCE(SUM(pv_kwh),0), COALESCE(SUM(hemat_kwh),0), COALESCE(SUM(load_kwh),0), \
+                        COALESCE(SUM(batt_charge_kwh),0), COALESCE(SUM(batt_discharge_kwh),0), COALESCE(SUM(grid_import_kwh),0) \
+                 FROM daily_energy WHERE day = {day_sql} AND device_id = ANY($1)"
             ))
             .bind(&ids)
             .fetch_one(&state.pool)
             .await?;
             pv = p;
             hemat = h;
+            load = l;
+            batt_charge = bc;
+            batt_discharge = bd;
+            grid = g;
         }
         let day: chrono::NaiveDate = sqlx::query_scalar::<_, chrono::NaiveDate>(&format!(
             "SELECT ({day_sql})::date"
         ))
         .fetch_one(&state.pool)
         .await?;
-        series7.push(json!({ "day": day.to_string(), "pvKwh": round2(pv), "hematKwh": round2(hemat) }));
+        day_strs.push(day.to_string());
+        series7.push(json!({ "day": day.to_string(), "pvKwh": round2(pv), "hematKwh": round2(hemat), "loadKwh": round2(load), "battChargeKwh": round2(batt_charge), "battDischargeKwh": round2(batt_discharge), "gridImportKwh": round2(grid) }));
+    }
+
+    // Deret per inverter untuk grafik: rentang 7 hari terakhir, atau sebulan penuh bila ?month=YYYY-MM dipilih.
+    let (range_start, range_end, range_days): (NaiveDate, NaiveDate, Vec<String>) = match &chart_month {
+        Some(m) => {
+            let y: i32 = m.split('-').next().unwrap_or("0").parse().unwrap_or(0);
+            let mo: u32 = m.split('-').nth(1).unwrap_or("0").parse().unwrap_or(0);
+            let first = NaiveDate::from_ymd_opt(y, mo, 1).unwrap_or(today_wib);
+            let next_first = if mo == 12 { NaiveDate::from_ymd_opt(y + 1, 1, 1).unwrap_or(first) } else { NaiveDate::from_ymd_opt(y, mo + 1, 1).unwrap_or(first) };
+            let last = next_first - Duration::days(1);
+            let end = if last > today_wib { today_wib } else { last };
+            let mut days = vec![];
+            let mut cur = first;
+            while cur <= end { days.push(cur.to_string()); cur += Duration::days(1); }
+            (first, end, days)
+        }
+        None => (today_wib - Duration::days(6), today_wib, day_strs.clone()),
+    };
+    let mut series_by_device: Vec<Value> = vec![];
+    for (id, name, _, _) in &members {
+        let rows: Vec<(chrono::NaiveDate, f64, f64, f64, f64, f64, f64)> = sqlx::query_as(
+            "SELECT day, pv_kwh, load_kwh, batt_charge_kwh, batt_discharge_kwh, grid_import_kwh, hemat_kwh \
+             FROM daily_energy WHERE device_id = $1 \
+             AND day >= $2 AND day <= $3 ORDER BY day",
+        )
+        .bind(id).bind(range_start).bind(range_end)
+        .fetch_all(&state.pool)
+        .await?;
+        let by_day: std::collections::HashMap<String, (f64, f64, f64, f64, f64, f64)> =
+            rows.iter().map(|r| (r.0.to_string(), (r.1, r.2, r.3, r.4, r.5, r.6))).collect();
+        let days: Vec<Value> = range_days.iter().map(|day| {
+            let v = by_day.get(day).copied().unwrap_or((0.0, 0.0, 0.0, 0.0, 0.0, 0.0));
+            json!({ "day": day, "pvKwh": round2(v.0), "loadKwh": round2(v.1), "battChargeKwh": round2(v.2), "battDischargeKwh": round2(v.3), "gridImportKwh": round2(v.4), "hematKwh": round2(v.5) })
+        }).collect();
+        series_by_device.push(json!({ "deviceId": id, "name": name, "days": days }));
+    }
+
+    // Total bulan berjalan vs bulan lalu (hari selaras) + deret harian bulan berjalan untuk kartu perbandingan.
+    let (pv_mtd, load_mtd, _hemat_mtd, pv_prev, load_prev, hemat_prev, grid_mtd, grid_prev): (f64, f64, f64, f64, f64, f64, f64, f64) = if ids.is_empty() {
+        (0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+    } else {
+        sqlx::query_as(
+            "SELECT COALESCE(SUM(pv_kwh) FILTER (WHERE day >= $2 AND day <= $3),0), \
+                    COALESCE(SUM(load_kwh) FILTER (WHERE day >= $2 AND day <= $3),0), \
+                    COALESCE(SUM(hemat_kwh) FILTER (WHERE day >= $2 AND day <= $3),0), \
+                    COALESCE(SUM(pv_kwh) FILTER (WHERE day >= $4 AND day < $5),0), \
+                    COALESCE(SUM(load_kwh) FILTER (WHERE day >= $4 AND day < $5),0), \
+                    COALESCE(SUM(hemat_kwh) FILTER (WHERE day >= $4 AND day < $5),0), \
+                    COALESCE(SUM(grid_import_kwh) FILTER (WHERE day >= $2 AND day <= $3),0), \
+                    COALESCE(SUM(grid_import_kwh) FILTER (WHERE day >= $4 AND day < $5),0) \
+             FROM daily_energy WHERE device_id = ANY($1) AND day >= $4 AND day <= $3",
+        )
+        .bind(&ids).bind(sel_start).bind(sel_end).bind(sel_prev_start).bind(sel_prev_end_excl)
+        .fetch_one(&state.pool)
+        .await?
+    };
+    let mtd_rows: Vec<(chrono::NaiveDate, f64, f64, f64, f64)> = if ids.is_empty() {
+        vec![]
+    } else {
+        sqlx::query_as(
+            "SELECT day, COALESCE(SUM(pv_kwh),0), COALESCE(SUM(load_kwh),0), COALESCE(SUM(hemat_kwh),0), COALESCE(SUM(grid_import_kwh),0) \
+             FROM daily_energy WHERE device_id = ANY($1) AND day >= $2 AND day <= $3 GROUP BY day ORDER BY day",
+        )
+        .bind(&ids).bind(sel_start).bind(sel_end)
+        .fetch_all(&state.pool)
+        .await?
+    };
+    let mtd_by_day: std::collections::HashMap<String, (f64, f64, f64, f64)> =
+        mtd_rows.iter().map(|r| (r.0.to_string(), (r.1, r.2, r.3, r.4))).collect();
+    let mut series_mtd: Vec<Value> = vec![];
+    let mut cur_day = sel_start;
+    while cur_day <= sel_end {
+        let v = mtd_by_day.get(&cur_day.to_string()).copied().unwrap_or((0.0, 0.0, 0.0, 0.0));
+        series_mtd.push(json!({ "day": cur_day.to_string(), "pvKwh": round2(v.0), "loadKwh": round2(v.1), "hematKwh": round2(v.2), "gridImportKwh": round2(v.3) }));
+        cur_day += Duration::days(1);
     }
 
     Ok(Json(json!({
@@ -402,13 +543,26 @@ pub async fn group_dashboard(
         "totals": {
             "pvTodayKwh": round2(total_pv_today),
             "loadTodayKwh": round2(total_load_today),
+            "battChargeTodayKwh": round2(total_batt_charge_today),
+            "battDischargeTodayKwh": round2(total_batt_discharge_today),
+            "gridTodayKwh": round2(total_grid_today),
             "hematTodayKwh": round2(total_hemat_today),
             "hematMonthKwh": round2(total_hemat_month),
+            "pvMonthKwh": round2(pv_mtd),
+            "pvPrevMonthKwh": round2(pv_prev),
+            "loadMonthKwh": round2(load_mtd),
+            "loadPrevMonthKwh": round2(load_prev),
+            "hematPrevMonthKwh": round2(hemat_prev),
+            "gridMonthKwh": round2(grid_mtd),
+            "gridPrevMonthKwh": round2(grid_prev),
             "socAvg": if soc_w > 0.0 { json!(round2(soc_sum / soc_w)) } else { Value::Null },
             "online": online, "offline": offline,
         },
         "devices": per_device,
         "series7": series7,
+        "seriesByDevice": series_by_device,
+        "chartMonth": chart_month,
+        "seriesMtd": series_mtd,
         "generatedAt": iso(Utc::now()),
     })))
 }

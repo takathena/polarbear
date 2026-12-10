@@ -1,7 +1,7 @@
 "use client";
 // PolarBear — app shell: login asli (session cookie) → sidebar + topbar + views
 // DR-13: satu aplikasi; /admin adalah route terpisah yang dijaga role.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Eye, EyeOff, ShieldCheck, Activity, ArrowRight, BatteryMedium, Leaf } from "lucide-react";
 import { BearLogo, LangToggle, Sidebar, Topbar } from "@/components/polarbear/chrome";
@@ -10,10 +10,10 @@ import { DashboardView } from "@/components/polarbear/dashboard";
 import { DevicesView } from "@/components/polarbear/devices";
 import { AlertsView } from "@/components/polarbear/alerts";
 import { ReportsView } from "@/components/polarbear/reports";
-import { SubscriptionView } from "@/components/polarbear/subscription";
+import { SubscriptionView, SubscriptionExpiredBanner } from "@/components/polarbear/subscription";
 import { SettingsView } from "@/components/polarbear/settings";
 import { AdminView } from "@/components/polarbear/admin";
-import { CompareView, ProgressView, GroupsView, IntegrationsView } from "@/components/polarbear/features";
+import { CompareView, ProgressView, GroupsView } from "@/components/polarbear/features";
 import { Toaster } from "@/components/ui/sonner";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
@@ -32,8 +32,8 @@ type Meta = {
 
 const VIEW_TITLES: Record<string, DictKey> = {
   dashboard: "dashTitle", devices: "devTitle", alerts: "alertTitle",
-  reports: "repTitle", subscription: "subTitle", settings: "setTitle", admin: "adminTitle",
-  compare: "cmpTitle", progress: "progTitle", groups: "grpTitle", integrations: "intTitle",
+  reports: "repTitle", subscription: "progTitle", settings: "setTitle", admin: "adminTitle",
+  compare: "cmpTitle", progress: "progTitle", groups: "grpTitle",
 };
 
 function LoginScreen({ lang }: { lang: Lang }) {
@@ -188,6 +188,22 @@ export default function Page() {
   const { lang, view, setView, session, setSession, devices, setDevices, profiles, setProfiles, selectedDeviceId, setSelectedDeviceId, refreshTick, bumpRefresh } = useStore();
   const [users, setUsers] = useState<MetaUser[]>([]);
   const [booted, setBooted] = useState(false);
+  // Bulan terpilih di Progres; heatmap Langganan di bawahnya menyorot bulan yang sama.
+  const [selMonth, setSelMonth] = useState<string | null>(null);
+  // Section Langganan di bawah Progres dimuat malas saat placeholdernya masuk viewport,
+  // supaya Plotly CDN + 13 request laporan + fetch rencana tidak membebani buka pertama Progres.
+  const [subNear, setSubNear] = useState(false);
+  const subAnchorRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (subNear) return;
+    const el = subAnchorRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") { setSubNear(true); return; }
+    const io = new IntersectionObserver((es) => {
+      if (es.some((e) => e.isIntersecting)) { setSubNear(true); io.disconnect(); }
+    }, { rootMargin: "0px 0px -45% 0px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [view, subNear]);
 
   // /admin route (DR-13): route khusus owner di aplikasi yang sama
   const isAdminRoute = typeof window !== "undefined" && window.location.pathname.startsWith("/admin");
@@ -267,13 +283,14 @@ export default function Page() {
   const title = t(lang, VIEW_TITLES[view] ?? "dashTitle");
 
   return (
-    <div className="min-h-screen flex bg-background">
+    <div className="min-h-screen flex bg-background" style={{ "--stick-offset": session.impersonated ? "116px" : "72px" } as React.CSSProperties}>
       <Sidebar />
       <div className="flex-1 flex flex-col min-w-0">
+        <Topbar title={title} />
         {session.impersonated && (
-          <div className="sticky top-14 z-40 flex items-center justify-center gap-3 bg-foreground text-background px-4 py-2 text-xs font-semibold border-b border-foreground">
+          <div className="sticky top-16 z-30 flex items-center justify-center gap-3 bg-foreground text-background px-4 py-2 text-xs font-semibold border-b border-foreground">
             MODE BANTUAN — akun admin melihat akun {session.email} (baca-saja)
-            <Button size="sm" variant="outline" className="h-7 rounded-full border-current text-current hover:bg-foreground/10"
+            <Button size="sm" variant="outline" className="h-7 rounded-full border-current bg-transparent text-current shadow-none hover:bg-foreground/10"
               onClick={async () => {
                 try {
                   await pbPost("/api/admin/impersonate-stop", {});
@@ -286,18 +303,26 @@ export default function Page() {
             </Button>
           </div>
         )}
-        <Topbar title={title} />
         <main className="flex-1 w-full max-w-[1440px] mx-auto p-3 md:p-6 fade-up" key={view}>
           {view === "dashboard" && <DashboardView lang={lang} />}
           {view === "devices" && <DevicesView lang={lang} />}
           {view === "alerts" && <AlertsView lang={lang} />}
           {view === "reports" && <ReportsView lang={lang} />}
-          {view === "subscription" && <SubscriptionView lang={lang} />}
           {view === "settings" && <SettingsView lang={lang} />}
           {view === "compare" && <CompareView lang={lang} />}
-          {view === "progress" && <ProgressView lang={lang} />}
+          {/* Langganan digabung ke Progres: isi subscription tampil di bawah section progres. Key "subscription" lama (tersimpan) diarahkan ke halaman gabungan yang sama. */}
+          {(view === "progress" || view === "subscription") && (
+            <div className="space-y-4">
+              <SubscriptionExpiredBanner lang={lang} />
+              <ProgressView lang={lang} selMonth={selMonth} setSelMonth={setSelMonth} />
+              {subNear ? (
+                <SubscriptionView lang={lang} highlightMonth={selMonth} hideExpiredBanner />
+              ) : (
+                <div ref={subAnchorRef} aria-hidden="true"><Skeleton className="h-72 rounded-2xl" /></div>
+              )}
+            </div>
+          )}
           {view === "groups" && <GroupsView lang={lang} />}
-          {view === "integrations" && <IntegrationsView lang={lang} />}
           {view === "admin" && <AdminView lang={lang} />}
         </main>
         <footer className="mt-auto border-t border-border px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">

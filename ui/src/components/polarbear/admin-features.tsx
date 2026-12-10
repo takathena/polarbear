@@ -4,8 +4,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import {
-  Plus, TicketPercent, Send, Megaphone, LifeBuoy, TrendingUp, TrendingDown,
-  Wallet, Radar, Copy, Check, Trash2, Search, Eye, RefreshCw, Receipt, Save, MessageCircle,
+  Plus, TicketPercent, Send, Megaphone, LifeBuoy,
+  Wallet, Radar, Copy, Check, Trash2, Search, Eye, RefreshCw, Receipt, Save, MessageCircle, Pencil, X,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -18,6 +18,7 @@ import {
   pbGet, pbPost, fmtRp, fmtDate, fmtDateTime,
   type Lang, type PlanRow, type PaymentRow,
 } from "@/lib/pb";
+import Plot from "@/components/polarbear/plotly";
 
 const L = (lang: Lang, id: string, en: string) => (lang === "id" ? id : en);
 
@@ -27,6 +28,10 @@ const L = (lang: Lang, id: string, en: string) => (lang === "id" ? id : en);
 type Stats = {
   mrrNow: number; mrrPrev: number; growthPct: number | null;
   activeDevices: number; expiredDevices: number;
+  revenueThisMonth: number; paymentsThisMonthCount: number;
+  registrationsThisMonth: { day: string; count: number }[];
+  deviceRegistrationsThisMonth: { day: string; count: number }[];
+  recentPayments: { id: string; paidAt: string; amountRp: number; method: string; plan: string; deviceName: string }[];
   expiring: { deviceId: string; deviceName: string; ownerName: string | null; ownerEmail: string | null; expiresAt: string; daysLeft: number; priceRp: number }[];
   revenue12: { month: string; total: number }[];
 };
@@ -36,32 +41,32 @@ export function BusinessTab({ lang }: { lang: Lang }) {
   useEffect(() => { pbGet<Stats>("/api/admin/stats").then(setStats).catch(() => setStats(null)); }, []);
   if (!stats) return <Skeleton className="h-72 rounded-2xl" />;
 
-  const maxRev = Math.max(...stats.revenue12.map((r) => r.total), 1);
-  const up = (stats.growthPct ?? 0) >= 0;
+  const regTotal = stats.registrationsThisMonth.reduce((s, r) => s + r.count, 0);
+  const devTotal = stats.deviceRegistrationsThisMonth.reduce((s, r) => s + r.count, 0);
+  const regToday = stats.registrationsThisMonth[stats.registrationsThisMonth.length - 1]?.count ?? 0;
+  const growthText = stats.growthPct === null ? "-" : `${stats.growthPct >= 0 ? "+" : ""}${stats.growthPct.toFixed(0)}%`;
+  const dayFmt = (day: string) => new Intl.DateTimeFormat(lang === "id" ? "id-ID" : "en-US", { day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Jakarta" }).format(new Date(`${day}T12:00:00`));
+  const monthFmt = (m: string) => new Intl.DateTimeFormat(lang === "id" ? "id-ID" : "en-US", { month: "long", year: "numeric" }).format(new Date(`${m}-02T00:00:00`));
+  const monthShort = (m: string) => new Intl.DateTimeFormat(lang === "id" ? "id-ID" : "en-US", { month: "short", year: "2-digit" }).format(new Date(`${m}-02T00:00:00`));
+  const kpis = [
+    { label: L(lang, "Pendapatan bulan ini", "Revenue this month"), value: fmtRp(stats.revenueThisMonth), tone: "#22c55e", caption: `${stats.paymentsThisMonthCount} ${L(lang, "transaksi", "transactions")}` },
+    { label: `MRR ${L(lang, "berjalan", "current")}`, value: fmtRp(stats.mrrNow), tone: "#38bdf8", caption: `${growthText} ${L(lang, "vs bulan lalu", "vs last month")}` },
+    { label: L(lang, "Client baru bulan ini", "New clients this month"), value: String(regTotal), tone: "#facc15", caption: `${regToday} ${L(lang, "hari ini", "today")}` },
+    { label: L(lang, "Device aktif berlangganan", "Actively subscribed devices"), value: String(stats.activeDevices), tone: "var(--ice-strong)", caption: `${stats.expiredDevices} ${L(lang, "kedaluwarsa/dicabut", "expired/revoked")}` },
+  ];
 
   return (
     <div className="space-y-4">
-      <div className="grid gap-3 md:grid-cols-4">
-        <Card><CardContent className="p-4">
-          <div className="flex items-center gap-2 text-xs text-muted-foreground"><Wallet className="h-3.5 w-3.5" /> MRR {L(lang, "berjalan", "current")}</div>
-          <div className="text-xl font-semibold">{fmtRp(stats.mrrNow)}</div>
-          <div className={`flex items-center gap-1 text-[11px] ${up ? "text-foreground dark:text-foreground" : "text-foreground dark:text-foreground"}`}>
-            {up ? <TrendingUp className="h-3 w-3" /> : <TrendingDown className="h-3 w-3" />}
-            {stats.growthPct === null ? "-" : `${up ? "+" : ""}${stats.growthPct.toFixed(0)}%`} {L(lang, "vs bulan lalu", "vs last month")}
+      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+        {kpis.map((k) => (
+          <div key={k.label} className="pb-card p-5" style={{ borderRadius: 24 }}>
+            <div className="flex items-center gap-1.5 text-[13px] font-semibold leading-none text-muted-foreground">
+              <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: k.tone }} />{k.label}
+            </div>
+            <div className="stat-num mt-3 truncate text-[30px] font-bold leading-none tracking-tight" style={{ color: k.tone }}>{k.value}</div>
+            <div className="mt-2.5 text-[13px] text-muted-foreground">{k.caption}</div>
           </div>
-        </CardContent></Card>
-        <Card><CardContent className="p-4">
-          <div className="text-xs text-muted-foreground">{L(lang, "MRR bulan lalu", "Last month MRR")}</div>
-          <div className="text-xl font-semibold">{fmtRp(stats.mrrPrev)}</div>
-        </CardContent></Card>
-        <Card><CardContent className="p-4">
-          <div className="text-xs text-muted-foreground">{L(lang, "Device aktif", "Active devices")}</div>
-          <div className="text-xl font-semibold">{stats.activeDevices}</div>
-        </CardContent></Card>
-        <Card><CardContent className="p-4">
-          <div className="text-xs text-muted-foreground">{L(lang, "Device habis", "Expired devices")}</div>
-          <div className="text-xl font-semibold">{stats.expiredDevices}</div>
-        </CardContent></Card>
+        ))}
       </div>
 
       <Card>
@@ -83,21 +88,64 @@ export function BusinessTab({ lang }: { lang: Lang }) {
         </CardContent>
       </Card>
 
+      <div className="grid items-start gap-4 xl:grid-cols-2">
+        <Card>
+          <CardHeader className="pb-2"><CardTitle className="text-sm">{L(lang, "Client & perangkat baru bulan ini", "New clients & devices this month")}</CardTitle></CardHeader>
+          <CardContent>
+            <Plot height={220} layout={{ barmode: "group" }} data={[
+              {
+                x: stats.registrationsThisMonth.map((r) => String(Number(r.day.slice(8)))),
+                y: stats.registrationsThisMonth.map((r) => r.count),
+                text: stats.registrationsThisMonth.map((r) => dayFmt(r.day)),
+                textposition: "none",
+                hovertemplate: "%{text}: %{y:.0f} client<extra></extra>",
+                name: `${L(lang, "Client baru", "New clients")} · ${regTotal}`,
+                type: "bar", marker: { color: "#facc15", opacity: 0.9 },
+              },
+              {
+                x: stats.deviceRegistrationsThisMonth.map((r) => String(Number(r.day.slice(8)))),
+                y: stats.deviceRegistrationsThisMonth.map((r) => r.count),
+                text: stats.deviceRegistrationsThisMonth.map((r) => dayFmt(r.day)),
+                textposition: "none",
+                hovertemplate: "%{text}: %{y:.0f} perangkat<extra></extra>",
+                name: `${L(lang, "Perangkat baru", "New devices")} · ${devTotal}`,
+                type: "bar", marker: { color: "#38bdf8", opacity: 0.9 },
+              },
+            ]} />
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader className="pb-2"><CardTitle className="text-sm">{L(lang, "Pembayaran diterima 12 bulan terakhir", "Payments received, last 12 months")}</CardTitle></CardHeader>
+          <CardContent>
+            <Plot height={220} data={[{
+              x: stats.revenue12.map((r) => monthShort(r.month)),
+              y: stats.revenue12.map((r) => r.total),
+              text: stats.revenue12.map((r) => monthFmt(r.month)),
+              textposition: "none",
+              hovertemplate: "%{text}: Rp %{y:.0f}<extra></extra>",
+              name: L(lang, "Pendapatan diterima", "Payments received"),
+              type: "bar", marker: { color: "#38bdf8", opacity: 0.9 },
+            }]} />
+          </CardContent>
+        </Card>
+      </div>
+
       <Card>
-        <CardHeader className="pb-2"><CardTitle className="text-sm">{L(lang, "Pembayaran diterima 12 bulan terakhir", "Payments received, last 12 months")}</CardTitle></CardHeader>
-        <CardContent>
-          <div className="flex items-end gap-1.5 h-40">
-            {stats.revenue12.map((r) => (
-              <div key={r.month} className="group relative flex-1 flex flex-col items-center justify-end h-full">
-                <div className="absolute bottom-full mb-1 hidden group-hover:block whitespace-nowrap rounded-lg border border-border bg-background px-2 py-1 text-[10px] shadow-sm z-10">
-                  {r.month}: {fmtRp(r.total)}
-                </div>
-                <div className="w-full rounded-t-md bg-foreground/80 group-hover:bg-foreground transition-colors"
-                  style={{ height: `${Math.max(4, (r.total / maxRev) * 100)}%` }} />
-                <span className="mt-1 text-[9px] text-muted-foreground">{r.month.slice(5)}</span>
-              </div>
-            ))}
-          </div>
+        <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><Receipt className="h-4 w-4" />{L(lang, "Pembayaran terakhir", "Recent payments")}</CardTitle></CardHeader>
+        <CardContent className="space-y-1.5">
+          {stats.recentPayments.length === 0 && <p className="text-xs text-muted-foreground">{L(lang, "Belum ada pembayaran tercatat.", "No payments recorded yet.")}</p>}
+          {stats.recentPayments.map((p) => (
+            <div key={p.id} className="flex items-center justify-between gap-2 border-b border-border/60 pb-1.5 text-sm last:border-0">
+              <span className="min-w-0 truncate">
+                <span className="font-medium">{p.deviceName}</span>
+                <span className="text-[11px] text-muted-foreground"> · {fmtDateTime(p.paidAt)}</span>
+              </span>
+              <span className="flex shrink-0 items-center gap-2 text-xs">
+                <span className="text-muted-foreground">{p.plan} · {p.method}</span>
+                <span className="font-medium">{fmtRp(p.amountRp)}</span>
+              </span>
+            </div>
+          ))}
         </CardContent>
       </Card>
     </div>
@@ -430,6 +478,290 @@ export function AssistTab({ lang }: { lang: Lang }) {
 // A5 — Paket & Harga + Pembayaran Manual (Fase 0)
 // Semua harga disimpan di tabel plans; tidak ada harga hardcoded di UI.
 // ------------------------------------------------------------------
+// ------------------------------------------------------------------
+// A5 — Profil inverter & peta register (decoder Modbus) dikelola dari panel admin
+// ------------------------------------------------------------------
+type ProfileFull = { key: string; vendor: string; model: string; protocol: string; baudrate: number; description: string | null; decoderJson: string; writableJson: string; metricsJson: string; deviceCount: number };
+type DecRow = { i: string; k: string; t: string; s: string; o: string };
+type HoldRow = { i: string; k: string };
+const DEC_TYPES = ["u16", "s16", "u32", "s32", "u32r", "s32r"];
+const emptyDecRow = (): DecRow => ({ i: "", k: "", t: "u16", s: "1", o: "" });
+
+function prettyJson(raw: string, fallback: string): string {
+  try { return JSON.stringify(JSON.parse(raw), null, 2); } catch { return fallback; }
+}
+function jsonValid(txt: string): boolean {
+  try { JSON.parse(txt); return true; } catch { return false; }
+}
+function mapErr(lang: Lang, e: unknown): string {
+  const err = (e as { data?: { error?: string; detail?: string } })?.data;
+  const raw = String(err?.detail ?? err?.error ?? "");
+  if (raw.startsWith("profile_in_use:")) return L(lang, `Profil masih dipakai ${raw.slice("profile_in_use:".length)} perangkat — pindahkan dulu perangkatnya.`, `Profile is still used by ${raw.slice("profile_in_use:".length)} devices — move them first.`);
+  if (raw === "profile_exists") return L(lang, "Key profil sudah dipakai profil lain.", "Profile key already in use.");
+  if (raw === "invalid_key_format") return L(lang, "Key hanya boleh huruf kecil, angka, - dan _ (3–60 karakter).", "Key may only contain lowercase letters, digits, - and _ (3–60 chars).");
+  if (raw === "vendor_model_required") return L(lang, "Vendor dan model wajib diisi.", "Vendor and model are required.");
+  if (raw.startsWith("decoder_json_invalid")) return L(lang, "Peta register (decoder) tidak valid: ", "Invalid register map (decoder): ") + raw.slice("decoder_json_invalid: ".length);
+  if (raw.startsWith("writable_json_invalid")) return L(lang, "Konfigurasi writable tidak valid: ", "Invalid writable config: ") + raw.slice("writable_json_invalid: ".length);
+  if (raw.startsWith("metrics_json_invalid")) return L(lang, "Metrics JSON tidak valid: ", "Invalid metrics JSON: ") + raw.slice("metrics_json_invalid: ".length);
+  return L(lang, "Gagal menyimpan profil", "Failed to save profile");
+}
+
+export function ProfilesTab({ lang }: { lang: Lang }) {
+  const [profiles, setProfiles] = useState<ProfileFull[] | null>(null);
+  const [editingKey, setEditingKey] = useState<string | null>(null);
+  const [confirmDeleteKey, setConfirmDeleteKey] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [fKey, setFKey] = useState("");
+  const [fVendor, setFVendor] = useState("");
+  const [fModel, setFModel] = useState("");
+  const [fProtocol, setFProtocol] = useState("modbus-rtu");
+  const [fBaud, setFBaud] = useState("9600");
+  const [fDesc, setFDesc] = useState("");
+  const [inputRows, setInputRows] = useState<DecRow[]>([]);
+  const [holdingRows, setHoldingRows] = useState<HoldRow[]>([]);
+  const [writableText, setWritableText] = useState("[]");
+  const [metricsText, setMetricsText] = useState("[]");
+
+  const load = useCallback(async () => {
+    const r = await pbGet<{ profiles: ProfileFull[] }>("/api/admin/profiles").catch(() => null);
+    setProfiles(r?.profiles ?? []);
+  }, []);
+  useEffect(() => { load(); }, [load]);
+
+  const isNew = editingKey === "__new__";
+  const resetForm = () => {
+    setFKey(""); setFVendor(""); setFModel(""); setFProtocol("modbus-rtu"); setFBaud("9600"); setFDesc("");
+    setInputRows([emptyDecRow()]); setHoldingRows([]); setWritableText("[]"); setMetricsText("[]");
+  };
+  const openCreate = () => { resetForm(); setEditingKey("__new__"); };
+  const openEdit = (p: ProfileFull) => {
+    setFKey(p.key); setFVendor(p.vendor); setFModel(p.model); setFProtocol(p.protocol);
+    setFBaud(String(p.baudrate)); setFDesc(p.description ?? "");
+    try {
+      const dec = JSON.parse(p.decoderJson) as { input?: Array<Record<string, unknown>>; holding?: Array<Record<string, unknown>> };
+      setInputRows((dec.input ?? []).map((e) => ({ i: String(e.i ?? ""), k: String(e.k ?? ""), t: String(e.t ?? "u16"), s: e.s === undefined ? "" : String(e.s), o: e.o === undefined ? "" : String(e.o) })));
+      setHoldingRows((dec.holding ?? []).map((e) => ({ i: String(e.i ?? ""), k: String(e.k ?? "") })));
+    } catch { setInputRows([emptyDecRow()]); setHoldingRows([]); }
+    setWritableText(prettyJson(p.writableJson, "[]"));
+    setMetricsText(prettyJson(p.metricsJson, "[]"));
+    setEditingKey(p.key);
+  };
+  const closeForm = () => { setEditingKey(null); setConfirmDeleteKey(null); };
+
+  const setInRow = (idx: number, field: keyof DecRow, v: string) => setInputRows((rs) => rs.map((r, i) => (i === idx ? { ...r, [field]: v } : r)));
+  const setHoldRow = (idx: number, field: keyof HoldRow, v: string) => setHoldingRows((rs) => rs.map((r, i) => (i === idx ? { ...r, [field]: v } : r)));
+
+  const buildDecoder = () => ({
+    input: inputRows.filter((r) => r.k.trim()).map((r) => {
+      const e: Record<string, unknown> = { i: Number(r.i) || 0, k: r.k.trim() };
+      if (r.t) e.t = r.t;
+      const s = parseFloat(r.s); if (Number.isFinite(s)) e.s = s;
+      const o = parseFloat(r.o); if (Number.isFinite(o)) e.o = o;
+      return e;
+    }),
+    holding: holdingRows.filter((r) => r.k.trim()).map((r) => ({ i: Number(r.i) || 0, k: r.k.trim() })),
+  });
+
+  const writableOk = jsonValid(writableText);
+  const metricsOk = jsonValid(metricsText);
+
+  const save = async () => {
+    if (!editingKey) return;
+    if (isNew && !/^[a-z0-9][a-z0-9-_]{2,59}$/.test(fKey.trim().toLowerCase())) { toast.error(mapErr(lang, { data: { error: "invalid_key_format" } })); return; }
+    if (!fVendor.trim() || !fModel.trim()) { toast.error(L(lang, "Vendor dan model wajib diisi.", "Vendor and model are required.")); return; }
+    if (!writableOk || !metricsOk) { toast.error(L(lang, "JSON writable/metrics belum valid.", "Writable/metrics JSON is not valid yet.")); return; }
+    setBusy(true);
+    try {
+      await pbPost("/api/admin", {
+        action: isNew ? "profile-create" : "profile-update",
+        key: fKey.trim().toLowerCase(), vendor: fVendor.trim(), model: fModel.trim(),
+        protocol: fProtocol, baudrate: Number(fBaud) || 9600, description: fDesc.trim(),
+        decoderJson: JSON.stringify(buildDecoder()), writableJson: writableText, metricsJson: metricsText,
+      });
+      toast.success(L(lang, "Profil tersimpan", "Profile saved"));
+      closeForm();
+      await load();
+    } catch (e) { toast.error(mapErr(lang, e)); }
+    setBusy(false);
+  };
+
+  const remove = async (p: ProfileFull) => {
+    setBusy(true);
+    try {
+      await pbPost("/api/admin", { action: "profile-delete", key: p.key });
+      toast.success(L(lang, "Profil dihapus", "Profile deleted"));
+      await load();
+    } catch (e) { toast.error(mapErr(lang, e)); }
+    setBusy(false);
+    setConfirmDeleteKey(null);
+  };
+
+  const counts = (p: ProfileFull) => {
+    let inp = 0, hold = 0, wr = 0;
+    try { const d = JSON.parse(p.decoderJson); inp = Array.isArray(d.input) ? d.input.length : 0; hold = Array.isArray(d.holding) ? d.holding.length : 0; } catch { /* ignore */ }
+    try { const w = JSON.parse(p.writableJson); wr = Array.isArray(w) ? w.length : 0; } catch { /* ignore */ }
+    return { inp, hold, wr };
+  };
+
+  if (profiles === null) return <Skeleton className="h-48 rounded-2xl" />;
+
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-xs text-muted-foreground">
+          {profiles.length} {L(lang, "profil inverter", "inverter profiles")} · {L(lang, "perubahan peta register langsung berlaku pada ingest berikutnya, tanpa deploy.", "Register map changes apply on the next ingest, no redeploy.")}
+        </p>
+        <Button size="sm" className="shrink-0 rounded-full text-xs" onClick={openCreate}><Plus className="h-3.5 w-3.5 mr-1" />{L(lang, "Profil baru", "New profile")}</Button>
+      </div>
+
+      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+        {profiles.map((p) => {
+          const c = counts(p);
+          return (
+            <div key={p.key} className="pb-card p-4">
+              <div className="flex items-start gap-2">
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-sm font-semibold">{p.vendor} {p.model}</div>
+                  <div className="font-mono text-[11px] text-muted-foreground">{p.key}</div>
+                </div>
+                <Badge variant="outline" className="shrink-0 rounded-full text-[10px]">{p.protocol} · {p.baudrate}</Badge>
+              </div>
+              {p.description && <p className="mt-1.5 line-clamp-1 text-xs text-muted-foreground">{p.description}</p>}
+              <div className="mt-2 flex flex-wrap gap-1.5 text-[10px] font-medium text-muted-foreground">
+                <span className="rounded-full bg-muted/60 px-2 py-0.5">{c.inp} input</span>
+                <span className="rounded-full bg-muted/60 px-2 py-0.5">{c.hold} holding</span>
+                <span className="rounded-full bg-muted/60 px-2 py-0.5">{c.wr} writable</span>
+                <span className="rounded-full bg-muted/60 px-2 py-0.5">{p.deviceCount} {L(lang, "perangkat", "devices")}</span>
+              </div>
+              <div className="mt-3 flex items-center gap-2">
+                <Button size="sm" variant="outline" className="rounded-full text-xs" onClick={() => openEdit(p)}><Pencil className="h-3 w-3 mr-1" />{L(lang, "Ubah", "Edit")}</Button>
+                {confirmDeleteKey === p.key ? (
+                  <>
+                    <Button size="sm" variant="destructive" className="rounded-full text-xs" disabled={busy} onClick={() => void remove(p)}>{L(lang, "Yakin hapus?", "Confirm delete?")}</Button>
+                    <Button size="sm" variant="ghost" className="rounded-full text-xs" onClick={() => setConfirmDeleteKey(null)}>{L(lang, "Batal", "Cancel")}</Button>
+                  </>
+                ) : (
+                  <Button size="sm" variant="ghost" className="rounded-full text-xs text-destructive hover:bg-destructive/10 hover:text-destructive" onClick={() => setConfirmDeleteKey(p.key)}><Trash2 className="h-3 w-3 mr-1" />{L(lang, "Hapus", "Delete")}</Button>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {editingKey && (
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="flex items-center gap-2 text-sm">
+              {isNew ? L(lang, "Profil baru", "New profile") : `${L(lang, "Ubah profil", "Edit profile")} · ${editingKey}`}
+              <button type="button" aria-label={L(lang, "Tutup", "Close")} onClick={closeForm} className="ml-auto grid h-7 w-7 place-items-center rounded-full text-muted-foreground transition hover:bg-muted hover:text-foreground"><X className="h-4 w-4" /></button>
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              <label className="text-xs space-y-1.5 block">
+                <span className="text-muted-foreground">Key (unik)</span>
+                <Input className="h-9 rounded-xl font-mono text-xs" disabled={!isNew} value={fKey} onChange={(e) => setFKey(e.target.value)} placeholder="growatt-spf-6000-plus" />
+              </label>
+              <label className="text-xs space-y-1.5 block">
+                <span className="text-muted-foreground">Vendor</span>
+                <Input className="h-9 rounded-xl" value={fVendor} onChange={(e) => setFVendor(e.target.value)} placeholder="Growatt" />
+              </label>
+              <label className="text-xs space-y-1.5 block">
+                <span className="text-muted-foreground">Model</span>
+                <Input className="h-9 rounded-xl" value={fModel} onChange={(e) => setFModel(e.target.value)} placeholder="SPF 6000 Plus" />
+              </label>
+              <label className="text-xs space-y-1.5 block">
+                <span className="text-muted-foreground">Protocol</span>
+                <Select value={fProtocol} onValueChange={setFProtocol}>
+                  <SelectTrigger className="h-9 rounded-xl"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="modbus-rtu">Modbus RTU</SelectItem>
+                    <SelectItem value="modbus-tcp">Modbus TCP</SelectItem>
+                  </SelectContent>
+                </Select>
+              </label>
+              <label className="text-xs space-y-1.5 block">
+                <span className="text-muted-foreground">Baudrate</span>
+                <Input className="h-9 rounded-xl" type="number" value={fBaud} onChange={(e) => setFBaud(e.target.value)} />
+              </label>
+              <label className="text-xs space-y-1.5 block sm:col-span-2 xl:col-span-3">
+                <span className="text-muted-foreground">{L(lang, "Deskripsi", "Description")}</span>
+                <Input className="h-9 rounded-xl" value={fDesc} onChange={(e) => setFDesc(e.target.value)} />
+              </label>
+            </div>
+
+            <div>
+              <div className="mb-1.5 flex items-center justify-between">
+                <span className="text-xs font-semibold">{L(lang, "Peta register input (dibaca gateway)", "Input register map (read by gateway)")}</span>
+                <Button size="sm" variant="outline" className="h-7 rounded-full text-[11px]" onClick={() => setInputRows((rs) => [...rs, emptyDecRow()])}><Plus className="h-3 w-3 mr-1" />Register</Button>
+              </div>
+              <p className="mb-2 text-[11px] text-muted-foreground">{L(lang, "Idx = nomor register Modbus. Tipe u32/s32 = dua register (word tinggi dulu), u32r/s32r = word rendah dulu. Skala mengalikan nilai mentah, offset ditambah setelah skala (mis. suhu: skala 0.1, offset -100). Baris tanpa nama field diabaikan.", "Idx = Modbus register number. Types u32/s32 = two registers (high word first), u32r/s32r = low word first. Scale multiplies the raw value, offset is added after scaling (e.g. temperature: scale 0.1, offset -100). Rows without a field name are ignored.")}</p>
+              <div className="space-y-1.5">
+                {inputRows.map((r, idx) => (
+                  <div key={idx} className="grid grid-cols-[72px_1fr_92px_72px_72px_28px] items-center gap-1.5">
+                    <Input className="h-8 rounded-lg font-mono text-xs" type="number" aria-label="Idx" value={r.i} onChange={(e) => setInRow(idx, "i", e.target.value)} placeholder="0" />
+                    <Input className="h-8 rounded-lg font-mono text-xs" aria-label="Field" value={r.k} onChange={(e) => setInRow(idx, "k", e.target.value)} placeholder="pv1_w" />
+                    <Select value={r.t} onValueChange={(v) => setInRow(idx, "t", v)}>
+                      <SelectTrigger className="h-8 rounded-lg text-xs"><SelectValue /></SelectTrigger>
+                      <SelectContent>{DEC_TYPES.map((t) => <SelectItem key={t} value={t}>{t}</SelectItem>)}</SelectContent>
+                    </Select>
+                    <Input className="h-8 rounded-lg font-mono text-xs" type="number" step="any" aria-label="Skala" value={r.s} onChange={(e) => setInRow(idx, "s", e.target.value)} placeholder="1" />
+                    <Input className="h-8 rounded-lg font-mono text-xs" type="number" step="any" aria-label="Offset" value={r.o} onChange={(e) => setInRow(idx, "o", e.target.value)} placeholder="0" />
+                    <button type="button" aria-label={L(lang, "Hapus baris", "Remove row")} onClick={() => setInputRows((rs) => rs.filter((_, i) => i !== idx))} className="grid h-7 w-7 place-items-center rounded-full text-muted-foreground transition hover:bg-destructive/10 hover:text-destructive"><Trash2 className="h-3.5 w-3.5" /></button>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <div className="mb-1.5 flex items-center justify-between">
+                <span className="text-xs font-semibold">{L(lang, "Peta holding register (dibaca balik dari gateway)", "Holding register map (read back from gateway)")}</span>
+                <Button size="sm" variant="outline" className="h-7 rounded-full text-[11px]" onClick={() => setHoldingRows((rs) => [...rs, { i: "", k: "" }])}><Plus className="h-3 w-3 mr-1" />Register</Button>
+              </div>
+              <div className="space-y-1.5">
+                {holdingRows.map((r, idx) => (
+                  <div key={idx} className="grid grid-cols-[72px_1fr_28px] items-center gap-1.5">
+                    <Input className="h-8 rounded-lg font-mono text-xs" type="number" aria-label="Idx" value={r.i} onChange={(e) => setHoldRow(idx, "i", e.target.value)} placeholder="0" />
+                    <Input className="h-8 rounded-lg font-mono text-xs" aria-label="Field" value={r.k} onChange={(e) => setHoldRow(idx, "k", e.target.value)} placeholder="max_charge_a" />
+                    <button type="button" aria-label={L(lang, "Hapus baris", "Remove row")} onClick={() => setHoldingRows((rs) => rs.filter((_, i) => i !== idx))} className="grid h-7 w-7 place-items-center rounded-full text-muted-foreground transition hover:bg-destructive/10 hover:text-destructive"><Trash2 className="h-3.5 w-3.5" /></button>
+                  </div>
+                ))}
+                {holdingRows.length === 0 && <p className="text-[11px] text-muted-foreground">{L(lang, "Belum ada holding register.", "No holding registers yet.")}</p>}
+              </div>
+            </div>
+
+            <div className="grid items-start gap-4 xl:grid-cols-2">
+              <label className="text-xs space-y-1.5 block">
+                <span className="flex items-center gap-2 text-muted-foreground">
+                  Writable JSON
+                  {writableOk ? <span className="inline-flex items-center gap-1 text-emerald-500"><Check className="h-3 w-3" />{L(lang, "valid", "valid")}</span> : <span className="text-destructive">{L(lang, "JSON belum valid", "Invalid JSON")}</span>}
+                  <button type="button" className="ml-auto text-[11px] font-medium text-primary hover:underline" onClick={() => setWritableText((t) => prettyJson(t, t))}>Format</button>
+                </span>
+                <textarea className="h-44 w-full rounded-xl border border-border bg-background px-3 py-2 font-mono text-[11px] leading-relaxed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ice-strong)]" value={writableText} onChange={(e) => setWritableText(e.target.value)} spellCheck={false} />
+              </label>
+              <label className="text-xs space-y-1.5 block">
+                <span className="flex items-center gap-2 text-muted-foreground">
+                  Metrics JSON
+                  {metricsOk ? <span className="inline-flex items-center gap-1 text-emerald-500"><Check className="h-3 w-3" />{L(lang, "valid", "valid")}</span> : <span className="text-destructive">{L(lang, "JSON belum valid", "Invalid JSON")}</span>}
+                  <button type="button" className="ml-auto text-[11px] font-medium text-primary hover:underline" onClick={() => setMetricsText((t) => prettyJson(t, t))}>Format</button>
+                </span>
+                <textarea className="h-44 w-full rounded-xl border border-border bg-background px-3 py-2 font-mono text-[11px] leading-relaxed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ice-strong)]" value={metricsText} onChange={(e) => setMetricsText(e.target.value)} spellCheck={false} />
+              </label>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <Button size="sm" className="rounded-full text-xs" disabled={busy || !writableOk || !metricsOk} onClick={save}><Save className="h-3.5 w-3.5 mr-1" />{L(lang, "Simpan profil", "Save profile")}</Button>
+              <Button size="sm" variant="outline" className="rounded-full text-xs" onClick={closeForm}>{L(lang, "Batal", "Cancel")}</Button>
+              <span className="text-[11px] text-muted-foreground">{L(lang, "Perubahan decoder langsung dipakai ingest berikutnya untuk semua perangkat profil ini.", "Decoder changes apply on the next ingest for all devices using this profile.")}</span>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+    </div>
+  );
+}
+
 export function PlansTab({ lang }: { lang: Lang }) {
   const { devices } = useStore();
   const [plans, setPlans] = useState<PlanRow[]>([]);

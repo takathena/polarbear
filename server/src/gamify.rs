@@ -6,13 +6,70 @@ use crate::state::AppState;
 use chrono::{NaiveDate, Utc};
 use serde_json::{json, Value};
 
-pub const BADGE_LABELS: [(&str, &str); 5] = [
-    ("streak7", "Sepekan Kokoh — 7 hari beruntun capai target"),
-    ("streak30", "Bulan Penuh — 30 hari beruntun capai target"),
-    ("kwh1000", "Hari Seribu kWh — akumulasi 1.000 kWh hemat"),
+pub const BADGE_LABELS: [(&str, &str); 12] = [
+    ("streak", "Streak Target — capai target harian beruntun, naik level sampai 180 hari"),
+    ("first_target", "Langkah Pertama — hari pertama capai target harian"),
     ("dawn_champion", "Juara Fajar — PV rutin menyala sebelum jam 7"),
+    ("dusk_champion", "Juara Senja — PV rutin menyala sampai sore"),
+    ("hemat_kwh", "Hemat kWh — akumulasi hemat, naik level sampai 4.000 kWh"),
+    ("hemat_rp", "Hemat Rupiah — akumulasi nilai hemat, naik level sampai Rp 1 miliar"),
+    ("pv_total", "Produksi PV — total produksi panel, naik level sampai 4.000 kWh"),
+    ("pv_day15", "Hari Terang — produksi PV 20 kWh dalam sehari"),
+    ("batt_total", "Discharge Baterai — total energi baterai, naik level sampai 1.000 kWh"),
+    ("offgrid", "Mandiri PLN — hari tanpa impor grid, naik level sampai 30 hari"),
     ("goal_month", "Penembus Target — target bulan tercapai"),
+    ("month50", "Sebulan Besar — hemat 250 kWh dalam sebulan"),
 ];
+
+fn bl(code: &str) -> &'static str {
+    BADGE_LABELS.iter().find(|(c, _)| *c == code).map(|(_, l)| *l).unwrap_or("")
+}
+
+/// Satu slot lencana berkeluarga: metrik yang sama menaikkan LEVEL slot itu
+/// (transformasi), bukan membuka slot baru. `old` memetakan kode format lama
+/// (satu kode per level) ke levelnya, agar lencana lama tidak dibayar ulang.
+pub struct BadgeFam {
+    pub code: &'static str,
+    pub thresholds: &'static [f64],
+    pub rewards: &'static [i64],
+    pub old: &'static [(&'static str, i64)],
+}
+
+pub const BADGE_FAMS: &[BadgeFam] = &[
+    BadgeFam { code: "streak", thresholds: &[3.0, 7.0, 15.0, 30.0, 90.0, 180.0], rewards: &[3, 5, 7, 14, 30, 60],
+        old: &[("streak3", 1), ("streak7", 2), ("streak15", 3), ("streak30", 4), ("streak90", 5), ("streak180", 6)] },
+    BadgeFam { code: "first_target", thresholds: &[1.0], rewards: &[3], old: &[("first_target", 1)] },
+    BadgeFam { code: "dawn_champion", thresholds: &[1.0], rewards: &[7], old: &[("dawn_champion", 1)] },
+    BadgeFam { code: "dusk_champion", thresholds: &[1.0], rewards: &[7], old: &[("dusk_champion", 1)] },
+    BadgeFam { code: "hemat_kwh", thresholds: &[100.0, 1000.0, 4000.0], rewards: &[3, 7, 30],
+        old: &[("kwh100", 1), ("kwh1000", 2), ("kwh500", 3)] },
+    BadgeFam { code: "hemat_rp", thresholds: &[1_000_000.0, 5_000_000.0, 25_000_000.0, 100_000_000.0, 1_000_000_000.0], rewards: &[7, 14, 30, 60, 90],
+        old: &[("rp1jt", 1), ("rp5jt", 2), ("rp25jt", 3), ("rp100jt", 4), ("rp1m", 5)] },
+    BadgeFam { code: "pv_total", thresholds: &[1000.0, 4000.0], rewards: &[7, 30], old: &[("pv1000", 1)] },
+    BadgeFam { code: "pv_day15", thresholds: &[20.0], rewards: &[7], old: &[("pv_day15", 1)] },
+    BadgeFam { code: "batt_total", thresholds: &[500.0, 1000.0], rewards: &[14, 30], old: &[("batt500", 1)] },
+    BadgeFam { code: "offgrid", thresholds: &[1.0, 7.0, 30.0], rewards: &[3, 7, 30],
+        old: &[("day_offgrid", 1), ("offgrid7", 2)] },
+    BadgeFam { code: "goal_month", thresholds: &[1.0], rewards: &[14], old: &[("goal_month", 1)] },
+    BadgeFam { code: "month50", thresholds: &[250.0], rewards: &[30], old: &[("month50", 1)] },
+];
+
+fn fam(code: &str) -> &'static BadgeFam {
+    BADGE_FAMS.iter().find(|f| f.code == code).unwrap()
+}
+
+/// Reward masa aktif (hari) untuk mencapai `level` pada keluarga `code`.
+pub fn badge_reward_days(code: &str, level: i64) -> i64 {
+    if level < 1 {
+        return 0;
+    }
+    fam(code).rewards.get((level - 1) as usize).copied().unwrap_or(0)
+}
+
+/// Level yang dicapai metrik `value` pada keluarga `code` (0 = belum ada).
+fn reached_level(code: &str, value: f64) -> i64 {
+    fam(code).thresholds.iter().filter(|t| value >= **t).count() as i64
+}
 
 /// Target bulanan efektif: nilai user, atau otomatis (rata-rata hemat 3 bulan
 /// terakhir, minimum 30 kWh) bila user tidak pernah mengisi.
@@ -51,6 +108,10 @@ pub struct GamifySnapshot {
     pub streak: i64,
     pub best_streak_hint: i64,
     pub days: Vec<Value>,
+    pub total_hemat_kwh: f64,
+    pub total_pv_kwh: f64,
+    pub total_batt_kwh: f64,
+    pub offgrid_days: i64,
 }
 
 /// Snapshot gamifikasi satu device untuk bulan (default: bulan berjalan WIB).
@@ -83,11 +144,11 @@ pub async fn snapshot(state: &AppState, device_id: &str, month: Option<&str>) ->
         .unwrap_or(0.0);
 
     // streak: hari beruntun memenuhi target harian, dihitung mundur dari hari ini
-    // MELINTASI BATAS BULAN (jendela 60 hari) — seperti aplikasi kebugaran.
+    // MELINTASI BATAS BULAN (jendela 400 hari, untuk lencana 90 hari) — seperti aplikasi kebugaran.
     // Hari ini yang belum memenuhi tidak memutus streak (dihitung dari kemarin).
     let streak_rows: Vec<(NaiveDate, f64)> = sqlx::query_as(
         "SELECT day, hemat_kwh FROM daily_energy WHERE device_id = $1 \
-         AND day >= (now() + interval '7 hours')::date - INTERVAL '60 days' ORDER BY day ASC",
+         AND day >= (now() + interval '7 hours')::date - INTERVAL '400 days' ORDER BY day ASC",
     )
     .bind(device_id)
     .fetch_all(&state.pool)
@@ -135,6 +196,16 @@ pub async fn snapshot(state: &AppState, device_id: &str, month: Option<&str>) ->
         })
         .collect();
 
+    // Total sepanjang masa untuk progres level lencana berkeluarga.
+    let (total_hemat, total_pv, total_batt, offgrid): (f64, f64, f64, i64) = sqlx::query_as(
+        "SELECT COALESCE(SUM(hemat_kwh),0), COALESCE(SUM(pv_kwh),0), COALESCE(SUM(batt_discharge_kwh),0), \
+         COUNT(*) FILTER (WHERE grid_import_kwh <= 0.01 AND load_kwh > 1) \
+         FROM daily_energy WHERE device_id = $1",
+    )
+    .bind(device_id)
+    .fetch_one(&state.pool)
+    .await?;
+
     Ok(GamifySnapshot {
         goal_kwh: crate::util::round2(goal_kwh),
         goal_auto,
@@ -144,6 +215,10 @@ pub async fn snapshot(state: &AppState, device_id: &str, month: Option<&str>) ->
         streak,
         best_streak_hint: streak,
         days,
+        total_hemat_kwh: crate::util::round2(total_hemat),
+        total_pv_kwh: crate::util::round2(total_pv),
+        total_batt_kwh: crate::util::round2(total_batt),
+        offgrid_days: offgrid,
     })
 }
 
@@ -169,15 +244,17 @@ pub async fn check_badges(state: &AppState, device_id: &str) -> Result<Vec<Value
     let snap = snapshot(state, device_id, None).await?;
     let mut earned: Vec<Value> = vec![];
 
-    let mut want: Vec<(&str, &str)> = vec![];
-    if snap.streak >= 7 {
-        want.push(("streak7", BADGE_LABELS[0].1));
-    }
-    if snap.streak >= 30 {
-        want.push(("streak30", BADGE_LABELS[1].1));
-    }
+    // Keluarga lencana -> level yang dicapai metrik saat ini (0 = belum).
+    let mut want: Vec<(&str, i64)> = vec![];
+    let push_if = |want: &mut Vec<(&'static str, i64)>, code: &'static str, value: f64| {
+        let lv = reached_level(code, value);
+        if lv > 0 {
+            want.push((code, lv));
+        }
+    };
+    push_if(&mut want, "streak", snap.streak as f64);
     if snap.month_total >= 1000.0 {
-        want.push(("goal_month", BADGE_LABELS[4].1));
+        want.push(("goal_month", 1));
     }
 
     // kwh1000 — akumulasi total hemat sepanjang masa
@@ -187,8 +264,74 @@ pub async fn check_badges(state: &AppState, device_id: &str) -> Result<Vec<Value
     .bind(device_id)
     .fetch_one(&state.pool)
     .await?;
-    if total >= 1000.0 {
-        want.push(("kwh1000", BADGE_LABELS[2].1));
+    push_if(&mut want, "hemat_kwh", total);
+
+    // Level hemat rupiah: total kWh × tarif pemilik perangkat (fallback 1444,7)
+    let rate: f64 = sqlx::query_scalar(
+        "SELECT COALESCE(u.rate_rp_per_kwh, 0) FROM devices d LEFT JOIN users u ON u.id = d.owner_user_id WHERE d.id = $1",
+    )
+    .bind(device_id)
+    .fetch_optional(&state.pool)
+    .await?
+    .flatten()
+    .filter(|r| *r > 0.0)
+    .unwrap_or(1444.7);
+    push_if(&mut want, "hemat_rp", total * rate);
+
+    // Langkah Pertama — pernah capai target harian sekali saja
+    if snap.daily_target > 0.0 {
+        let hit: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM daily_energy WHERE device_id = $1 AND hemat_kwh >= $2",
+        )
+        .bind(device_id)
+        .bind(snap.daily_target)
+        .fetch_one(&state.pool)
+        .await?;
+        if hit > 0 {
+            want.push(("first_target", 1));
+        }
+    }
+
+    // Agregat PV, discharge baterai, hari tanpa impor grid
+    let (pv_total, pv_max_day, batt_total, offgrid_days, day_count): (f64, f64, f64, i64, i64) = sqlx::query_as(
+        "SELECT COALESCE(SUM(pv_kwh),0), COALESCE(MAX(pv_kwh),0), COALESCE(SUM(batt_discharge_kwh),0), \
+         COUNT(*) FILTER (WHERE grid_import_kwh <= 0.01 AND load_kwh > 1), COUNT(*) \
+         FROM daily_energy WHERE device_id = $1",
+    )
+    .bind(device_id)
+    .fetch_one(&state.pool)
+    .await?;
+    let _ = day_count;
+    push_if(&mut want, "pv_total", pv_total);
+    push_if(&mut want, "pv_day15", pv_max_day);
+    push_if(&mut want, "batt_total", batt_total);
+    push_if(&mut want, "offgrid", offgrid_days as f64);
+
+    // Sebulan Besar — bulan terbaik >= 250 kWh hemat
+    let best_month: f64 = sqlx::query_scalar(
+        "SELECT COALESCE(MAX(h),0) FROM (SELECT SUM(hemat_kwh) AS h FROM daily_energy WHERE device_id = $1 GROUP BY date_trunc('month', day)) m",
+    )
+    .bind(device_id)
+    .fetch_one(&state.pool)
+    .await?;
+    push_if(&mut want, "month50", best_month);
+
+    // Juara Senja — rata-rata jam PV terakhir (14 hari terakhir) sesudah 17:30 WIB
+    let last_hours: Vec<(f64,)> = sqlx::query_as(
+        "SELECT MAX(EXTRACT(HOUR FROM (ts + interval '7 hours')))::double precision AS h \
+         FROM readings WHERE device_id = $1 AND pv_w > 5 \
+           AND ts >= now() - interval '14 days' \
+         GROUP BY (ts + interval '7 hours')::date",
+    )
+    .bind(device_id)
+    .fetch_all(&state.pool)
+    .await?;
+    let lhs: Vec<f64> = last_hours.iter().map(|r| r.0).collect();
+    if lhs.len() >= 5 {
+        let avg = lhs.iter().sum::<f64>() / lhs.len() as f64;
+        if avg >= 17.5 {
+            want.push(("dusk_champion", 1));
+        }
     }
 
     // Juara Fajar — rata-rata jam PV pertama (14 hari terakhir) sebelum jam 7 WIB
@@ -205,46 +348,73 @@ pub async fn check_badges(state: &AppState, device_id: &str) -> Result<Vec<Value
     if hs.len() >= 5 {
         let avg = hs.iter().sum::<f64>() / hs.len() as f64;
         if avg < 6.5 {
-            want.push(("dawn_champion", BADGE_LABELS[3].1));
+            want.push(("dawn_champion", 1));
         }
     }
 
-    for (code, label) in want {
-        let exists: Option<String> =
-            sqlx::query_scalar("SELECT id FROM device_achievements WHERE device_id = $1 AND code = $2")
+    // Level tersimpan saat ini (format keluarga + kode lama per level).
+    let existing: Vec<(String, i32)> = sqlx::query_as(
+        "SELECT code, level FROM device_achievements WHERE device_id = $1",
+    )
+    .bind(device_id)
+    .fetch_all(&state.pool)
+    .await?;
+    let level_of = |code: &str| existing.iter().find(|(c, _)| c == code).map(|(_, l)| *l as i64).unwrap_or(0);
+
+    for (code, reached) in want {
+        let f = fam(code);
+        let stored = level_of(code);
+        let old_prev = f.old.iter().filter(|(oc, _)| level_of(oc) > 0 || existing.iter().any(|(c, _)| c == oc)).map(|(_, l)| *l).max().unwrap_or(0);
+        let prev = stored.max(old_prev);
+        let target = reached.max(prev);
+        // Simpan/naikkan level slot keluarga ini (level tidak pernah turun).
+        sqlx::query(
+            "INSERT INTO device_achievements (id, device_id, code, label, level) VALUES ($1,$2,$3,$4,$5) \
+             ON CONFLICT (device_id, code) DO UPDATE SET level = EXCLUDED.level, label = EXCLUDED.label, \
+             unlocked_at = CASE WHEN EXCLUDED.level > device_achievements.level THEN now() ELSE device_achievements.unlocked_at END",
+        )
+        .bind(crate::util::gen_id())
+        .bind(device_id)
+        .bind(code)
+        .bind(bl(code))
+        .bind(target as i32)
+        .execute(&state.pool)
+        .await?;
+        if reached > prev {
+            // Reward hanya level baru di atas yang pernah diraih (format lama
+            // termasuk): jumlahkan reward level prev+1..=reached.
+            let days: i64 = f.rewards.iter().skip(prev as usize).take((reached - prev) as usize).sum();
+            if days > 0 {
+                sqlx::query(
+                    "UPDATE subscriptions SET expires_at = GREATEST(expires_at, now()) + make_interval(days => $2), \
+                     status = 'active', updated_at = now() \
+                     WHERE device_id = $1 AND status <> 'revoked'",
+                )
                 .bind(device_id)
-                .bind(code)
-                .fetch_optional(&state.pool)
+                .bind(days as i32)
+                .execute(&state.pool)
                 .await?;
-        if exists.is_none() {
-            sqlx::query(
-                "INSERT INTO device_achievements (id, device_id, code, label) VALUES ($1,$2,$3,$4) \
-                 ON CONFLICT (device_id, code) DO NOTHING",
-            )
-            .bind(crate::util::gen_id())
-            .bind(device_id)
-            .bind(code)
-            .bind(label)
-            .execute(&state.pool)
-            .await?;
-            earned.push(json!({ "code": code, "label": label }));
+            }
+            earned.push(json!({ "code": code, "label": bl(code), "level": reached, "rewardDays": days }));
         }
     }
     Ok(earned)
 }
 
-/// Daftar lencana yang sudah diraih (untuk tampilan UI).
+/// Daftar lencana yang sudah diraih (format keluarga saja) untuk tampilan UI.
 pub async fn list_badges(state: &AppState, device_id: &str) -> Result<Vec<Value>, sqlx::Error> {
-    let rows: Vec<(String, String, chrono::DateTime<Utc>)> = sqlx::query_as(
-        "SELECT code, label, unlocked_at FROM device_achievements WHERE device_id = $1 ORDER BY unlocked_at ASC",
+    let rows: Vec<(String, String, chrono::DateTime<Utc>, i32)> = sqlx::query_as(
+        "SELECT code, label, unlocked_at, level FROM device_achievements WHERE device_id = $1 ORDER BY unlocked_at ASC",
     )
     .bind(device_id)
     .fetch_all(&state.pool)
     .await?;
     Ok(rows
         .into_iter()
-        .map(|(code, label, at)| {
-            json!({ "code": code, "label": label, "unlockedAt": crate::util::iso(at) })
+        .filter(|(code, _, _, _)| BADGE_LABELS.iter().any(|(c, _)| c == code))
+        .map(|(code, label, at, level)| {
+            let label = { let b = bl(&code); if b.is_empty() { label } else { b.to_string() } };
+            json!({ "code": code, "label": label, "unlockedAt": crate::util::iso(at), "level": level, "rewardDays": badge_reward_days(&code, level as i64) })
         })
         .collect())
 }

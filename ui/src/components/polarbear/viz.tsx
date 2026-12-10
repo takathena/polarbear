@@ -25,6 +25,13 @@ function fmtDayWib(iso: string) {
   const d = wibDate(iso);
   return `${d.getUTCDate()}/${d.getUTCMonth() + 1}`;
 }
+function lastDataLabel(iso: string | null | undefined) {
+  if (!iso) return "belum ada data";
+  const d = wibDate(iso);
+  const now = wibDate(new Date().toISOString());
+  const sameDay = d.getUTCFullYear() === now.getUTCFullYear() && d.getUTCMonth() === now.getUTCMonth() && d.getUTCDate() === now.getUTCDate();
+  return `data terakhir ${sameDay ? "" : `${fmtDayWib(iso)} `}${fmtClockWib(iso)}`;
+}
 function fmtNum(v: number, digits = 0) {
   return new Intl.NumberFormat("id-ID", { maximumFractionDigits: digits, minimumFractionDigits: digits }).format(v);
 }
@@ -245,7 +252,7 @@ const BarTip = ({ active, payload, label }: any) => {
   );
 };
 
-export function EnergyBalanceChart({ days }: { days: EnergyDay[] }) {
+export function EnergyBalanceChart({ days, height = 264 }: { days: EnergyDay[]; height?: number }) {
   const mounted = useMounted();
   const data = useMemo(
     () => days.map((d) => {
@@ -261,9 +268,9 @@ export function EnergyBalanceChart({ days }: { days: EnergyDay[] }) {
     }),
     [days],
   );
-  if (!mounted) return <div className="h-[264px] w-full rounded-xl shimmer" />;
+  if (!mounted) return <div className="w-full rounded-xl shimmer" style={{ height }} />;
   return (
-    <div className="h-[264px] w-full">
+    <div className="w-full" style={{ height }}>
       <ResponsiveContainer width="100%" height="100%">
         <ComposedChart data={data} margin={{ top: 8, right: 6, left: -16, bottom: 0 }} barCategoryGap="28%">
           <CartesianGrid strokeDasharray="3 6" stroke="color-mix(in oklab, var(--foreground) 9%, transparent)" vertical={false} />
@@ -286,6 +293,7 @@ export function EnergyBalanceChart({ days }: { days: EnergyDay[] }) {
 type FlowProps = {
   online: boolean;
   pvW: number; loadW: number; battW: number; soc: number; gridW: number;
+  lastSeenAt?: string | null;
 };
 
 function flowStroke(active: boolean, color: string) {
@@ -306,7 +314,7 @@ function comet(path: string, dur: number) {
   });
 }
 
-export function EnergyFlow({ online, pvW, loadW, battW, soc, gridW }: FlowProps) {
+export function EnergyFlow({ online, pvW, loadW, battW, soc, gridW, lastSeenAt }: FlowProps) {
   const charging = battW < -1;
   const discharging = battW > 1;
   const battFlow = Math.abs(battW);
@@ -315,12 +323,15 @@ export function EnergyFlow({ online, pvW, loadW, battW, soc, gridW }: FlowProps)
   const gridActive = online && gridW > 5;
   const battActive = online && battFlow > 5;
   const W = (v: number) => `${fmtNum(v, 0)} W`;
+  // ponytail: kurva seperti kabel lain; durasi komet disetarakan kecepatan jalur beban agar partikel tidak terlihat lambat/berhimpit di jalur pendek.
+  const gwPath = "M 363 170 C 363 208, 318 238, 341 276";
 
   return (
     <div className="relative w-full">
       <svg viewBox="0 0 720 340" className="w-full h-auto" role="img" aria-label="Diagram aliran energi">
         <defs>
-          <filter id="flowGlow" x="-30%" y="-30%" width="160%" height="160%">
+          {/* ponytail: userSpaceOnUse agar glow kabel vertikal gateway tidak kepotong (bbox lebar 0). Upgrade: perkecil region per elemen bila perf bermasalah. */}
+          <filter id="flowGlow" x="-80" y="-80" width="880" height="500" filterUnits="userSpaceOnUse">
             <feGaussianBlur stdDeviation="4" result="b" />
             <feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge>
           </filter>
@@ -332,6 +343,7 @@ export function EnergyFlow({ online, pvW, loadW, battW, soc, gridW }: FlowProps)
         {loadActive && <path d="M 363 170 C 452 210, 496 226, 600 262" fill="none" style={{ stroke: "#14b8a6" }} strokeWidth="9" opacity="0.38" filter="url(#flowGlow)" strokeLinecap="round" />}
         {battActive && <path d="M 363 170 C 452 120, 496 106, 600 87" fill="none" style={{ stroke: "#14b8a6" }} strokeWidth="9" opacity="0.38" filter="url(#flowGlow)" strokeLinecap="round" />}
         {gridActive && <path d="M 104 259 C 216 246, 272 222, 363 170" fill="none" style={{ stroke: "#14b8a6" }} strokeWidth="9" opacity="0.38" filter="url(#flowGlow)" strokeLinecap="round" />}
+        {online && <path d={gwPath} fill="none" style={{ stroke: "#14b8a6" }} strokeWidth="9" opacity="0.38" filter="url(#flowGlow)" strokeLinecap="round" />}
         {/* PV -> inverter */}
         <path id="p-sun" d="M 104 82 C 218 108, 272 128, 363 170" fill="none" strokeWidth={pvActive ? 3.5 : 2.2} className="flow-dash" style={flowStroke(pvActive, "#22c55e")} />
         {/* inverter -> rumah */}
@@ -340,18 +352,22 @@ export function EnergyFlow({ online, pvW, loadW, battW, soc, gridW }: FlowProps)
         <path id="p-batt" d="M 363 170 C 452 120, 496 106, 600 87" fill="none" strokeWidth={battActive ? 3.5 : 2.2} className="flow-dash" style={battActive && !charging ? { ...flowStroke(battActive, "#22c55e"), animationDirection: "reverse" as const } : flowStroke(battActive, "#22c55e")} />
         {/* grid -> inverter */}
         <path id="p-grid" d="M 104 259 C 216 246, 272 222, 363 170" fill="none" strokeWidth={gridActive ? 3.5 : 2.2} className="flow-dash" style={flowStroke(gridActive, "#22c55e")} />
+        {/* inverter -> gateway: kabel selalu digambar seperti jalur lain (abu-abu saat nonaktif), animasi hijau hanya saat online */}
+        <path id="p-gw" d={gwPath} fill="none" strokeWidth={online ? 3.5 : 2.2} className="flow-dash" style={flowStroke(online, "#22c55e")} />
 
         {/* dash putih di atas tabung teal, selaras animasi dash hijau */}
         {pvActive && <path d="M 104 82 C 218 108, 272 128, 363 170" fill="none" stroke="#ffffff" strokeWidth="2.2" strokeLinecap="round" style={{ strokeDasharray: "8 24", animation: "flowDash 1.1s linear infinite" }} />}
         {loadActive && <path d="M 363 170 C 452 210, 496 226, 600 262" fill="none" stroke="#ffffff" strokeWidth="2.2" strokeLinecap="round" style={{ strokeDasharray: "8 24", animation: "flowDash 1.1s linear infinite" }} />}
         {battActive && <path d="M 363 170 C 452 120, 496 106, 600 87" fill="none" stroke="#ffffff" strokeWidth="2.2" strokeLinecap="round" style={{ strokeDasharray: "8 24", animation: "flowDash 1.1s linear infinite", animationDirection: !charging ? "reverse" : undefined }} />}
         {gridActive && <path d="M 104 259 C 216 246, 272 222, 363 170" fill="none" stroke="#ffffff" strokeWidth="2.2" strokeLinecap="round" style={{ strokeDasharray: "8 24", animation: "flowDash 1.1s linear infinite" }} />}
+        {online && <path d={gwPath} fill="none" stroke="#ffffff" strokeWidth="2.2" strokeLinecap="round" style={{ strokeDasharray: "8 24", animation: "flowDash 1.1s linear infinite" }} />}
 
         {/* partikel komet mengalir */}
         {pvActive && comet("M 104 82 C 218 108, 272 128, 363 170", Math.max(1.6, 4.4 - Math.min(2.4, pvW / 1600)))}
         {loadActive && comet("M 363 170 C 452 210, 496 226, 600 262", 2.6)}
         {battActive && comet(charging ? "M 363 170 C 452 120, 496 106, 600 87" : "M 600 87 C 496 106, 452 120, 363 170", Math.max(1.5, 4.2 - Math.min(2.4, battFlow / 900)))}
         {gridActive && comet("M 104 259 C 216 246, 272 222, 363 170", 2.8)}
+        {online && comet(gwPath, 1.2)}
 
         {/* ===== node: matahari / PV ===== */}
         <g className={pvActive ? "" : "opacity-60"}>
@@ -388,10 +404,16 @@ export function EnergyFlow({ online, pvW, loadW, battW, soc, gridW }: FlowProps)
         {/* ===== inverter (pusat) ===== */}
         <g>
           <image href="/flow/inverter.png" x="331" y="128" width="64" height="84" preserveAspectRatio="xMidYMid meet" />
-          <text x="363" y="242" textAnchor="middle" fontSize="10.5" fontWeight="700" letterSpacing="1.6" fill="var(--muted-foreground)">INVERTER</text>
-          <text x="363" y="258" textAnchor="middle" fontSize="11" fontWeight="700" fill={online ? "var(--energy)" : "var(--muted-foreground)"}>
-            {online ? "● ONLINE" : "○ OFFLINE"}
-          </text>
+          <text x="363" y="120" textAnchor="middle" fontSize="10.5" fontWeight="700" letterSpacing="1.6" fill="var(--muted-foreground)" style={{ paintOrder: "stroke", stroke: "var(--card)", strokeWidth: 5 }}>INVERTER</text>
+        </g>
+
+        {/* ===== gateway / ESP terhubung ke inverter ===== */}
+        <g className={online ? "" : "opacity-60"}>
+          <image href="/flow/gateway.png" x="335" y="250" width="56" height="56" preserveAspectRatio="xMidYMid meet" />
+          <text x="363" y="316" textAnchor="middle" fontSize="10.5" fontWeight="700" letterSpacing="1.6" fill="var(--foreground)">GATEWAY</text>
+          {lastSeenAt !== undefined && (
+            <text x="363" y="331" textAnchor="middle" fontSize="10" fill="var(--muted-foreground)">{lastDataLabel(lastSeenAt)}</text>
+          )}
         </g>
       </svg>
     </div>

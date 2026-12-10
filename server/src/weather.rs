@@ -1,8 +1,23 @@
-// Cuaca Open-Meteo — port dari src/lib/weather.ts v1 (F-8, DR-05).
+// Cuaca: BMKG untuk lokasi Indonesia (kode adm4 terdekat dari adm4.csv), Open-Meteo di luar itu.
 // Tanpa API key; cache per locKey + hari di tabel weather_days.
 use crate::state::AppState;
-use chrono::Utc;
+use chrono::{NaiveDateTime, Utc};
 use sqlx::PgPool;
+use std::collections::BTreeMap;
+use std::sync::OnceLock;
+
+/// Kode cuaca WMO Open-Meteo → kondisi tampilan. Hujan ya hujan, berawan ya berawan:
+/// klasifikasi langsung dari model, bukan tebakan ambang cloud-cover.
+pub fn wmo_condition(code: f64) -> Option<&'static str> {
+    Some(match code as i32 {
+        0 | 1 => "clear",
+        2 => "partly",
+        3 | 45 | 48 => "cloudy",
+        51..=57 | 61..=67 | 80..=82 | 95..=99 => "rain",
+        71..=77 | 85 | 86 => "cloudy", // salju (di luar ID) → tampil berawan
+        _ => return None,
+    })
+}
 
 pub fn condition_of(cloud: f64, precip: f64, clear_max: f64, overcast_min: f64) -> &'static str {
     if cloud > overcast_min && precip >= 1.0 {
@@ -15,6 +30,57 @@ pub fn condition_of(cloud: f64, precip: f64, clear_max: f64, overcast_min: f64) 
         return "partly";
     }
     "cloudy"
+}
+
+/// Titik centroid desa Indonesia (BIG via github.com/rafiyq/wilayah, kode Kepmendagri):
+/// format `kode_adm4,lat,lon` per baris. API BMKG hanya menerima kode adm4, jadi koordinat
+/// titik peta/perangkat dipetakan ke kode desa terdekat di sini.
+/// ponytail: scan linear 82rb titik per refresh (per jam per lokasi) cukup, tanpa dependensi.
+static ADM4: OnceLock<Vec<(String, f64, f64)>> = OnceLock::new();
+
+fn nearest_adm4(lat: f64, lon: f64) -> Option<String> {
+    let pts = ADM4.get_or_init(|| {
+        include_str!("adm4.csv")
+            .lines()
+            .filter_map(|l| {
+                let mut p = l.split(',');
+                Some((
+                    p.next()?.to_string(),
+                    p.next()?.parse::<f64>().ok()?,
+                    p.next()?.parse::<f64>().ok()?,
+                ))
+            })
+            .collect()
+    });
+    let coslat = lat.to_radians().cos();
+    let dist = |p: &(String, f64, f64)| (p.1 - lat).powi(2) + ((p.2 - lon) * coslat).powi(2);
+    pts.iter()
+        .min_by(|a, b| dist(a).partial_cmp(&dist(b)).unwrap_or(std::cmp::Ordering::Equal))
+        .map(|p| p.0.clone())
+}
+
+fn in_indonesia(lat: f64, lon: f64) -> bool {
+    (-11.0..=6.0).contains(&lat) && (95.0..=141.0).contains(&lon)
+}
+
+/// Kode cuaca BMKG -> label tampilan; kode tak dikenal jatuh ke kata kunci deskripsi BMKG.
+pub fn bmkg_condition(code: i32, desc: &str) -> &'static str {
+    match code {
+        0 | 1 => return "clear",
+        2 => return "partly",
+        3 | 4 | 5 | 10 | 45 => return "cloudy",
+        60 | 61 | 63 | 80 | 95 | 97 => return "rain",
+        _ => {}
+    }
+    if desc.contains("Hujan") || desc.contains("Petir") {
+        "rain"
+    } else if desc.contains("Cerah Berawan") {
+        "partly"
+    } else if desc.contains("Cerah") {
+        "clear"
+    } else {
+        "cloudy"
+    }
 }
 
 async fn thresholds(pool: &PgPool) -> (f64, f64) {
@@ -48,12 +114,17 @@ pub async fn refresh_weather(state: &AppState, loc_key_str: &str) -> bool {
         Ok(v) => v,
         Err(_) => return false,
     };
+    // Indonesia pakai BMKG; gagal -> lanjut Open-Meteo di bawah (data lama tetap dipakai pemanggil).
+    if in_indonesia(lat, lon) && refresh_bmkg(state, loc_key_str, lat, lon).await {
+        return true;
+    }
+
     let (clear_max, overcast_min) = thresholds(&state.pool).await;
 
     let url = format!(
         "https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}\
          &daily=weather_code,temperature_2m_max,temperature_2m_min,cloud_cover_mean,precipitation_sum,wind_speed_10m_max,relative_humidity_2m_mean\
-         &hourly=temperature_2m,cloud_cover,precipitation\
+         &hourly=temperature_2m,cloud_cover,precipitation,weather_code\
          &past_days=1&forecast_days=7&timezone=auto"
     );
     let data: serde_json::Value = match state.http.get(&url).send().await {
@@ -85,6 +156,7 @@ pub async fn refresh_weather(state: &AppState, loc_key_str: &str) -> bool {
     let precip = arr("precipitation_sum");
     let wind = arr("wind_speed_10m_max");
     let hum = arr("relative_humidity_2m_mean");
+    let wcode = arr("weather_code");
 
     let today_str = crate::util::today_wib_str(Utc::now());
     for (i, t) in time.iter().enumerate() {
@@ -95,7 +167,7 @@ pub async fn refresh_weather(state: &AppState, loc_key_str: &str) -> bool {
             "loc_key": loc_key_str,
             "day": day,
             "cloud_pct": crate::util::js_round(c),
-            "condition": condition_of(c, p, clear_max, overcast_min),
+            "condition": wmo_condition(wcode.get(i).copied().unwrap_or(-1.0)).unwrap_or_else(|| condition_of(c, p, clear_max, overcast_min)),
             "temp_min_c": crate::util::js_round(tmin.get(i).copied().unwrap_or(0.0) * 10.0) / 10.0,
             "temp_max_c": crate::util::js_round(tmax.get(i).copied().unwrap_or(0.0) * 10.0) / 10.0,
             "humidity": crate::util::js_round(hum.get(i).copied().unwrap_or(70.0)),
@@ -141,11 +213,12 @@ pub async fn refresh_weather(state: &AppState, loc_key_str: &str) -> bool {
         let htemp = harr("temperature_2m");
         let hcloud = harr("cloud_cover");
         let hprecip = harr("precipitation");
+        let hwcode = harr("weather_code");
         for (i, t) in htime.iter().enumerate() {
             let Some(ts) = t.as_str() else { continue };
             let c = hcloud.get(i).copied().unwrap_or(50.0);
             let p = hprecip.get(i).copied().unwrap_or(0.0);
-            let cond = if p >= 0.2 && c > overcast_min {
+            let cond = wmo_condition(hwcode.get(i).copied().unwrap_or(-1.0)).unwrap_or_else(|| if p >= 0.2 && c > overcast_min {
                 "rain"
             } else if c < clear_max {
                 "clear"
@@ -153,7 +226,7 @@ pub async fn refresh_weather(state: &AppState, loc_key_str: &str) -> bool {
                 "partly"
             } else {
                 "cloudy"
-            };
+            });
             let _ = sqlx::query(
                 "INSERT INTO weather_hourly (loc_key, hour_ts, temp_c, cloud_pct, precip_mm, condition, updated_at) \
                  VALUES ($1,$2::timestamp,$3,$4,$5,$6,now()) \
@@ -175,6 +248,159 @@ pub async fn refresh_weather(state: &AppState, loc_key_str: &str) -> bool {
             .execute(&state.pool)
             .await;
     }
+    true
+}
+
+struct BmkgStep {
+    ts: NaiveDateTime,
+    t: f64,
+    tcc: f64,
+    tp: f64,
+    hu: f64,
+    ws: f64,
+    cond: &'static str,
+}
+
+/// Cuaca Indonesia dari API publik BMKG (prakiraan-cuaca?adm4=...): langkah per 3 jam,
+/// diinterpolasi jadi per jam untuk strip dashboard; harian diagregasi per tanggal lokal.
+async fn refresh_bmkg(state: &AppState, loc_key_str: &str, lat: f64, lon: f64) -> bool {
+    let Some(code) = nearest_adm4(lat, lon) else { return false };
+    let url = format!("https://api.bmkg.go.id/publik/prakiraan-cuaca?adm4={code}");
+    let data: serde_json::Value = match state.http.get(&url).send().await {
+        Ok(r) if r.status().is_success() => match r.json().await {
+            Ok(v) => v,
+            Err(_) => return false,
+        },
+        _ => return false,
+    };
+    let mut steps: Vec<BmkgStep> = Vec::new();
+    if let Some(days) = data.get("data").and_then(|v| v.as_array()) {
+        for day in days {
+            if let Some(groups) = day.get("cuaca").and_then(|v| v.as_array()) {
+                for g in groups {
+                    if let Some(arr) = g.as_array() {
+                        for s in arr {
+                            let dt = s.get("local_datetime").and_then(|v| v.as_str()).unwrap_or("");
+                            let Ok(ts) = NaiveDateTime::parse_from_str(dt, "%Y-%m-%d %H:%M:%S") else { continue };
+                            let fv = |k: &str| s.get(k).and_then(|v| v.as_f64()).unwrap_or(0.0);
+                            steps.push(BmkgStep {
+                                ts,
+                                t: fv("t"),
+                                tcc: fv("tcc"),
+                                tp: fv("tp"),
+                                hu: fv("hu"),
+                                ws: fv("ws"),
+                                cond: bmkg_condition(
+                                    fv("weather") as i32,
+                                    s.get("weather_desc").and_then(|v| v.as_str()).unwrap_or(""),
+                                ),
+                            });
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if steps.is_empty() {
+        return false;
+    }
+    steps.sort_by_key(|s| s.ts);
+    steps.dedup_by_key(|s| s.ts);
+
+    let today_str = crate::util::today_wib_str(Utc::now());
+    let mut by_day: BTreeMap<String, Vec<&BmkgStep>> = BTreeMap::new();
+    for s in &steps {
+        by_day.entry(s.ts.format("%Y-%m-%d").to_string()).or_default().push(s);
+    }
+    for (day, ss) in &by_day {
+        let n = ss.len() as f64;
+        let tmin = ss.iter().map(|s| s.t).fold(f64::INFINITY, f64::min);
+        let tmax = ss.iter().map(|s| s.t).fold(f64::NEG_INFINITY, f64::max);
+        let cloud = ss.iter().map(|s| s.tcc).sum::<f64>() / n;
+        let precip: f64 = ss.iter().map(|s| s.tp).sum();
+        let hum = ss.iter().map(|s| s.hu).sum::<f64>() / n;
+        let wind = ss.iter().map(|s| s.ws).fold(0.0f64, f64::max) * 3.6;
+        // Dominan; seri dimenangkan kondisi lebih berat (urutan menaik + >=).
+        let mut cond = "clear";
+        let mut best = 0usize;
+        for c in ["clear", "partly", "cloudy", "rain"] {
+            let cnt = ss.iter().filter(|s| s.cond == c).count();
+            if cnt >= best {
+                best = cnt;
+                cond = c;
+            }
+        }
+        let _ = sqlx::query(
+            "INSERT INTO weather_days (id, loc_key, day, cloud_pct, condition, temp_min_c, temp_max_c, humidity, wind_kph, precip_mm, forecast, updated_at) \
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,now()) \
+             ON CONFLICT (loc_key, day) DO UPDATE SET \
+               cloud_pct = EXCLUDED.cloud_pct, condition = EXCLUDED.condition, \
+               temp_min_c = EXCLUDED.temp_min_c, temp_max_c = EXCLUDED.temp_max_c, \
+               humidity = EXCLUDED.humidity, wind_kph = EXCLUDED.wind_kph, \
+               precip_mm = EXCLUDED.precip_mm, forecast = EXCLUDED.forecast, updated_at = now()",
+        )
+        .bind(crate::util::gen_id())
+        .bind(loc_key_str)
+        .bind(day)
+        .bind(crate::util::js_round(cloud))
+        .bind(cond)
+        .bind(tmin)
+        .bind(tmax)
+        .bind(crate::util::js_round(hum))
+        .bind(crate::util::js_round(wind * 10.0) / 10.0)
+        .bind(precip)
+        .bind(day.as_str() > today_str.as_str())
+        .execute(&state.pool)
+        .await;
+    }
+
+    // Per jam: BMKG datang per 3 jam, suhu diinterpolasi linear antar langkah.
+    let mut cur = steps[0].ts;
+    let last = steps[steps.len() - 1].ts;
+    while cur <= last {
+        let i = steps.iter().rposition(|s| s.ts <= cur).unwrap_or(0);
+        let temp = if i + 1 < steps.len() {
+            let (a, b) = (&steps[i], &steps[i + 1]);
+            let span = (b.ts - a.ts).num_hours() as f64;
+            let frac = if span > 0.0 { (cur - a.ts).num_hours() as f64 / span } else { 0.0 };
+            a.t + (b.t - a.t) * frac
+        } else {
+            steps[i].t
+        };
+        let st = &steps[i];
+        let _ = sqlx::query(
+            "INSERT INTO weather_hourly (loc_key, hour_ts, temp_c, cloud_pct, precip_mm, condition, updated_at) \
+             VALUES ($1,$2::timestamp,$3,$4,$5,$6,now()) \
+             ON CONFLICT (loc_key, hour_ts) DO UPDATE SET \
+               temp_c = EXCLUDED.temp_c, cloud_pct = EXCLUDED.cloud_pct, \
+               precip_mm = EXCLUDED.precip_mm, condition = EXCLUDED.condition, updated_at = now()",
+        )
+        .bind(loc_key_str)
+        .bind(cur.format("%Y-%m-%d %H:%M:%S").to_string())
+        .bind(crate::util::js_round(temp * 10.0) / 10.0)
+        .bind(crate::util::js_round(st.tcc))
+        .bind(st.tp)
+        .bind(st.cond)
+        .execute(&state.pool)
+        .await;
+        cur += chrono::Duration::hours(1);
+    }
+    let _ = sqlx::query("DELETE FROM weather_hourly WHERE loc_key = $1 AND hour_ts < (now() AT TIME ZONE 'Asia/Jakarta') - interval '1 day'")
+        .bind(loc_key_str)
+        .execute(&state.pool)
+        .await;
+    // Langkah BMKG hanya dari jam berjalan ke depan, jadi agregat harian hari ini
+    // bisa melewatkan suhu pagi. Gabung min/maks hari ini dari baris per jam yang sudah ada.
+    let _ = sqlx::query(
+        "UPDATE weather_days wd SET temp_min_c = h.hmn, temp_max_c = h.hmx FROM \
+         (SELECT min(temp_c) AS hmn, max(temp_c) AS hmx FROM weather_hourly \
+          WHERE loc_key = $1 AND hour_ts::date = $2::date) h \
+         WHERE wd.loc_key = $1 AND wd.day = $2 AND h.hmn IS NOT NULL",
+    )
+    .bind(loc_key_str)
+    .bind(&today_str)
+    .execute(&state.pool)
+    .await;
     true
 }
 

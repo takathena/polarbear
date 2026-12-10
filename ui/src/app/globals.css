@@ -53,8 +53,9 @@
 }
 
 /* ============================================================
-   PolarBear — glacier theme: basis slate kebiruan, aksen biru es
-   menyeluruh, amber khusus PV. Warna data (--solar/--battery/--grid) tetap.
+   PolarBear — glacier theme: basis slate kebiruan, aksen kedua
+   putih pucat (bukan biru, bukan putih terang), amber khusus PV.
+   Warna data (--solar/--battery/--grid) tetap.
    ============================================================ */
 :root {
   --radius: 0.875rem;
@@ -65,18 +66,18 @@
   --card-foreground: #0f2233;
   --popover: #ffffff;
   --popover-foreground: #0f2233;
-  --primary: #0284c7;
-  --primary-foreground: #ffffff;
+  --primary: #9a9a9a;
+  --primary-foreground: #0f2233;
   --secondary: #e8eff5;
   --secondary-foreground: #23405a;
   --muted: #e8eff5;
   --muted-foreground: #5b748a;
-  --accent: #e0f2fe;
-  --accent-foreground: #075985;
+  --accent: #dcdcdc;
+  --accent-foreground: #23405a;
   --destructive: #dc2626;
   --border: #d7e1ea;
   --input: #dde7ef;
-  --ring: #38bdf8;
+  --ring: #7d7d7d;
 
   --solar: #d97706;            /* PV — amber surya */
   --energy: #64748b;           /* beban — slate */
@@ -84,9 +85,9 @@
   --grid: #7c3aed;             /* impor grid — violet */
   --surface: rgb(255 255 255 / 0.72);
 
-  --ice: #7dd3fc;              /* biru es — streak & aksen */
-  --ice-strong: #0284c7;
-  --ice-deep: #0369a1;
+  --ice: #b0b0b0;              /* abu pucat — streak & aksen tema terang */
+  --ice-strong: #737373;
+  --ice-deep: #595959;
 
   --chart-1: #d97706;
   --chart-2: #64748b;
@@ -94,14 +95,21 @@
   --chart-4: #7c3aed;
   --chart-5: #dc2626;
 
+  /* Heatmap GitHub (light): empty + 4 level hijau kontribusi */
+  --heat-0: #ebedf0;
+  --heat-1: #9be9a8;
+  --heat-2: #40c463;
+  --heat-3: #30a14e;
+  --heat-4: #216e39;
+
   --sidebar: #f2f6f9;
   --sidebar-foreground: #1c354c;
-  --sidebar-primary: #0284c7;
-  --sidebar-primary-foreground: #ffffff;
+  --sidebar-primary: #9a9a9a;
+  --sidebar-primary-foreground: #0f2233;
   --sidebar-accent: #e8eff5;
   --sidebar-accent-foreground: #23405a;
   --sidebar-border: #d7e1ea;
-  --sidebar-ring: #38bdf8;
+  --sidebar-ring: #7d7d7d;
 }
 
 .dark {
@@ -111,8 +119,8 @@
   --card-foreground: #ececec;
   --popover: #1b1b1e;
   --popover-foreground: #ececec;
-  --primary: #38bdf8;
-  --primary-foreground: #10222e;
+  --primary: #dbd8d0;
+  --primary-foreground: #17181a;
   --secondary: #232326;
   --secondary-foreground: #e2e5e6;
   --muted: #1e1e21;
@@ -122,7 +130,7 @@
   --destructive: #f87171;
   --border: oklch(1 0 0 / 12%);
   --input: oklch(1 0 0 / 14%);
-  --ring: #38bdf8;
+  --ring: #c4c0b6;
 
   --solar: #fbbf24;
   --energy: #a8b0b5;
@@ -130,9 +138,9 @@
   --grid: #b3a1fc;
   --surface: rgb(27 27 30 / 0.6);
 
-  --ice: #7dd3fc;
-  --ice-strong: #38bdf8;
-  --ice-deep: #0284c7;
+  --ice: #dbd8d0;
+  --ice-strong: #cfccc3;
+  --ice-deep: #9d998f;
 
   --chart-1: #fbbf24;
   --chart-2: #a8b0b5;
@@ -140,14 +148,21 @@
   --chart-4: #b3a1fc;
   --chart-5: #fb7185;
 
+  /* Heatmap GitHub (dark) */
+  --heat-0: #161b22;
+  --heat-1: #0e4429;
+  --heat-2: #006d32;
+  --heat-3: #26a641;
+  --heat-4: #39d353;
+
   --sidebar: #0e0e10;
   --sidebar-foreground: #e2e5e6;
-  --sidebar-primary: #38bdf8;
-  --sidebar-primary-foreground: #10222e;
+  --sidebar-primary: #dbd8d0;
+  --sidebar-primary-foreground: #17181a;
   --sidebar-accent: #232326;
   --sidebar-accent-foreground: #e2e5e6;
   --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: #38bdf8;
+  --sidebar-ring: #c4c0b6;
 }
 
 @layer base {
@@ -259,6 +274,9 @@
 }
 
 /* ---------- animation ---------- */
+/* Bubble hover bawaan Plotly dimatikan total; semua tooltip diganti custom (plotly.tsx). */
+.hovertext { display: none !important; }
+
 .fade-up { animation: fadeUp 0.45s cubic-bezier(0.22, 1, 0.36, 1) both; }
 @keyframes fadeUp {
   from { opacity: 0; transform: translateY(10px); }
@@ -353,3 +371,48 @@ html, body { scroll-behavior: smooth; }
 .animate-streak-pop { animation: streak-pop 0.55s cubic-bezier(0.34, 1.56, 0.64, 1) both; }
 .animate-flame-wobble { animation: flame-wobble 2.2s ease-in-out infinite; transform-origin: 50% 85%; }
 .animate-confetti-fly { animation: confetti-fly 0.9s cubic-bezier(0.17, 0.67, 0.35, 1) forwards; }
+
+/* Lencana diraih: melayang lembut tanpa henti, delay per lencana diatur inline. */
+@keyframes badge-float {
+  0%, 100% { transform: translateY(0) scale(1); }
+  50% { transform: translateY(-3px) scale(1.04); }
+}
+.badge-float { animation: badge-float 2.6s ease-in-out infinite; }
+/* Ikon lencana bergerak sendiri-sendiri sesuai jenis gambarnya. Background lingkaran diam. */
+@keyframes bf-flame { 0%, 100% { transform: rotate(-4deg) scale(1); } 50% { transform: rotate(4deg) scale(1.09); } }
+@keyframes bf-flag { 0%, 100% { transform: rotate(-3deg) skewY(-2deg); } 50% { transform: rotate(3deg) skewY(2deg); } }
+@keyframes bf-rise { 0%, 100% { transform: translateY(2px) scale(1); } 50% { transform: translateY(-2px) scale(1.07); } }
+@keyframes bf-leaf { 0%, 100% { transform: rotate(-9deg) translateX(-1px); } 50% { transform: rotate(9deg) translateX(1px); } }
+@keyframes bf-coin { 0% { transform: rotateY(0deg); } 100% { transform: rotateY(360deg); } }
+@keyframes bf-sun { to { transform: rotate(360deg); } }
+/* opacity sengaja tidak dianimasikan: ikon terkunci (level 0) tetap redup 45% walau bergerak. */
+@keyframes bf-batt { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.08); } }
+@keyframes bf-zap { 0%, 100% { transform: scale(1); } 12% { transform: scale(1.16) rotate(-4deg); } 24% { transform: scale(0.95); } 36% { transform: scale(1.12) rotate(3deg); } 48% { transform: scale(1); } }
+@keyframes bf-target { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.13); } }
+@keyframes bf-wallet { 0%, 100% { transform: rotate(-5deg); } 50% { transform: rotate(5deg) scale(1.05); } }
+@keyframes bf-factory { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2px); } }
+.bf-flame { animation: bf-flame 2.2s ease-in-out infinite; transform-origin: 50% 85%; }
+.bf-flag { animation: bf-flag 2.4s ease-in-out infinite; transform-origin: 15% 50%; }
+.bf-rise { animation: bf-rise 2.6s ease-in-out infinite; }
+.bf-leaf { animation: bf-leaf 2.8s ease-in-out infinite; transform-origin: 50% 90%; }
+.bf-coin { animation: bf-coin 3s ease-in-out infinite; }
+.bf-sun { animation: bf-sun 9s linear infinite; }
+.bf-batt { animation: bf-batt 1.7s ease-in-out infinite; }
+.bf-zap { animation: bf-zap 2.1s ease-in-out infinite; transform-origin: 50% 60%; }
+.bf-target { animation: bf-target 1.8s ease-in-out infinite; }
+.bf-wallet { animation: bf-wallet 2.5s ease-in-out infinite; transform-origin: 50% 60%; }
+.bf-factory { animation: bf-factory 2.4s ease-in-out infinite; }
+@keyframes badge-pop { from { transform: scale(0.9); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+.badge-pop { animation: badge-pop 0.35s ease-out; }
+/* Titik status perangkat online: detak jantung dua kali per siklus. */
+@keyframes heartbeat-dot {
+  0%, 100% { transform: scale(1); }
+  14% { transform: scale(1.4); }
+  28% { transform: scale(1); }
+  42% { transform: scale(1.28); }
+  70% { transform: scale(1); }
+}
+.animate-heartbeat-dot { animation: heartbeat-dot 1.6s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .badge-float, .bf-flame, .bf-flag, .bf-rise, .bf-leaf, .bf-coin, .bf-sun, .bf-batt, .bf-zap, .bf-target, .bf-wallet, .bf-factory, .badge-pop, .animate-heartbeat-dot { animation: none !important; }
+}

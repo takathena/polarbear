@@ -495,7 +495,7 @@ function DeviceDetail({ device, lang, open, onOpenChange }: { device: DeviceRow;
                 <EnergyFlow
                   online={device.status === "online"}
                   pvW={live.pvW} loadW={live.loadW} battW={live.battW}
-                  soc={live.soc} gridW={Math.max(0, live.gridW)}
+                  soc={live.soc} gridW={Math.max(0, live.gridW)} lastSeenAt={device.lastSeenAt}
                 />
               </div>
 
@@ -636,7 +636,7 @@ function DeviceDetail({ device, lang, open, onOpenChange }: { device: DeviceRow;
 }
 
 // Ilustrasi inverter untuk panel kiri kartu device (pengganti foto produk).
-function InverterArt({ soc, online }: { soc: number; online: boolean }) {
+export function InverterArt({ soc, online }: { soc: number; online: boolean }) {
   const bars = Math.round(Math.min(100, Math.max(0, soc)) / 25);
   return (
     <svg viewBox="0 0 150 170" className="h-auto w-full" aria-hidden>
@@ -688,7 +688,6 @@ export function DevicesView({ lang }: { lang: Lang }) {
     <div className="space-y-4 fade-up">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <div className="eyebrow">{lang === "id" ? "Armada perangkat" : "Device fleet"}</div>
           <h2 className="mt-1 text-xl font-bold tracking-tight">
             {visible.length} {lang === "id" ? "perangkat" : "devices"}
           </h2>
@@ -696,22 +695,14 @@ export function DevicesView({ lang }: { lang: Lang }) {
             {online} {lang === "id" ? "online" : "online"} · {visible.length - online} {lang === "id" ? "offline" : "offline"}
           </p>
         </div>
-        <span className="inline-flex items-center gap-1.5">
-          <button
-            type="button" aria-pressed={statusFilter === "up"}
-            onClick={() => setStatusFilter((f) => (f === "up" ? null : "up"))}
-            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--solar)] ${statusFilter === "up" ? "border-emerald-400/70 bg-emerald-500/25 text-emerald-700 dark:text-emerald-300" : "border-emerald-500/25 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20"}`}
-          >
-            <Activity className="h-3.5 w-3.5" /> {online} up
-          </button>
-          <button
-            type="button" aria-pressed={statusFilter === "offline"}
-            onClick={() => setStatusFilter((f) => (f === "offline" ? null : "offline"))}
-            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--solar)] ${statusFilter === "offline" ? "border-border bg-muted text-foreground" : "border-border/60 bg-muted/40 text-muted-foreground hover:bg-muted/70 hover:text-foreground"}`}
-          >
-            {visible.length - online} offline
-          </button>
-        </span>
+        <Select value={statusFilter ?? "all"} onValueChange={(v) => setStatusFilter(v === "all" ? null : (v as "up" | "offline"))}>
+          <SelectTrigger className="h-9 w-48 rounded-full text-sm" aria-label={lang === "id" ? "Filter status" : "Status filter"}><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">{lang === "id" ? "Semua perangkat" : "All devices"}</SelectItem>
+            <SelectItem value="up">{online} up</SelectItem>
+            <SelectItem value="offline">{visible.length - online} offline</SelectItem>
+          </SelectContent>
+        </Select>
       </div>
 
       {shown.length === 0 ? (
@@ -721,16 +712,17 @@ export function DevicesView({ lang }: { lang: Lang }) {
             : (lang === "id" ? "Semua perangkat up, tidak ada yang offline." : "All devices are up, none offline.")}
         </div>
       ) : (
-      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {shown.map((d) => {
           const daysLeft = d.subscription ? (d.subscription.daysLeft ?? daysUntil(d.subscription.expiresAt)) : null;
           const expired = d.subscription?.status !== "active";
           const isOnline = d.status === "online";
+          const prof = profiles.find((p) => p.key === d.profileKey);
           return (
             <button key={d.id} onClick={() => setOpenId(d.id)} className="group block h-full w-full text-left">
-              <div className={`pb-card flex h-full overflow-hidden p-0 ${expired ? "opacity-90" : ""}`}>
+              <div className={`pb-card flex h-full min-h-[228px] overflow-hidden p-0 ${expired ? "opacity-90" : ""}`}>
                 <div
-                  className="relative w-[36%] shrink-0 overflow-hidden"
+                  className="relative aspect-[2/3] shrink-0 overflow-hidden"
                   style={{ background: d.imageUrl ? "#111111" : "radial-gradient(130% 130% at 25% 15%, #38bdf8 0%, #0369a1 48%, #082f49 100%)" }}
                 >
                   {d.imageUrl ? (
@@ -740,29 +732,54 @@ export function DevicesView({ lang }: { lang: Lang }) {
                     />
                   ) : (
                     <div className="flex h-full items-center justify-center p-3">
-                      <div className={`relative w-full max-w-[110px] ${isOnline ? "" : "opacity-60 saturate-50"}`}>
+                      <div className={`relative w-full max-w-[132px] ${isOnline ? "" : "opacity-60 saturate-50"}`}>
                         <InverterArt soc={d.latest?.soc ?? 0} online={isOnline} />
                       </div>
                     </div>
                   )}
-                  <span className="absolute right-2 top-2 z-10 inline-flex items-center gap-1.5 rounded-full border border-border/60 bg-background/85 px-2 py-0.5 text-[10px] font-medium backdrop-blur-sm">
-                    <span className={`h-1.5 w-1.5 rounded-full ${isOnline ? "bg-emerald-400" : "bg-muted-foreground/50"}`} />
-                    {isOnline ? t(lang, "online") : t(lang, "offline")}
-                  </span>
+                  <span
+                    role="img"
+                    aria-label={isOnline ? t(lang, "online") : t(lang, "offline")}
+                    title={isOnline ? t(lang, "online") : t(lang, "offline")}
+                    className={`absolute left-2.5 top-2.5 z-10 h-3 w-3 rounded-full ${isOnline ? "bg-emerald-400 animate-heartbeat-dot" : "bg-muted-foreground/60"}`}
+                  />
                 </div>
 
-                <div className="flex min-w-0 flex-1 flex-col justify-center gap-1.5 p-4">
-                  <div className="stat-num truncate text-sm font-semibold tracking-tight">
-                    {(() => { const prof = profiles.find((p) => p.key === d.profileKey); return prof ? [prof.vendor, prof.model].filter(Boolean).join(" ") : `Code #${d.serial ?? d.id.slice(0, 8).toUpperCase()}`; })()}
+                <div className="flex min-w-0 flex-1 flex-col p-5">
+                  <div className="my-auto flex flex-col gap-2">
+                    <div className="stat-num truncate text-base font-semibold tracking-tight" title={d.name}>{d.name}</div>
+                    <p className="flex items-center gap-2 text-[13px] text-muted-foreground">
+                      <Zap className="h-4 w-4 shrink-0" />
+                      <span className="truncate">{prof ? [prof.vendor, prof.model].filter(Boolean).join(" ") : `Code #${d.serial ?? d.id.slice(0, 8).toUpperCase()}`}</span>
+                    </p>
+                    <p className="flex items-center gap-2 text-[13px] text-muted-foreground">
+                      <User className="h-4 w-4 shrink-0" />
+                      <span className="truncate">{d.owner?.name ?? t(lang, "unassigned")}</span>
+                    </p>
+                    <p className="flex items-start gap-2 text-[13px] leading-snug text-muted-foreground">
+                      <MapPin className="mt-0.5 h-4 w-4 shrink-0" />
+                      <span className="line-clamp-2">{d.location ?? "-"}</span>
+                    </p>
                   </div>
-                  <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                    <User className="h-3.5 w-3.5 shrink-0" />
-                    <span className="truncate">{d.owner?.name ?? t(lang, "unassigned")}</span>
-                  </p>
-                  <p className="flex items-start gap-1.5 text-xs leading-snug text-muted-foreground">
-                    <MapPin className="mt-px h-3.5 w-3.5 shrink-0" />
-                    <span className="line-clamp-2">{d.location ?? "-"}</span>
-                  </p>
+                  {(() => {
+                    const lv = d.latest;
+                    const battIcon = lv && lv.battW < 0 ? <BatteryCharging className="h-4 w-4 shrink-0" /> : <BatteryMedium className="h-4 w-4 shrink-0" />;
+                    const items = [
+                      { icon: <Sun className="h-4 w-4 shrink-0" />, label: "PV", value: lv ? `${fmtW(lv.pvW)} W` : "-", center: false },
+                      { icon: <RadioTower className="h-4 w-4 shrink-0" />, label: t(lang, "grid"), value: lv ? `${fmtW(Math.max(0, lv.gridW))} W` : "-", center: true },
+                      { icon: <Home className="h-4 w-4 shrink-0" />, label: t(lang, "loadPower"), value: lv ? `${fmtW(lv.loadW)} W` : "-", center: false },
+                      { icon: battIcon, label: t(lang, "battery"), value: lv ? `${lv.battW < 0 ? "+" : lv.battW > 0 ? "−" : ""}${fmtW(Math.abs(lv.battW))} W` : "-", center: false },
+                      { icon: <Activity className="h-4 w-4 shrink-0" />, label: t(lang, "soc"), value: lv ? fmtPct(lv.soc) : "-", center: true },
+                      { icon: <Thermometer className="h-4 w-4 shrink-0" />, label: t(lang, "temp"), value: lv ? `${lv.tempC.toFixed(1)}°C` : "-", center: false },
+                    ];
+                    return (
+                      <div className={`mt-4 grid grid-cols-3 gap-x-2 gap-y-2 border-t border-border/60 pt-3 text-xs font-medium tabular-nums text-muted-foreground ${isOnline ? "" : "opacity-70"}`}>
+                        {items.map((it) => (
+                          <span key={it.label} className={`inline-flex items-center gap-1 ${it.center ? "justify-center" : "justify-start"}`} title={`${it.label}: ${it.value}`}>{it.icon}{it.value}</span>
+                        ))}
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
             </button>

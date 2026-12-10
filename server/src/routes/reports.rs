@@ -86,6 +86,27 @@ pub async fn get_reports(
     .fetch_all(&state.pool)
     .await?;
 
+    // Jumlah request (reading masuk) per hari, tanggal Asia/Jakarta — untuk heatmap langganan.
+    let req_start = chrono::DateTime::<Utc>::from_naive_utc_and_offset(
+        m_start.and_hms_opt(0, 0, 0).unwrap(),
+        Utc,
+    ) - Duration::hours(7);
+    let req_end = chrono::DateTime::<Utc>::from_naive_utc_and_offset(
+        m_end.and_hms_opt(0, 0, 0).unwrap(),
+        Utc,
+    ) - Duration::hours(7);
+    let req_rows: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT to_char((ts AT TIME ZONE 'Asia/Jakarta')::date, 'YYYY-MM-DD'), count(*) \
+         FROM readings WHERE device_id = $1 AND ts >= $2 AND ts < $3 GROUP BY 1",
+    )
+    .bind(&device_id)
+    .bind(req_start)
+    .bind(req_end)
+    .fetch_all(&state.pool)
+    .await?;
+    let req_map: std::collections::HashMap<String, i64> =
+        req_rows.into_iter().collect();
+
     let (p_start, p_end) = month_bounds(&prev_month_str(&month));
     let prev_rows: Vec<(f64, f64, f64, f64, f64, f64)> = sqlx::query_as(
         "SELECT pv_kwh, load_kwh, batt_charge_kwh, batt_discharge_kwh, grid_import_kwh, hemat_kwh \
@@ -146,6 +167,7 @@ pub async fn get_reports(
             "hematRp": js_round(d.5 * rate), "gridImportKwh": round2(d.4),
             "battChargeKwh": round2(d.2), "battDischargeKwh": round2(d.3),
             "weatherCondition": d.7, "cloudPct": d.8,
+            "requests": req_map.get(&d.6).copied().unwrap_or(0),
         })).collect::<Vec<_>>(),
         "weatherMix": weather_mix,
     })))

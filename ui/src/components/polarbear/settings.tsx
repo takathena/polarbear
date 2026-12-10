@@ -1,9 +1,9 @@
 "use client";
 // Settings view — tampilan, akun saya (tarif DR-26), Telegram pribadi (F-7),
 // lokasi cuaca per device (F-8), admin: threshold cuaca + URL server, rumus F10
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Palette, Languages, Coins, CloudSun, Zap, Bot, Server, SunMedium, MapPin, Send, Search, KeyRound } from "lucide-react";
+import { Palette, Languages, Coins, CloudSun, Zap, Bot, Server, SunMedium, MapPin, Send, Search, KeyRound, Link2, Info } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,6 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useStore } from "@/lib/store";
 import { t, type DictKey } from "@/lib/i18n";
 import { pbGet, pbPost, pbApiPatch, fmtRp, type Lang } from "@/lib/pb";
+import { IntegrationsView } from "@/components/polarbear/features";
 
 type GeoResult = { id: number; name: string; lat: number; lon: number; label: string };
 
@@ -55,6 +56,54 @@ export function SettingsView({ lang }: { lang: Lang }) {
   const [geoQ, setGeoQ] = useState("");
   const [geoResults, setGeoResults] = useState<GeoResult[]>([]);
   const [geoBusy, setGeoBusy] = useState(false);
+  // Pemilih titik peta (Leaflet CDN + tile OSM, tanpa dependensi build): klik → koordinat → /api/device-location.
+  const [mapOpen, setMapOpen] = useState(false);
+  const [mapPick, setMapPick] = useState<{ lat: number; lon: number; label: string } | null>(null);
+  const mapDivRef = useRef<HTMLDivElement | null>(null);
+  const mapInstRef = useRef<{ remove: () => void } | null>(null);
+  useEffect(() => {
+    if (!mapOpen) return;
+    let cancelled = false;
+    const centerDev = devices.find((d) => d.id === locDeviceId);
+    const cLat = centerDev?.lat ?? -2.5;
+    const cLon = centerDev?.lon ?? 118;
+    const init = () => {
+      const L = (window as unknown as { L: any }).L;
+      if (!L || !mapDivRef.current || cancelled) return;
+      mapInstRef.current?.remove();
+      const map = L.map(mapDivRef.current).setView([cLat, cLon], centerDev?.lat != null ? 12 : 5);
+      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+      }).addTo(map);
+      const marker = L.marker([cLat, cLon]).addTo(map);
+      map.on("click", async (e: { latlng: { lat: number; lng: number } }) => {
+        const { lat, lng } = e.latlng;
+        marker.setLatLng([lat, lng]);
+        setMapPick({ lat, lon: lng, label: `${lat.toFixed(4)}, ${lng.toFixed(4)}` });
+        try {
+          const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&accept-language=id`, { headers: { Accept: "application/json" } });
+          const j = await r.json();
+          const label = typeof j?.display_name === "string" ? j.display_name.split(", ").slice(0, 3).join(", ") : "";
+          if (!cancelled && label) setMapPick({ lat, lon: lng, label });
+        } catch { /* label koordinat tetap dipakai */ }
+      });
+      mapInstRef.current = map;
+      setTimeout(() => map.invalidateSize(), 60);
+    };
+    const Lany = (window as unknown as { L?: unknown }).L;
+    if (Lany) { init(); }
+    else {
+      const link = document.createElement("link");
+      link.rel = "stylesheet"; link.href = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css";
+      document.head.appendChild(link);
+      const sc = document.createElement("script");
+      sc.src = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js";
+      sc.onload = init;
+      document.head.appendChild(sc);
+    }
+    return () => { cancelled = true; mapInstRef.current?.remove(); mapInstRef.current = null; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mapOpen]);
 
   // admin
   const [thresholds, setThresholds] = useState({ clearMaxPct: 30, rainMinPct: 70 });
@@ -137,10 +186,39 @@ export function SettingsView({ lang }: { lang: Lang }) {
 
   const myDevices = devices.filter((d) => isOwner || d.owner?.id === session?.id);
 
+  const [activeChip, setActiveChip] = useState("set-tampilan");
+  useEffect(() => {
+    const obs = new IntersectionObserver((es) => { for (const e of es) if (e.isIntersecting) setActiveChip(e.target.id); }, { rootMargin: "-15% 0px -78% 0px" });
+    ["set-tampilan", "set-akun", "set-password", "set-telegram", "set-integrasi", "set-lokasi", "set-formula", "set-server", "set-about"].forEach((id) => { const el = document.getElementById(id); if (el) obs.observe(el); });
+    return () => obs.disconnect();
+  }, []);
+
+  const jump = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  const chips = [
+    { id: "set-tampilan", label: t(lang, "appearance"), icon: Palette },
+    { id: "set-akun", label: t(lang, "myAccount"), icon: Coins },
+    { id: "set-password", label: t(lang, "pwTitle"), icon: KeyRound },
+    { id: "set-telegram", label: t(lang, "telegramUserCfg"), icon: Bot },
+    { id: "set-integrasi", label: lang === "id" ? "Integrasi" : "Integrations", icon: Link2 },
+    { id: "set-lokasi", label: t(lang, "weatherLocTitle"), icon: MapPin },
+    { id: "set-formula", label: t(lang, "formulaSection"), icon: Zap },
+    ...(isOwner ? [{ id: "set-server", label: t(lang, "serverCfg"), icon: Server }] : []),
+    { id: "set-about", label: t(lang, "about"), icon: Info },
+  ];
+
   return (
-    <div className="space-y-4 max-w-3xl">
+    <div className="space-y-4">
+      <div className="sticky top-[var(--stick-offset,72px)] z-30 flex flex-wrap gap-1.5 rounded-2xl border border-border/60 bg-background/80 p-2 backdrop-blur-md">
+        {chips.map((c) => (
+          <button key={c.id} type="button" onClick={() => jump(c.id)} aria-current={activeChip === c.id ? "true" : undefined}
+            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ice-strong)] ${activeChip === c.id ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card text-muted-foreground hover:border-foreground/40 hover:text-foreground"}`}>
+            <c.icon className="h-3 w-3" />{c.label}
+          </button>
+        ))}
+      </div>
+      <div className="grid items-start gap-4 xl:grid-cols-2">
       {/* tampilan */}
-      <Card className="rounded-2xl">
+      <Card id="set-tampilan" className="rounded-2xl scroll-mt-[calc(var(--stick-offset,72px)+52px)]">
         <CardHeader className="pb-3"><CardTitle className="text-sm font-semibold flex items-center gap-2"><Palette className="h-4 w-4" />{t(lang, "appearance")}</CardTitle></CardHeader>
         <CardContent className="space-y-4">
           <div className="flex items-center justify-between">
@@ -169,7 +247,7 @@ export function SettingsView({ lang }: { lang: Lang }) {
       </Card>
 
       {/* akun saya — tarif (DR-26: client dapat mengubah) */}
-      <Card className="rounded-2xl">
+      <Card id="set-akun" className="rounded-2xl scroll-mt-[calc(var(--stick-offset,72px)+52px)]">
         <CardHeader className="pb-3">
           <CardTitle className="text-sm font-semibold flex items-center gap-2"><Coins className="h-4 w-4" />{t(lang, "myAccount")}</CardTitle>
         </CardHeader>
@@ -190,8 +268,10 @@ export function SettingsView({ lang }: { lang: Lang }) {
         </CardContent>
       </Card>
 
+      </div>
+      <div className="grid items-start gap-4 xl:grid-cols-2">
       {/* P1-12: ganti password mandiri */}
-      <Card className="rounded-2xl">
+      <Card id="set-password" className="rounded-2xl scroll-mt-[calc(var(--stick-offset,72px)+52px)]">
         <CardHeader className="pb-3">
           <CardTitle className="text-sm font-semibold flex items-center gap-2"><KeyRound className="h-4 w-4" />{t(lang, "pwTitle")}</CardTitle>
           <p className="text-xs text-muted-foreground">{t(lang, "pwSub")}</p>
@@ -216,7 +296,7 @@ export function SettingsView({ lang }: { lang: Lang }) {
       </Card>
 
       {/* Telegram pribadi (F-7) */}
-      <Card className="rounded-2xl">
+      <Card id="set-telegram" className="rounded-2xl scroll-mt-[calc(var(--stick-offset,72px)+52px)]">
         <CardHeader className="pb-3">
           <CardTitle className="text-sm font-semibold flex items-center gap-2"><Bot className="h-4 w-4" />{t(lang, "telegramUserCfg")}</CardTitle>
           <p className="text-xs text-muted-foreground">{t(lang, "telegramUserSub")}</p>
@@ -259,8 +339,14 @@ export function SettingsView({ lang }: { lang: Lang }) {
         </CardContent>
       </Card>
 
+      </div>
+      {/* API & Integrasi: Telegram link, Notifikasi Pintar, Share Link, API key, webhook (dulu section Integrasi sendiri) */}
+      <div id="set-integrasi" className="scroll-mt-[calc(var(--stick-offset,72px)+52px)]">
+        <IntegrationsView lang={lang} />
+      </div>
+
       {/* lokasi cuaca per device (F-8) */}
-      <Card className="rounded-2xl">
+      <Card id="set-lokasi" className="rounded-2xl scroll-mt-[calc(var(--stick-offset,72px)+52px)]">
         <CardHeader className="pb-3">
           <CardTitle className="text-sm font-semibold flex items-center gap-2"><MapPin className="h-4 w-4" />{t(lang, "weatherLocTitle")}</CardTitle>
           <p className="text-xs text-muted-foreground">{t(lang, "weatherLocSub")}</p>
@@ -279,6 +365,24 @@ export function SettingsView({ lang }: { lang: Lang }) {
               <Search className="h-3.5 w-3.5" />
             </Button>
           </div>
+          <div>
+            <Button size="sm" variant="outline" className="rounded-full h-9" onClick={() => setMapOpen((o) => !o)} aria-expanded={mapOpen}>
+              <MapPin className="h-3.5 w-3.5" />{t(lang, "mapPickBtn")}
+            </Button>
+          </div>
+          {mapOpen && (
+            <div className="space-y-2">
+              <div ref={mapDivRef} className="h-72 w-full overflow-hidden rounded-xl border border-border" role="application" aria-label={t(lang, "mapPickHint")} />
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+                  {mapPick ? `${mapPick.label} (${mapPick.lat.toFixed(4)}, ${mapPick.lon.toFixed(4)})` : t(lang, "mapPickHint")}
+                </span>
+                <Button size="sm" className="rounded-full h-9" disabled={!mapPick} onClick={() => { if (mapPick) void applyLoc({ id: 0, name: "", lat: mapPick.lat, lon: mapPick.lon, label: mapPick.label }); }}>
+                  {t(lang, "mapUsePoint")}
+                </Button>
+              </div>
+            </div>
+          )}
           {geoResults.length > 0 && (
             <div className="space-y-1.5">
               {geoResults.map((g) => (
@@ -293,8 +397,9 @@ export function SettingsView({ lang }: { lang: Lang }) {
         </CardContent>
       </Card>
 
+      <div className="grid items-start gap-4 xl:grid-cols-2">
       {/* formula F10 */}
-      <Card className="rounded-2xl">
+      <Card id="set-formula" className="rounded-2xl scroll-mt-[calc(var(--stick-offset,72px)+52px)]">
         <CardHeader className="pb-3"><CardTitle className="text-sm font-semibold flex items-center gap-2"><Zap className="h-4 w-4" />{t(lang, "formulaSection")}</CardTitle></CardHeader>
         <CardContent>
           <div className="rounded-xl bg-muted/50 p-3 text-sm font-mono">{t(lang, "methodFormula")}</div>
@@ -304,7 +409,7 @@ export function SettingsView({ lang }: { lang: Lang }) {
 
       {/* admin: server + threshold cuaca + telegram admin */}
       {isOwner && (
-        <Card className="rounded-2xl">
+        <Card id="set-server" className="rounded-2xl scroll-mt-[calc(var(--stick-offset,72px)+52px)]">
           <CardHeader className="pb-3"><CardTitle className="text-sm font-semibold flex items-center gap-2"><CloudSun className="h-4 w-4" />{t(lang, "serverCfg")} · Admin</CardTitle></CardHeader>
           <CardContent className="space-y-4">
             <div className="grid sm:grid-cols-2 gap-4">
@@ -344,7 +449,7 @@ export function SettingsView({ lang }: { lang: Lang }) {
       )}
 
       {/* about */}
-      <Card className="rounded-2xl">
+      <Card id="set-about" className="rounded-2xl scroll-mt-[calc(var(--stick-offset,72px)+52px)]">
         <CardHeader className="pb-3"><CardTitle className="text-sm font-semibold">{t(lang, "about")}</CardTitle></CardHeader>
         <CardContent>
           <p className="text-xs text-muted-foreground leading-relaxed">{t(lang, "aboutText")}</p>
@@ -356,6 +461,7 @@ export function SettingsView({ lang }: { lang: Lang }) {
           </div>
         </CardContent>
       </Card>
+      </div>
     </div>
   );
 }

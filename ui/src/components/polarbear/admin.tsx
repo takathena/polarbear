@@ -4,27 +4,28 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import {
-  Plus, KeyRound, Copy, Check, Send, RadioTower, UserPlus, ShieldCheck,
+  Plus, KeyRound, Copy, Check, RadioTower, UserPlus, ShieldCheck,
   Zap, RotateCcw, Ban, CircleCheck, Cpu, ArrowRight, RefreshCw, LayoutDashboard, Eye, EyeOff, History,
-  Wallet, TicketPercent, Megaphone, LifeBuoy,
+  Wallet, TicketPercent, Megaphone, LifeBuoy, Clock, MapPin, User,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import type { LucideIcon } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription,
 } from "@/components/ui/dialog";
-import { BusinessTab, CouponsTab, BroadcastTab, AssistTab, PlansTab } from "@/components/polarbear/admin-features";
+import { BusinessTab, CouponsTab, BroadcastTab, AssistTab, PlansTab, ProfilesTab } from "@/components/polarbear/admin-features";
 import { useStore } from "@/lib/store";
 import { t, type DictKey } from "@/lib/i18n";
 import {
   pbGet, pbPost, fmtRp, fmtDate, timeAgo, fmtDateTime,
   type DeviceRow, type Lang, type PlanRow,
 } from "@/lib/pb";
+import { InverterArt } from "@/components/polarbear/devices";
 
 type MetaUser = { id: string; name: string; email: string; role: string; isActive?: boolean; rateRpPerKwh: number };
 type Overview = {
@@ -458,7 +459,7 @@ function RenewDialog({ lang, device, open, onClose, onDone }: {
 
 // ---------------- device management ----------------
 function DeviceMgmt({ lang, users, reloadUsers }: { lang: Lang; users: MetaUser[]; reloadUsers: () => void }) {
-  const { devices, bumpRefresh, setDevices } = useStore();
+  const { devices, profiles, bumpRefresh, setDevices, setSelectedDeviceId, setView } = useStore();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [renewFor, setRenewFor] = useState<DeviceRow | null>(null);
 
@@ -480,78 +481,92 @@ function DeviceMgmt({ lang, users, reloadUsers }: { lang: Lang; users: MetaUser[
   };
 
   return (
-    <div className="space-y-3">
+    <div>
       {renewFor && (
         <RenewDialog lang={lang} device={renewFor} open={!!renewFor} onClose={() => setRenewFor(null)} onDone={reloadDevices} />
       )}
-      {devices.map((d) => {
-        const sub = d.subscription;
-        const expired = !sub || sub.status !== "active" || (new Date(sub.expiresAt).getTime() < Date.now());
-        const daysLeft = sub ? (sub.daysLeft ?? Math.ceil((new Date(sub.expiresAt).getTime() - Date.now()) / 86400000)) : null;
-        return (
-          <Card key={d.id} className="rounded-2xl">
-            <CardContent className="p-4 space-y-3">
-              <div className="flex flex-wrap items-center gap-2">
-                <RadioTower className="h-4 w-4" />
-                <span className="font-semibold text-sm">{d.name}</span>
-                <Badge variant="outline" className="rounded-full text-[10px]">{d.profileKey}</Badge>
-                {sub?.plan === "trial" && (
-                  <Badge className="rounded-full bg-solar/15 text-[10px] text-solar">TRIAL</Badge>
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        {devices.map((d) => {
+          const sub = d.subscription;
+          const expired = !sub || sub.status !== "active" || (new Date(sub.expiresAt).getTime() < Date.now());
+          const daysLeft = sub ? (sub.daysLeft ?? Math.ceil((new Date(sub.expiresAt).getTime() - Date.now()) / 86400000)) : null;
+          const prof = profiles.find((p) => p.key === d.profileKey);
+          const isOnline = d.status === "online";
+          const lv = d.latest;
+          return (
+            <div key={d.id} className="pb-card flex h-full min-h-[228px] cursor-pointer overflow-hidden p-0" onClick={(e) => { if ((e.target as HTMLElement).closest('button, [role="combobox"], [role="listbox"], [role="option"]')) return; setSelectedDeviceId(d.id); setView("dashboard"); }}>
+              <div
+                className="relative aspect-[2/3] w-36 shrink-0 overflow-hidden"
+                style={{ background: d.imageUrl ? "#111111" : "radial-gradient(130% 130% at 25% 15%, #38bdf8 0%, #0369a1 48%, #082f49 100%)" }}
+              >
+                {d.imageUrl ? (
+                  <img
+                    src={d.imageUrl} alt="" referrerPolicy="no-referrer"
+                    className="absolute inset-0 h-full w-full object-cover"
+                  />
+                ) : (
+                  <div className="flex h-full items-center justify-center p-3">
+                    <div className={`relative w-full max-w-[132px] ${isOnline ? "" : "opacity-60 saturate-50"}`}>
+                      <InverterArt soc={lv?.soc ?? 0} online={isOnline} />
+                    </div>
+                  </div>
                 )}
-                <span className={`inline-flex items-center gap-1.5 text-[10px] font-medium`}>
-                  <span className={`h-1.5 w-1.5 rounded-full ${d.status === "online" ? "bg-emerald-400" : "bg-muted-foreground/40"}`} />
-                  {d.lastSeenAt ? (d.status === "online" ? t(lang, "online") : t(lang, "offline")) : t(lang, "devicesNever")}
-                </span>
-                <span className="text-[10px] text-muted-foreground ml-auto">{d.lastSeenAt ? timeAgo(d.lastSeenAt) : "—"}</span>
+                <span
+                  role="img"
+                  aria-label={d.lastSeenAt ? (isOnline ? t(lang, "online") : t(lang, "offline")) : t(lang, "devicesNever")}
+                  title={d.lastSeenAt ? (isOnline ? t(lang, "online") : t(lang, "offline")) : t(lang, "devicesNever")}
+                  className={`absolute left-2.5 top-2.5 z-10 h-3 w-3 rounded-full ${isOnline ? "bg-emerald-400 animate-heartbeat-dot" : "bg-muted-foreground/60"}`}
+                />
               </div>
-              <div className="grid gap-2 md:grid-cols-4 text-xs">
-                <div className="rounded-lg bg-muted/50 px-2.5 py-1.5">
-                  <span className="text-muted-foreground">{t(lang, "owner")}: </span>
+              <div className="flex min-w-0 flex-1 flex-col p-4">
+                <div className="flex items-start gap-2">
+                  <div className="stat-num min-w-0 flex-1 truncate text-base font-semibold tracking-tight" title={d.name}>{d.name}</div>
+                  {sub?.plan === "trial" && (
+                    <Badge className="shrink-0 rounded-full bg-solar/15 text-[10px] text-solar">TRIAL</Badge>
+                  )}
+                </div>
+                <p className="mt-1.5 flex items-center gap-2 text-[13px] text-muted-foreground">
+                  <Zap className="h-4 w-4 shrink-0" />
+                  <span className="truncate">{prof ? [prof.vendor, prof.model].filter(Boolean).join(" ") : `Code #${d.serial ?? d.id.slice(0, 8).toUpperCase()}`}</span>
+                </p>
+                <p className="mt-0.5 flex items-start gap-2 text-[13px] text-muted-foreground">
+                  <MapPin className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span className="line-clamp-1">{d.location ?? "-"}</span>
+                </p>
+                <div className="mt-2 flex items-center gap-2">
+                  <User className="h-4 w-4 shrink-0 text-muted-foreground" />
                   <Select value={d.owner?.id ?? "none"} onValueChange={(v) => act({ action: "assign-device", deviceId: d.id, ownerUserId: v === "none" ? null : v })}>
-                    <SelectTrigger className="h-6 rounded-full text-[11px] border-0 bg-transparent px-1"><SelectValue /></SelectTrigger>
+                    <SelectTrigger className="h-7 w-44 rounded-full text-xs"><SelectValue /></SelectTrigger>
                     <SelectContent>
                       <SelectItem value="none">{t(lang, "none")}</SelectItem>
                       {users.map((u) => <SelectItem key={u.id} value={u.id}>{u.name}</SelectItem>)}
                     </SelectContent>
                   </Select>
                 </div>
-                <div className="rounded-lg bg-muted/50 px-2.5 py-1.5">
+                <p className="mt-1.5 flex items-center gap-2 text-[13px]">
+                  <Clock className="h-4 w-4 shrink-0 text-muted-foreground" />
                   {sub ? (
-                    <>
-                      <span className="text-muted-foreground">{t(lang, "expires")}: </span>
-                      <span className={`font-medium ${expired ? "text-destructive" : ""}`}>{fmtDate(sub.expiresAt)}</span>
-                      <span className="text-muted-foreground"> · {daysLeft != null && daysLeft >= 0 ? `${daysLeft}d` : t(lang, "expired")}</span>
-                    </>
+                    <span className="min-w-0 truncate"><span className="text-muted-foreground">{t(lang, "expires")}:</span> <span className={`font-medium ${expired ? "text-destructive" : ""}`}>{fmtDate(sub.expiresAt)}</span> <span className="text-muted-foreground">· {daysLeft != null && daysLeft >= 0 ? `${daysLeft}d` : t(lang, "expired")}</span></span>
                   ) : <span className="text-muted-foreground">{t(lang, "noSubscription")}</span>}
-                </div>
-                <div className="rounded-lg bg-muted/50 px-2.5 py-1.5">
-                  {d.latest ? <>PV {Math.round(d.latest.pvW)}W · SOC {Math.round(d.latest.soc)}%</> : <span className="text-muted-foreground">—</span>}
-                </div>
-                <div className="rounded-lg bg-muted/50 px-2.5 py-1.5 font-mono text-[11px] flex items-center justify-between gap-1">
-                  <span>{d.tokenMask}</span>
+                </p>
+                <div className="mt-auto grid grid-cols-3 gap-1.5 pt-3">
+                  <Button size="sm" variant="outline" className="h-8 w-full rounded-full px-0" disabled={busyId === d.id} onClick={() => setRenewFor(d)} aria-label={t(lang, "extendSub")} title={t(lang, "extendSub")}>
+                    <RefreshCw className="h-3.5 w-3.5" />
+                  </Button>
+                  <Button size="sm" variant="outline" className="h-8 w-full rounded-full px-0" disabled={busyId === d.id || !expired}
+                    onClick={() => act({ action: "restore-subscription", deviceId: d.id }, t(lang, "restoreSub"))} aria-label={t(lang, "restoreSub")} title={t(lang, "restoreSub")}>
+                    <RotateCcw className="h-3.5 w-3.5" />
+                  </Button>
+                  <Button size="sm" variant="outline" className="h-8 w-full rounded-full px-0" disabled={busyId === d.id}
+                    onClick={() => act({ action: "revoke-subscription", deviceId: d.id }, t(lang, "revokeSub"))} aria-label={t(lang, "revokeSub")} title={t(lang, "revokeSub")}>
+                    <Ban className="h-3.5 w-3.5" />
+                  </Button>
                 </div>
               </div>
-              <div className="flex flex-wrap gap-2">
-                <Button size="sm" variant="outline" className="rounded-full text-xs" disabled={busyId === d.id} onClick={() => setRenewFor(d)}>
-                  <RefreshCw className="h-3 w-3 mr-1" />{t(lang, "extendSub")}
-                </Button>
-                <Button size="sm" variant="outline" className="rounded-full text-xs" disabled={busyId === d.id || expired}
-                  onClick={() => act({ action: "simulate-expire", deviceId: d.id }, t(lang, "expireSim"))}>
-                  <Ban className="h-3 w-3 mr-1 text-destructive" />{t(lang, "expireSim")}
-                </Button>
-                <Button size="sm" variant="outline" className="rounded-full text-xs" disabled={busyId === d.id || !expired}
-                  onClick={() => act({ action: "restore-subscription", deviceId: d.id }, t(lang, "restoreSub"))}>
-                  <RotateCcw className="h-3 w-3 mr-1" />{t(lang, "restoreSub")}
-                </Button>
-                <Button size="sm" variant="outline" className="rounded-full text-xs" disabled={busyId === d.id}
-                  onClick={() => act({ action: "revoke-subscription", deviceId: d.id }, t(lang, "revokeSub"))}>
-                  <Ban className="h-3 w-3 mr-1" />{t(lang, "revokeSub")}
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
-        );
-      })}
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }
@@ -740,8 +755,8 @@ function AuditTab({ lang }: { lang: Lang }) {
 }
 
 // ---------------- overview ----------------
-function OverviewTab({ lang, overview }: { lang: Lang; overview: Overview | null }) {
-  const { setView } = useStore();
+function OverviewTab({ lang, overview, users }: { lang: Lang; overview: Overview | null; users: MetaUser[] }) {
+  const { setView, devices } = useStore();
   if (!overview) {
     return (
       <div className="grid gap-3 md:grid-cols-4">
@@ -749,11 +764,14 @@ function OverviewTab({ lang, overview }: { lang: Lang; overview: Overview | null
       </div>
     );
   }
-  const cards: { k: string; v: number }[] = [
-    { k: "tabUsers", v: overview.counts.users },
-    { k: "navDevices", v: overview.counts.devices },
-    { k: "active", v: overview.counts.activeSubs },
-    { k: "expired", v: overview.counts.expiredSubs },
+  const clientCount = users.filter((u) => u.role !== "admin").length;
+  const adminCount = users.filter((u) => u.role === "admin").length;
+  const onlineCount = devices.filter((d) => d.status === "online").length;
+  const cards: { k: string; v: number; to: string; tone: string; caption: string }[] = [
+    { k: "tabUsers", v: overview.counts.users, to: "admin-users", tone: "#38bdf8", caption: `${clientCount} client · ${adminCount} admin` },
+    { k: "navDevices", v: overview.counts.devices, to: "admin-devices", tone: "#facc15", caption: `${onlineCount} online` },
+    { k: "active", v: overview.counts.activeSubs, to: "admin-plans", tone: "#22c55e", caption: `${overview.counts.expiredSubs} ${t(lang, "expired")}` },
+    { k: "expired", v: overview.counts.expiredSubs, to: "admin-plans", tone: "#f87171", caption: `${overview.expiring.length} ${lang === "id" ? "mendekati batas" : "expiring soon"}` },
   ];
   return (
     <div className="space-y-3">
@@ -782,75 +800,32 @@ function OverviewTab({ lang, overview }: { lang: Lang; overview: Overview | null
       )}
       <div className="grid gap-3 md:grid-cols-4">
         {cards.map((c) => (
-          <Card key={c.k} className="rounded-2xl">
-            <CardContent className="p-4">
-              <div className="text-[11px] text-muted-foreground">{t(lang, c.k as DictKey)}</div>
-              <div className="text-2xl font-semibold tabular-nums mt-1">{c.v}</div>
-            </CardContent>
-          </Card>
+          <div key={c.k} className="pb-card cursor-pointer p-5 transition hover:border-foreground/40" style={{ borderRadius: 24 }} onClick={() => document.getElementById(c.to)?.scrollIntoView({ behavior: "smooth", block: "start" })}>
+            <div className="flex items-center gap-1.5 text-[13px] font-semibold leading-none text-muted-foreground">
+              <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: c.tone }} />{t(lang, c.k as DictKey)}
+            </div>
+            <div className="stat-num mt-3 text-[40px] font-bold leading-none tracking-tight" style={{ color: c.tone }}>{c.v}</div>
+            <div className="mt-2.5 text-[13px] text-muted-foreground">{c.caption}</div>
+          </div>
         ))}
       </div>
     </div>
   );
 }
 
-// ---------------- ESP32 simulator (server-side, token tidak lewat browser) ----------------
-function Simulator({ lang }: { lang: Lang }) {
-  const { devices, bumpRefresh } = useStore();
-  const [devId, setDevId] = useState(devices[0]?.id ?? "");
-  const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<string>("");
-  const dev = devices.find((d) => d.id === devId);
-
-  const send = async () => {
-    if (!dev) return;
-    setBusy(true); setResult("");
-    try {
-      const r = await pbPost<{ status: number }>("/api/admin", { action: "simulate-ingest", deviceId: dev.id });
-      setResult(`${r.status}`);
-      if (r.status === 200) toast.success(t(lang, "simSent"));
-      else if (r.status === 402) toast.error(t(lang, "simBlocked402"));
-      else toast.error(`${r.status}`);
-      bumpRefresh();
-    } catch { toast.error("Network error"); }
-    setBusy(false);
-  };
-
+// ---------------- Admin view: satu tampilan semua panel, tanpa klik tab satu-satu ----------------
+function AdminSection({ id, icon: Icon, title, children }: { id: string; icon: LucideIcon; title: string; children: React.ReactNode }) {
   return (
-    <Card className="rounded-2xl">
-      <CardHeader className="pb-3">
-        <CardTitle className="text-sm font-semibold flex items-center gap-2"><Cpu className="h-4 w-4" />{t(lang, "simTitle")}</CardTitle>
-        <p className="text-xs text-muted-foreground">{t(lang, "simSub")} {t(lang, "simServerNote")}</p>
-      </CardHeader>
-      <CardContent className="space-y-3">
-        <div className="flex flex-wrap items-center gap-3">
-          <Select value={devId} onValueChange={setDevId}>
-            <SelectTrigger className="h-9 rounded-full w-56"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              {devices.map((d) => <SelectItem key={d.id} value={d.id}>{d.name}</SelectItem>)}
-            </SelectContent>
-          </Select>
-          <Button className="rounded-full" onClick={send} disabled={busy || !devId}>
-            <Send className="h-3.5 w-3.5 mr-1.5" />{busy ? "..." : t(lang, "simSend")}
-          </Button>
-          {result && (
-            <Badge variant="outline" className={`rounded-full font-mono text-[11px] ${result === "200" ? "" : "text-destructive"}`}>
-              HTTP {result}
-            </Badge>
-          )}
-        </div>
-        <div className="rounded-xl bg-muted/50 p-3 font-mono text-[11px] leading-relaxed overflow-x-auto">
-          <div className="text-muted-foreground"># main.py (MicroPython) — polling input tiap 3s, holding tiap 20 siklus</div>
-          <div>POST /api/ingest</div>
-          <div>X-Device-Token: {dev?.tokenMask ?? "pb_•••…"}</div>
-          <div className="text-muted-foreground"># 402 → kosongkan offline buffer + backoff ±1 jam</div>
-        </div>
-      </CardContent>
-    </Card>
+    <section id={id} className="scroll-mt-[calc(var(--stick-offset,72px)+52px)]">
+      <div className="mb-2 flex items-center gap-2">
+        <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-primary/10 text-primary"><Icon className="h-4 w-4" /></span>
+        <h3 className="text-sm font-semibold">{title}</h3>
+      </div>
+      {children}
+    </section>
   );
 }
 
-// ---------------- Admin view ----------------
 export function AdminView({ lang }: { lang: Lang }) {
   const [users, setUsers] = useState<MetaUser[]>([]);
   const [serverUrl, setServerUrl] = useState("");
@@ -860,6 +835,7 @@ export function AdminView({ lang }: { lang: Lang }) {
     pbGet<{ users: MetaUser[]; appSettings: Record<string, string> }>("/api/meta").then((m) => {
       setUsers(m.users ?? []);
       if (m.appSettings.server_url) setServerUrl(m.appSettings.server_url);
+      loadOverview();
     }).catch(() => {});
   };
   const loadOverview = () => {
@@ -867,34 +843,73 @@ export function AdminView({ lang }: { lang: Lang }) {
   };
   useEffect(() => { loadUsers(); loadOverview(); }, []);
 
+  const [activeChip, setActiveChip] = useState("admin-overview");
+  useEffect(() => {
+    const obs = new IntersectionObserver((es) => { for (const e of es) if (e.isIntersecting) setActiveChip(e.target.id); }, { rootMargin: "-15% 0px -78% 0px" });
+    ["admin-overview", "admin-onboard", "admin-devices", "admin-profiles", "admin-users", "admin-biz", "admin-plans", "admin-coupons", "admin-broadcast", "admin-assist", "admin-audit"].forEach((id) => { const el = document.getElementById(id); if (el) obs.observe(el); });
+    return () => obs.disconnect();
+  }, []);
+
+  const jump = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  const chips: { id: string; label: string; icon: LucideIcon }[] = [
+    { id: "admin-overview", label: t(lang, "tabOverview"), icon: LayoutDashboard },
+    { id: "admin-onboard", label: t(lang, "tabOnboard"), icon: Plus },
+    { id: "admin-devices", label: t(lang, "tabDevices"), icon: RadioTower },
+    { id: "admin-profiles", label: lang === "id" ? "Profil & Register" : "Profiles & Registers", icon: Cpu },
+    { id: "admin-users", label: t(lang, "tabUsers"), icon: UserPlus },
+    { id: "admin-biz", label: t(lang, "bizTitle"), icon: Wallet },
+    { id: "admin-plans", label: lang === "id" ? "Paket & Harga" : "Plans & Pricing", icon: Wallet },
+    { id: "admin-coupons", label: lang === "id" ? "Kupon" : "Coupons", icon: TicketPercent },
+    { id: "admin-broadcast", label: "Broadcast", icon: Megaphone },
+    { id: "admin-assist", label: lang === "id" ? "Bantuan User" : "User Assist", icon: LifeBuoy },
+    { id: "admin-audit", label: t(lang, "tabAudit"), icon: History },
+  ];
+
   return (
-    <div className="space-y-4">
-      <Tabs defaultValue="overview" className="space-y-4">
-        <TabsList className="rounded-full bg-muted/50 h-9 flex-wrap">
-          <TabsTrigger value="overview" className="rounded-full text-xs"><LayoutDashboard className="h-3 w-3 mr-1" />{t(lang, "tabOverview")}</TabsTrigger>
-          <TabsTrigger value="onboard" className="rounded-full text-xs"><Plus className="h-3 w-3 mr-1" />{t(lang, "tabOnboard")}</TabsTrigger>
-          <TabsTrigger value="devices" className="rounded-full text-xs">{t(lang, "tabDevices")}</TabsTrigger>
-          <TabsTrigger value="users" className="rounded-full text-xs">{t(lang, "tabUsers")}</TabsTrigger>
-          <TabsTrigger value="audit" className="rounded-full text-xs"><History className="h-3 w-3 mr-1" />{t(lang, "tabAudit")}</TabsTrigger>
-          <TabsTrigger value="biz" className="rounded-full text-xs"><Wallet className="h-3 w-3 mr-1" />{t(lang, "bizTitle")}</TabsTrigger>
-          <TabsTrigger value="plans" className="rounded-full text-xs"><Wallet className="h-3 w-3 mr-1" />{lang === "id" ? "Paket & Harga" : "Plans & Pricing"}</TabsTrigger>
-          <TabsTrigger value="coupons" className="rounded-full text-xs"><TicketPercent className="h-3 w-3 mr-1" />{lang === "id" ? "Kupon" : "Coupons"}</TabsTrigger>
-          <TabsTrigger value="broadcast" className="rounded-full text-xs"><Megaphone className="h-3 w-3 mr-1" />{lang === "id" ? "Broadcast" : "Broadcast"}</TabsTrigger>
-          <TabsTrigger value="assist" className="rounded-full text-xs"><LifeBuoy className="h-3 w-3 mr-1" />{lang === "id" ? "Bantuan User" : "User Assist"}</TabsTrigger>
-          <TabsTrigger value="sim" className="rounded-full text-xs">{t(lang, "tabSim")}</TabsTrigger>
-        </TabsList>
-        <TabsContent value="overview"><OverviewTab lang={lang} overview={overview} /></TabsContent>
-        <TabsContent value="onboard"><OnboardWizard lang={lang} users={users} serverUrl={serverUrl} reloadUsers={loadUsers} /></TabsContent>
-        <TabsContent value="devices"><DeviceMgmt lang={lang} users={users} reloadUsers={loadUsers} /></TabsContent>
-        <TabsContent value="users"><UsersTab lang={lang} users={users} reloadUsers={loadUsers} /></TabsContent>
-        <TabsContent value="audit"><AuditTab lang={lang} /></TabsContent>
-        <TabsContent value="biz"><BusinessTab lang={lang} /></TabsContent>
-        <TabsContent value="plans"><PlansTab lang={lang} /></TabsContent>
-        <TabsContent value="coupons"><CouponsTab lang={lang} /></TabsContent>
-        <TabsContent value="broadcast"><BroadcastTab lang={lang} /></TabsContent>
-        <TabsContent value="assist"><AssistTab lang={lang} /></TabsContent>
-        <TabsContent value="sim"><Simulator lang={lang} /></TabsContent>
-      </Tabs>
+    <div className="space-y-5">
+      <div className="sticky top-[var(--stick-offset,72px)] z-30 flex flex-wrap gap-1.5 rounded-2xl border border-border/60 bg-background/80 p-2 backdrop-blur-md">
+        {chips.map((c) => (
+          <button key={c.id} type="button" onClick={() => jump(c.id)} aria-current={activeChip === c.id ? "true" : undefined}
+            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ice-strong)] ${activeChip === c.id ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card text-muted-foreground hover:border-foreground/40 hover:text-foreground"}`}>
+            <c.icon className="h-3 w-3" />{c.label}
+          </button>
+        ))}
+      </div>
+      <AdminSection id="admin-overview" icon={LayoutDashboard} title={t(lang, "tabOverview")}>
+        <OverviewTab lang={lang} overview={overview} users={users} />
+      </AdminSection>
+      <AdminSection id="admin-onboard" icon={Plus} title={t(lang, "tabOnboard")}>
+        <OnboardWizard lang={lang} users={users} serverUrl={serverUrl} reloadUsers={loadUsers} />
+      </AdminSection>
+      <AdminSection id="admin-devices" icon={RadioTower} title={t(lang, "tabDevices")}>
+        <DeviceMgmt lang={lang} users={users} reloadUsers={loadUsers} />
+      </AdminSection>
+      <AdminSection id="admin-profiles" icon={Cpu} title={lang === "id" ? "Profil & Peta Register" : "Profiles & Register Maps"}>
+        <ProfilesTab lang={lang} />
+      </AdminSection>
+      <AdminSection id="admin-users" icon={UserPlus} title={t(lang, "tabUsers")}>
+        <UsersTab lang={lang} users={users} reloadUsers={loadUsers} />
+      </AdminSection>
+      <AdminSection id="admin-biz" icon={Wallet} title={t(lang, "bizTitle")}>
+        <BusinessTab lang={lang} />
+      </AdminSection>
+      <div className="grid items-start gap-5 xl:grid-cols-2">
+        <AdminSection id="admin-plans" icon={Wallet} title={lang === "id" ? "Paket & Harga" : "Plans & Pricing"}>
+          <PlansTab lang={lang} />
+        </AdminSection>
+        <AdminSection id="admin-coupons" icon={TicketPercent} title={lang === "id" ? "Kupon" : "Coupons"}>
+          <CouponsTab lang={lang} />
+        </AdminSection>
+      </div>
+      <AdminSection id="admin-broadcast" icon={Megaphone} title="Broadcast">
+        <BroadcastTab lang={lang} />
+      </AdminSection>
+      <AdminSection id="admin-assist" icon={LifeBuoy} title={lang === "id" ? "Bantuan User" : "User Assist"}>
+        <AssistTab lang={lang} />
+      </AdminSection>
+      <AdminSection id="admin-audit" icon={History} title={t(lang, "tabAudit")}>
+        <AuditTab lang={lang} />
+      </AdminSection>
     </div>
   );
 }

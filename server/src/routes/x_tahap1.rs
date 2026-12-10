@@ -170,6 +170,48 @@ pub async fn admin_stats(
         .map(|(mon, total)| json!({ "month": mon.clone(), "total": round2(*total) }))
         .collect();
 
+    // Pendaftaran client baru per hari bulan ini (WIB) untuk diagram Dashboard Bisnis.
+    let registrations: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT to_char(m.mon, 'YYYY-MM-DD'), COUNT(u.id) \
+         FROM generate_series($1::date, $2::date, INTERVAL '1 day') m(mon) \
+         LEFT JOIN users u ON u.role = 'client' \
+           AND u.created_at >= (m.mon::timestamp AT TIME ZONE 'Asia/Jakarta') \
+           AND u.created_at < ((m.mon + INTERVAL '1 day')::timestamp AT TIME ZONE 'Asia/Jakarta') \
+         GROUP BY m.mon ORDER BY m.mon",
+    )
+    .bind(first_this)
+    .bind(today)
+    .fetch_all(&state.pool)
+    .await?;
+
+    // Perangkat baru per hari bulan ini (WIB), seri kedua diagram pendaftaran.
+    let device_registrations: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT to_char(m.mon, 'YYYY-MM-DD'), COUNT(d.id) \
+         FROM generate_series($1::date, $2::date, INTERVAL '1 day') m(mon) \
+         LEFT JOIN devices d ON \
+           d.created_at >= (m.mon::timestamp AT TIME ZONE 'Asia/Jakarta') \
+           AND d.created_at < ((m.mon + INTERVAL '1 day')::timestamp AT TIME ZONE 'Asia/Jakarta') \
+         GROUP BY m.mon ORDER BY m.mon",
+    )
+    .bind(first_this)
+    .bind(today)
+    .fetch_all(&state.pool)
+    .await?;
+
+    let payments_this_month_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(1) FROM payments WHERE paid_at >= date_trunc('month', now())",
+    )
+    .fetch_one(&state.pool)
+    .await?;
+
+    let recent_payments: Vec<(String, chrono::DateTime<Utc>, f64, String, String, String)> = sqlx::query_as(
+        "SELECT p.id, p.paid_at, p.amount_rp, p.method, COALESCE(p.plan,''), COALESCE(d.name,'—') \
+         FROM payments p LEFT JOIN devices d ON d.id = p.device_id \
+         ORDER BY p.paid_at DESC LIMIT 10",
+    )
+    .fetch_all(&state.pool)
+    .await?;
+
     let growth = if mrr_prev > 0.0 {
         Some(round2((mrr_now - mrr_prev) / mrr_prev * 100.0))
     } else {
@@ -190,6 +232,13 @@ pub async fn admin_stats(
             "priceRp": s.5,
         })).collect::<Vec<_>>(),
         "revenue12": revenue12,
+        "paymentsThisMonthCount": payments_this_month_count,
+        "registrationsThisMonth": registrations.iter().map(|(d, c)| json!({ "day": d, "count": c })).collect::<Vec<_>>(),
+        "deviceRegistrationsThisMonth": device_registrations.iter().map(|(d, c)| json!({ "day": d, "count": c })).collect::<Vec<_>>(),
+        "recentPayments": recent_payments.iter().map(|p| json!({
+            "id": p.0, "paidAt": iso(p.1), "amountRp": round2(p.2),
+            "method": p.3, "plan": p.4, "deviceName": p.5,
+        })).collect::<Vec<_>>(),
     })))
 }
 

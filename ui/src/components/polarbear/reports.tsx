@@ -20,7 +20,7 @@ type ReportData = {
     pvKwh: number; loadKwh: number; battChargeKwh: number; battDischargeKwh: number;
     gridImportKwh: number; hematKwh: number; hematRp: number;
   };
-  daily: { day: string; pvKwh: number; loadKwh: number; hematKwh: number; hematRp: number; gridImportKwh: number; battChargeKwh: number; battDischargeKwh: number; weatherCondition: string; cloudPct: number }[];
+  daily: { day: string; pvKwh: number; loadKwh: number; hematKwh: number; hematRp: number; gridImportKwh: number; battChargeKwh: number; battDischargeKwh: number; weatherCondition: string; cloudPct: number; requests?: number }[];
   weatherMix: { condition: string; days: number }[];
 };
 
@@ -66,7 +66,7 @@ export function ReportsView({ lang }: { lang: Lang }) {
     return (
       <Card className="rounded-2xl">
         <CardContent className="p-10 text-center text-sm text-muted-foreground">
-          {lang === "id" ? "Pilih perangkat terlebih dahulu di bilah atas." : "Select a device in the top bar first."}
+          {lang === "id" ? "Pilih perangkat terlebih dahulu di sidebar." : "Select a device in the sidebar first."}
         </CardContent>
       </Card>
     );
@@ -125,9 +125,9 @@ export function ReportsView({ lang }: { lang: Lang }) {
             <div className="pb-card overflow-hidden p-4 md:p-5 lg:col-span-2">
               <div className="eyebrow flex items-center gap-1.5"><Sparkles className="h-3 w-3" />{lang === "id" ? "Ringkasan bulan" : "Monthly summary"}</div>
               <div className="mt-1.5 flex flex-wrap items-baseline gap-x-2 gap-y-1">
-                <span className="stat-num text-4xl font-bold tracking-tight text-energy">{fmtKwh2(T.hematKwh)}</span>
+                <span className="stat-num text-4xl font-bold tracking-tight text-[var(--ice-strong)]">{fmtKwh2(T.hematKwh)}</span>
                 <span className="text-base font-medium text-muted-foreground">kWh {lang === "id" ? "dihemat" : "saved"}</span>
-                <span className="rounded-full px-2.5 py-1 text-lg font-semibold text-emerald-600 dark:text-emerald-400">≈ {fmtRp(T.hematRp)}</span>
+                <span className="rounded-full px-2.5 py-1 text-[22px] font-semibold text-emerald-600 dark:text-emerald-400">≈ {fmtRp(T.hematRp)}</span>
               </div>
               <p className="mt-1 max-w-md text-[11px] text-muted-foreground">
                 {lang === "id"
@@ -137,13 +137,13 @@ export function ReportsView({ lang }: { lang: Lang }) {
             </div>
             <div className="pb-card flex flex-col justify-center p-4 md:p-5">
               <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground"><Gauge className="h-3.5 w-3.5" />{lang === "id" ? "Kemandirian" : "Independence"}</div>
-              <div className="stat-num mt-2 text-3xl font-bold leading-none text-energy">{selfSufficiency.toFixed(0)}%</div>
+              <div className="stat-num mt-2 text-3xl font-bold leading-none text-[var(--ice-strong)]">{selfSufficiency.toFixed(0)}%</div>
               <div className="mt-2 text-[11px] text-muted-foreground">PLN {fmtKwh(T.gridImportKwh)} kWh</div>
               <div className="mt-3"><Meter pct={selfSufficiency} color="var(--energy)" height={6} /></div>
             </div>
             <div className="pb-card flex flex-col justify-center p-4 md:p-5">
               <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground"><Leaf className="h-3.5 w-3.5" />{lang === "id" ? "Energi bersih" : "Clean energy"}</div>
-              <div className="stat-num mt-2 flex items-baseline gap-1.5 text-3xl font-bold leading-none" style={{ color: "var(--solar)" }}>{fmtKwh(T.pvKwh)}<span className="text-xs font-normal text-muted-foreground">kWh</span></div>
+              <div className="stat-num mt-2 flex items-baseline gap-1.5 text-3xl font-bold leading-none text-[var(--ice-strong)]">{fmtKwh(T.pvKwh)}<span className="text-xs font-normal text-muted-foreground">kWh</span></div>
               <div className="mt-2 text-[11px] text-muted-foreground">{lang === "id" ? "Total PV bulan ini" : "Total PV this month"}</div>
             </div>
           </div>
@@ -155,12 +155,12 @@ export function ReportsView({ lang }: { lang: Lang }) {
                 <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
                   <span style={{ color: r.tone }}>{r.icon}</span>{r.label}
                 </div>
-                <div className="stat-num mt-1 text-[22px] font-semibold leading-tight">{fmtKwh(r.kwh)}<span className="text-xs font-normal text-muted-foreground"> kWh</span></div>
+                <div className="stat-num mt-1 text-[22px] font-semibold leading-tight text-[var(--ice-strong)]">{fmtKwh(r.kwh)}<span className="text-xs font-normal text-muted-foreground"> kWh</span></div>
               </div>
             ))}
             <div className="pb-card flex min-h-[92px] flex-col justify-center border-energy/30 p-4">
               <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground"><TrendingUp className="h-3.5 w-3.5 text-energy" />{t(lang, "hemat")}</div>
-              <div className="stat-num mt-1 flex flex-wrap items-baseline gap-x-1.5 text-[22px] font-semibold leading-tight text-energy">{fmtKwh2(T.hematKwh)}<span className="text-xs font-normal text-muted-foreground">kWh</span><span className="text-[11px] font-normal text-muted-foreground">≈ {fmtRp(T.hematRp)}</span></div>
+              <div className="stat-num mt-1 flex flex-wrap items-baseline gap-x-1.5 text-[22px] font-semibold leading-tight text-[var(--ice-strong)]">{fmtKwh2(T.hematKwh)}<span className="text-xs font-normal text-muted-foreground">kWh</span><span className="text-[11px] font-normal text-muted-foreground">≈ {fmtRp(T.hematRp)}</span></div>
             </div>
           </div>
 

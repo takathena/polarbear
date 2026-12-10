@@ -1,13 +1,13 @@
 "use client";
 // Shell chrome — solar command center: grouped nav, glass surfaces, live status.
-import { useEffect, useState } from "react";
+import { useEffect, useState, type PointerEvent as RPointerEvent } from "react";
 import type { ComponentType } from "react";
 import { toast } from "sonner";
 import { useTheme } from "next-themes";
 import {
-  LayoutDashboard, RadioTower, Bell, BarChart3, CreditCard, ShieldCheck, Settings,
-  Sun, Moon, Menu, MonitorSmartphone, LogOut, GitCompareArrows, Trophy, Layers, Plug,
-  ChevronRight,
+  LayoutDashboard, RadioTower, Bell, BarChart3, ShieldCheck, Settings,
+  Sun, Moon, Menu, MonitorSmartphone, LogOut, GitCompareArrows, Trophy, Layers,
+  ChevronRight, PanelLeftClose, PanelLeftOpen,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTrigger, SheetTitle } from "@/components/ui/sheet";
@@ -47,20 +47,15 @@ const GROUPS: { title: string; items: NavItem[] }[] = [
       { key: "reports", label: "navReports", icon: BarChart3 },
       { key: "compare", label: "navCompare", icon: GitCompareArrows },
       { key: "progress", label: "navProgress", icon: Trophy },
+      { key: "groups", label: "navGroups", icon: Layers },
     ],
   },
   {
     title: "Operasional",
     items: [
-      { key: "groups", label: "navGroups", icon: Layers },
-      { key: "integrations", label: "navIntegrations", icon: Plug },
-      { key: "subscription", label: "navSubscription", icon: CreditCard },
       { key: "admin", label: "navAdmin", icon: ShieldCheck, ownerOnly: true },
+      { key: "settings", label: "navSettings", icon: Settings },
     ],
-  },
-  {
-    title: "Preferensi",
-    items: [{ key: "settings", label: "navSettings", icon: Settings }],
   },
 ];
 
@@ -69,7 +64,7 @@ export function ThemeToggle() {
   const toggle = () => setTheme(resolvedTheme === "dark" ? "light" : "dark");
   return (
     <Button variant="ghost" size="icon" aria-label="Toggle theme" onClick={toggle}
-      className="relative overflow-hidden rounded-full">
+      className="relative overflow-hidden rounded-full hover:bg-transparent dark:hover:bg-transparent">
       <Sun className="absolute inset-0 m-auto h-4 w-4 transition-all duration-300 dark:scale-0 dark:-rotate-90 dark:opacity-0" />
       <Moon className="absolute inset-0 m-auto h-4 w-4 hidden transition-all duration-300 dark:block" />
     </Button>
@@ -106,7 +101,7 @@ export function LangToggle({ compact = false }: { compact?: boolean }) {
       onClick={() => setLang(next)}
       aria-label={lang === "id" ? "Switch to English" : "Ganti ke Bahasa Indonesia"}
       title={lang === "id" ? "English" : "Bahasa Indonesia"}
-      className="inline-flex h-8 w-10 items-center justify-center rounded-full transition hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--solar)]"
+      className="inline-flex h-8 w-10 items-center justify-center rounded-full transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--solar)]"
     >
       {lang === "id" ? <FlagId /> : <FlagGb />}
     </button>
@@ -146,18 +141,18 @@ function NavList({ onNavigate }: { onNavigate?: () => void }) {
                     aria-current={active ? "page" : undefined}
                     className={`group relative flex w-full items-center gap-3 rounded-xl px-3 py-2 text-[13px] transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--solar)] ${
                       active
-                        ? "bg-primary/10 font-semibold text-primary shadow-[inset_0_0_0_1px_var(--primary)]"
+                        ? "bg-primary/20 font-semibold text-foreground"
                         : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
                     }`}
                   >
                     {active && <span aria-hidden className="absolute left-0 top-1/2 h-5 w-1 -translate-y-1/2 rounded-r-full bg-primary" />}
-                    <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg transition-all ${active ? "bg-primary text-primary-foreground shadow-sm" : "bg-muted/70 text-muted-foreground group-hover:bg-muted group-hover:text-foreground"}`}>
+                    <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg transition-all ${active ? "bg-[#595959] text-white shadow-sm dark:bg-primary dark:text-primary-foreground" : "bg-muted/70 text-muted-foreground group-hover:bg-muted group-hover:text-foreground"}`}>
                       <Icon className="h-4 w-4" />
                     </span>
                     <span className="flex-1 text-left">{t(lang, item.label)}</span>
                     {item.key === "alerts" && unread > 0 && (
                       <span className={`flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[10px] font-bold ${
-                        active ? "bg-primary/20 text-primary" : "bg-foreground text-background"
+                        active ? "bg-primary/20 text-foreground" : "bg-foreground text-background"
                       }`}>{unread}</span>
                     )}
                     {active && <ChevronRight className="h-3.5 w-3.5 opacity-70" />}
@@ -173,7 +168,9 @@ function NavList({ onNavigate }: { onNavigate?: () => void }) {
 }
 
 function SidebarInner({ onNavigate }: { onNavigate?: () => void }) {
-  const { lang, session, setSession, setView } = useStore();
+  const { lang, session, setSession, setView, devices, selectedDeviceId, setSelectedDeviceId } = useStore();
+  const visibleDevices = devices.filter((d) => session?.role === "admin" || d.owner?.id === session?.id);
+  const selectedDevice = visibleDevices.find((d) => d.id === selectedDeviceId);
   return (
     <div className="flex h-full flex-col">
       <div className="flex items-center gap-3 px-5 pb-5 pt-5">
@@ -181,6 +178,25 @@ function SidebarInner({ onNavigate }: { onNavigate?: () => void }) {
           <div className="truncate text-[15px] font-bold tracking-tight">{t(lang, "appName")}</div>
           <div className="truncate text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">Solar Command Center</div>
         </div>
+      </div>
+
+      <div className="px-5 pb-4">
+        <Select value={selectedDeviceId ?? ""} onValueChange={(v) => { setSelectedDeviceId(v); onNavigate?.(); }}>
+          <SelectTrigger className="h-9 w-full min-w-0 rounded-full border-border/60 bg-background/50 text-xs" aria-label={t(lang, "selectDevice")}>
+            <MonitorSmartphone className="mr-1 h-3.5 w-3.5 shrink-0 opacity-70" />
+            <span className="min-w-0 flex-1 truncate text-left">{selectedDevice?.name ?? t(lang, "selectDevice")}</span>
+          </SelectTrigger>
+          <SelectContent>
+            {visibleDevices.map((d) => (
+              <SelectItem key={d.id} value={d.id}>
+                <span className="inline-flex max-w-64 min-w-0 items-center gap-2">
+                  <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${d.status === "online" ? "bg-emerald-400" : "bg-muted-foreground/40"}`} />
+                  <span className="truncate">{d.name}</span>
+                </span>
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </div>
 
       <div className="flex-1 overflow-y-auto" style={{ scrollbarWidth: "thin" }}>
@@ -214,19 +230,54 @@ function SidebarInner({ onNavigate }: { onNavigate?: () => void }) {
 }
 
 export function Sidebar() {
+  const { lang, sidebarW: w, setSidebarW } = useStore();
+  const onResizeDown = (e: RPointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = w;
+    const move = (ev: PointerEvent) => {
+      const raw = startW + ev.clientX - startX;
+      setSidebarW(raw < 90 ? 0 : raw);
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+    };
+    document.body.style.cursor = "col-resize";
+    document.body.style.userSelect = "none";
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  };
   return (
-    <aside className="sticky top-0 hidden h-screen w-[258px] shrink-0 border-r border-border/60 bg-sidebar lg:flex lg:flex-col">
-      <SidebarInner />
+    <aside style={{ width: w, borderRightWidth: w === 0 ? 0 : undefined }} className="sticky top-0 hidden h-screen shrink-0 border-r border-border/60 bg-sidebar lg:flex lg:flex-col">
+      <div style={{ width: w }} className="h-full shrink-0 overflow-hidden">
+        <SidebarInner />
+      </div>
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        aria-label={lang === "id" ? "Ubah ukuran sidebar" : "Resize sidebar"}
+        aria-valuenow={Math.round(w)}
+        tabIndex={0}
+        title={lang === "id" ? "Geser untuk ubah ukuran, di bawah 90px hilang, klik dua kali untuk reset" : "Drag to resize, below 90px hides, double-click to reset"}
+        onPointerDown={onResizeDown}
+        onDoubleClick={() => setSidebarW(258)}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowRight") { e.preventDefault(); setSidebarW(w + 12); }
+          if (e.key === "ArrowLeft") { e.preventDefault(); setSidebarW(w - 12); }
+        }}
+        className="absolute -right-1 top-0 z-20 h-full w-2 cursor-col-resize touch-none outline-none transition-colors hover:bg-foreground/10 focus-visible:bg-foreground/15"
+      />
     </aside>
   );
 }
 
 export function Topbar({ title }: { title: string }) {
-  const { lang, devices, selectedDeviceId, setSelectedDeviceId, session, setView } = useStore();
+  const { lang, setView, sidebarW, setSidebarW } = useStore();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [unread, setUnread] = useState(0);
-  const visible = devices.filter((d) => session?.role === "admin" || d.owner?.id === session?.id);
-  const selected = visible.find((d) => d.id === selectedDeviceId);
 
   useEffect(() => {
     let alive = true;
@@ -237,10 +288,10 @@ export function Topbar({ title }: { title: string }) {
   }, []);
 
   return (
-    <header className="sticky top-0 z-30 flex h-16 items-center gap-2 border-b border-border/60 bg-background px-3 md:px-6">
+    <header className="sticky top-0 z-30 flex h-16 items-center gap-2 border-b border-border/60 bg-background/50 pl-4 pr-3 backdrop-blur-md md:pr-6 relative">
       <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
         <SheetTrigger asChild>
-          <Button variant="ghost" size="icon" className="rounded-full lg:hidden" aria-label="Menu">
+          <Button variant="ghost" size="icon" className="rounded-full hover:bg-transparent dark:hover:bg-transparent lg:hidden" aria-label="Menu">
             <Menu className="h-5 w-5" />
           </Button>
         </SheetTrigger>
@@ -249,6 +300,16 @@ export function Topbar({ title }: { title: string }) {
           <SidebarInner onNavigate={() => setMobileOpen(false)} />
         </SheetContent>
       </Sheet>
+
+      <Button
+        variant="ghost" size="icon"
+        className="hidden rounded-full hover:bg-transparent dark:hover:bg-transparent lg:inline-flex"
+        aria-label={sidebarW > 0 ? (lang === "id" ? "Sembunyikan sidebar" : "Hide sidebar") : (lang === "id" ? "Tampilkan sidebar" : "Show sidebar")}
+        title={sidebarW > 0 ? (lang === "id" ? "Sembunyikan sidebar" : "Hide sidebar") : (lang === "id" ? "Tampilkan sidebar" : "Show sidebar")}
+        onClick={() => setSidebarW(sidebarW > 0 ? 0 : 258)}
+      >
+        {sidebarW > 0 ? <PanelLeftClose className="h-5 w-5" /> : <PanelLeftOpen className="h-5 w-5" />}
+      </Button>
 
       <div className="min-w-0 flex-1">
         <div className="truncate text-[15px] font-semibold tracking-tight">{title}</div>
@@ -260,7 +321,7 @@ export function Topbar({ title }: { title: string }) {
         <LangToggle compact />
         <Button
           variant="ghost" size="icon" aria-label={t(lang, "navAlerts")}
-          className="relative rounded-full bg-background/40"
+          className="relative rounded-full bg-background/40 hover:bg-transparent dark:hover:bg-transparent"
           onClick={() => setView("alerts")}
         >
           <Bell className="h-4 w-4" />
@@ -270,24 +331,6 @@ export function Topbar({ title }: { title: string }) {
             </span>
           )}
         </Button>
-        <div className="hidden md:block w-56">
-          <Select value={selectedDeviceId ?? ""} onValueChange={setSelectedDeviceId}>
-            <SelectTrigger className="h-9 w-full min-w-0 rounded-full border-border/60 bg-background/50 text-xs" aria-label={t(lang, "selectDevice")}>
-              <MonitorSmartphone className="mr-1 h-3.5 w-3.5 shrink-0 opacity-70" />
-              <span className="min-w-0 flex-1 truncate text-left">{selected?.name ?? t(lang, "selectDevice")}</span>
-            </SelectTrigger>
-            <SelectContent>
-              {visible.map((d) => (
-                <SelectItem key={d.id} value={d.id}>
-                  <span className="inline-flex max-w-64 min-w-0 items-center gap-2">
-                    <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${d.status === "online" ? "bg-emerald-400" : "bg-muted-foreground/40"}`} />
-                    <span className="truncate">{d.name}</span>
-                  </span>
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
       </div>
     </header>
   );
