@@ -1,6 +1,8 @@
 "use client";
 // PolarBear visual layer — interactive solar visualisations (recharts + animated SVG).
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { GoalTape } from "./goal-tape";
 import {
   Area, Bar, CartesianGrid, ComposedChart, Line,
   ResponsiveContainer, Tooltip, XAxis, YAxis,
@@ -135,13 +137,33 @@ export function SocRing({
 }
 
 /* ---------------- horizontal meter ---------------- */
-export function Meter({ pct, color = "var(--energy)", height = 6 }: { pct: number; color?: string; height?: number }) {
-  return (
+export function Meter({ pct, color = "var(--energy)", height = 6, tip, goalLabel, goalMessages }: { pct: number; color?: string; height?: number; tip?: string; goalLabel?: string; goalMessages?: { add?: string; more?: string; unlocked?: string } | null }) {
+  const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
+  const bar = tip ? (
+    <GoalTape value={Math.max(0, Math.min(100, pct))} goals={[{ at: 100, label: goalLabel ?? "100%" }]} format={{ maximumFractionDigits: 0 }} messages={goalMessages} />
+  ) : (
     <div className="w-full rounded-full bg-muted/70 overflow-hidden" style={{ height }}>
       <div
         className="h-full rounded-full transition-[width] duration-700 ease-out"
         style={{ width: `${Math.max(0, Math.min(100, pct))}%`, background: `linear-gradient(90deg, color-mix(in oklab, ${color} 60%, transparent), ${color})` }}
       />
+    </div>
+  );
+  if (!tip) return bar;
+  // Bubble mengikuti kursor: kiri-atas kursor seperti tooltip lain (portal agar tidak terjebak transform kartu).
+  const flipX = pos ? pos.x < 290 : false;
+  const flipY = pos ? pos.y < 80 : false;
+  return (
+    <div className="relative" onMouseMove={(e) => setPos({ x: e.clientX, y: e.clientY })} onMouseLeave={() => setPos(null)}>
+      {bar}
+      {pos && createPortal(
+        <div className="pointer-events-none fixed z-50" style={{ left: pos.x, top: pos.y, transform: `translate(${flipX ? "10px" : "calc(-100% - 10px)"}, ${flipY ? "14px" : "calc(-100% - 10px)"})` }}>
+          <div className="animate-tip-pop whitespace-nowrap rounded-lg border border-border bg-popover px-2.5 py-1 text-[11px] font-medium text-popover-foreground shadow-lg">
+            {tip}
+          </div>
+        </div>,
+        document.body,
+      )}
     </div>
   );
 }

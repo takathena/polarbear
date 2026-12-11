@@ -6,9 +6,11 @@ import {
   Sun, Home, BatteryCharging, BatteryMedium, ArrowLeftRight,
   CloudSun, Cloud, CloudRain, CloudOff, Zap, ChevronUp, ChevronDown,
   Sparkles, Bell, ArrowUpRight,
-  PiggyBank, BarChart3, MoreHorizontal,
+  PiggyBank, BarChart3, MoreHorizontal, Save,
 } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ActionButton } from "@/components/polarbear/action-button";
+import { ActivityRings } from "@/components/polarbear/activity-rings";
 import { useStore } from "@/lib/store";
 import { wxLabel } from "@/lib/i18n";
 import {
@@ -48,7 +50,7 @@ function KpiCard({
     <div className={`pb-card flex h-full flex-col p-3.5 overflow-hidden ${onClick ? "cursor-pointer" : ""}`}
       {...(onClick ? { role: "button", tabIndex: 0, title: clickTitle, onClick, onKeyDown: (e: React.KeyboardEvent) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onClick(); } } } : {})}>
       <div className="flex items-center gap-2 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
-        <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg" style={{ background: `color-mix(in oklab, ${tone} 16%, transparent)`, color: tone }}>
+        <span className="grid h-7 w-7 shrink-0 place-items-center" style={{ color: tone }}>
           {icon}
         </span>
         <span className="truncate">{label}</span>
@@ -97,7 +99,7 @@ function SavingsArc({ pct, value, lang, rp }: { pct: number; value: number; lang
             <stop offset="100%" stopColor="var(--ice-strong)" />
           </linearGradient>
         </defs>
-        <path d="M 20 120 A 100 100 0 0 1 220 120" fill="none" stroke="color-mix(in oklab, var(--foreground) 11%, transparent)" strokeWidth="14" strokeLinecap="round" />
+        <path d="M 20 120 A 100 100 0 0 1 220 120" fill="none" stroke="color-mix(in oklab, var(--foreground) 20%, transparent)" strokeWidth="14" strokeLinecap="round" />
         <path
           d="M 20 120 A 100 100 0 0 1 220 120" fill="none" stroke={`url(#arc-${id})`} strokeWidth="14" strokeLinecap="round"
           pathLength={100} strokeDasharray="100" strokeDashoffset={100 - clamped}
@@ -106,7 +108,7 @@ function SavingsArc({ pct, value, lang, rp }: { pct: number; value: number; lang
       </svg>
       <div className="absolute inset-x-0 bottom-6 text-center">
         <div className="text-[10px] uppercase tracking-wider text-muted-foreground">{L(lang, "Total hemat", "Total saved")}</div>
-        <div className="stat-num mt-0.5 text-[27px] font-bold leading-none">
+        <div key={rp !== undefined ? "rp" : "kwh"} className="stat-num fade-swap mt-0.5 text-[27px] font-bold leading-none">
           {rp !== undefined ? <><span className="text-xs font-bold text-muted-foreground">Rp</span> {fmtRp(rp).replace(/^Rp /, "")}</> : <>{fmtKwh(value)} <span className="text-xs font-medium text-muted-foreground">kWh</span></>}
         </div>
       </div>
@@ -121,6 +123,7 @@ export function DashboardView({ lang }: { lang: Lang }) {
   const [alerts, setAlerts] = useState<AlertMini[]>([]);
   const [showToday, setShowToday] = useState(true);
   const [showLive, setShowLive] = useState(true);
+  const [showHematRp, setShowHematRp] = useState(false);
   const [goals, setGoals] = useState<{ goalKwh: number; goalAuto: boolean } | null>(null);
   const [goalMenuOpen, setGoalMenuOpen] = useState(false);
   const [goalDraft, setGoalDraft] = useState("");
@@ -174,6 +177,12 @@ export function DashboardView({ lang }: { lang: Lang }) {
     return () => clearTimeout(t);
   }, [showLive]);
 
+  // Gauge hemat bergantian kWh/rupiah tiap 5 detik; klik kartu mengganti dan mereset timer.
+  useEffect(() => {
+    const t = setTimeout(() => setShowHematRp((v) => !v), 5000);
+    return () => clearTimeout(t);
+  }, [showHematRp]);
+
   const monthly = useMemo(() => data?.daily30 ?? [], [data]);
   const monthTotals = useMemo(() => {
     const hemat = monthly.reduce((s, d) => s + d.hematKwh, 0);
@@ -182,6 +191,19 @@ export function DashboardView({ lang }: { lang: Lang }) {
     const ind = load > 0 ? Math.max(0, Math.min(100, ((load - grid) / load) * 100)) : 100;
     return { hemat, load, grid, ind };
   }, [monthly]);
+
+  // Activity Rings: 7 hari terakhir dari daily30 — ring luar hemat bulan berjalan (kumulatif s/d hari itu), ring dalam hemat hari itu.
+  const ringDays = (data?.daily30 ?? []).slice(-7).map((d) => {
+    const cum = (data?.daily30 ?? []).filter((x) => x.day.slice(0, 7) === d.day.slice(0, 7) && x.day <= d.day).reduce((s, x) => s + x.hematKwh, 0);
+    const mul = showHematRp ? (data?.rate || 1444.7) : 1;
+    const dt = new Date(d.day + "T12:00:00");
+    return {
+      key: d.day,
+      label: new Intl.DateTimeFormat(lang === "id" ? "id-ID" : "en-US", { weekday: "narrow" }).format(dt),
+      title: new Intl.DateTimeFormat(lang === "id" ? "id-ID" : "en-US", { day: "numeric", month: "long", year: "numeric" }).format(dt),
+      values: [cum * mul, d.hematKwh * mul],
+    };
+  });
 
   const pvLive = useTween(data?.now?.pvW ?? 0);
   const loadLive = useTween(data?.now?.loadW ?? 0);
@@ -225,14 +247,15 @@ export function DashboardView({ lang }: { lang: Lang }) {
     const v = parseFloat(goalDraft.replace(",", "."));
     if (!selectedDeviceId || !Number.isFinite(v) || v < 5 || v > 10000) {
       toast.error(L(lang, "Goal harus 5 sampai 10.000 kWh", "Goal must be between 5 and 10,000 kWh"));
-      return;
+      return false;
     }
     try {
       await pbPost("/api/goals", { deviceId: selectedDeviceId, monthlyKwh: v });
       toast.success(L(lang, "Goal diperbarui", "Goal updated"));
       setGoalMenuOpen(false);
       reloadGoals();
-    } catch (e) { toast.error((e as { data?: { error?: string } }).data?.error ?? "Gagal"); }
+      return true;
+    } catch (e) { toast.error((e as { data?: { error?: string } }).data?.error ?? "Gagal"); return false; }
   };
   const resetGoal = async () => {
     if (!selectedDeviceId) return;
@@ -310,28 +333,41 @@ export function DashboardView({ lang }: { lang: Lang }) {
           </div>
 
           {/* peringatan + hemat bulan ini */}
-          <div className="grid flex-1 gap-3 md:grid-cols-[minmax(0,1.9fr)_minmax(0,1fr)]">
+          <div className="grid h-[322px] gap-3 md:grid-cols-[minmax(0,1.75fr)_minmax(0,1.15fr)]">
             <div className="pb-card flex h-full min-h-[220px] flex-col p-4 md:p-5">
               <SectionTitle
                 icon={<Bell className="h-4 w-4" />} title={L(lang, "Peringatan terbaru", "Latest alerts")}
                 right={<a href="#" onClick={(e) => { e.preventDefault(); setView("alerts"); }} className="shrink-0 text-[11px] font-semibold text-energy hover:underline">{L(lang, "Lihat semua", "View all")} <ArrowUpRight className="inline h-3 w-3" /></a>}
               />
-              <div className="mt-4 max-h-[248px] flex-1 divide-y divide-border/60 overflow-y-auto pr-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                {alerts.length === 0 && <div className="grid h-full place-items-center py-6 text-sm text-muted-foreground">{L(lang, "Tidak ada peringatan.", "No alerts.")}</div>}
-                {alerts.slice(0, 6).map((a) => (
-                  <div key={a.id} className="flex items-start gap-3 py-3 first:pt-1 last:pb-0">
-                    <span className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${a.severity === "critical" ? "bg-rose-500" : a.severity === "warning" ? "bg-amber-400" : "bg-sky-400"}`} />
-                    <div className="min-w-0">
-                      <div className="text-sm font-semibold leading-snug">{a.message}</div>
-                      <div className="mt-0.5 text-[11px] text-muted-foreground">{a.deviceName ?? data.device.name} · {timeAgo(a.ts)}</div>
-                    </div>
+              <div className="mt-6 flex-1 overflow-y-auto pr-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                {alerts.length === 0 ? (
+                  <div className="grid h-full place-items-center py-6 text-sm text-muted-foreground">{L(lang, "Tidak ada peringatan.", "No alerts.")}</div>
+                ) : (
+                  <div className="flex min-h-full flex-col justify-end divide-y divide-border/60">
+                    {alerts.slice(0, 6).map((a) => (
+                      <div key={a.id} className="flex items-start gap-3 py-3 first:pt-1 last:pb-0">
+                        <span className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${a.severity === "critical" ? "bg-rose-500" : a.severity === "warning" ? "bg-amber-400" : "bg-sky-400"}`} />
+                        <div className="min-w-0">
+                          <div className="text-sm font-semibold leading-snug">{a.message}</div>
+                          <div className="mt-0.5 text-[11px] text-muted-foreground">{a.deviceName ?? data.device.name} · {timeAgo(a.ts)}</div>
+                        </div>
+                      </div>
+                    ))}
                   </div>
-                ))}
+                )}
               </div>
             </div>
 
           {/* hemat bulan ini */}
-          <div className="pb-card flex h-full flex-col p-4 md:p-5">
+          <div
+            className="pb-card flex h-full min-h-[322px] cursor-pointer flex-col p-4 md:p-5"
+            role="button"
+            tabIndex={0}
+            aria-label={showHematRp ? L(lang, "Tampilkan hemat dalam kWh", "Show savings in kWh") : L(lang, "Tampilkan hemat dalam rupiah", "Show savings in rupiah")}
+            title={L(lang, "Klik untuk ganti kWh/Rp", "Click to toggle kWh/Rp")}
+            onClick={() => setShowHematRp((v) => !v)}
+            onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setShowHematRp((v) => !v); } }}
+          >
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-sm font-semibold">
                 <span className="text-energy"><PiggyBank className="h-4 w-4" /></span>
@@ -368,7 +404,7 @@ export function DashboardView({ lang }: { lang: Lang }) {
                       />
                       {goals?.goalAuto !== false && <div className="mt-1 text-[10px] text-muted-foreground">{L(lang, "Saat ini otomatis dari rata-rata hemat", "Currently auto from savings average")}</div>}
                       <div className="mt-2 flex items-center gap-3">
-                        <button type="button" onClick={() => void saveGoal()} className="rounded-full bg-primary px-3 py-1.5 text-[11px] font-semibold text-primary-foreground transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ice-strong)]">{L(lang, "Simpan", "Save")}</button>
+                        <ActionButton size="sm" icon={<Save className="h-3.5 w-3.5" />} labels={{ pending: L(lang, "Menyimpan", "Saving"), success: L(lang, "Tersimpan", "Saved"), error: L(lang, "Coba lagi", "Try again") }} action={async () => { if (await saveGoal() === false) throw new Error("save failed"); }}>{L(lang, "Simpan", "Save")}</ActionButton>
                         {goals && !goals.goalAuto && (
                           <button type="button" onClick={() => void resetGoal()} className="text-[11px] font-medium text-muted-foreground transition hover:text-foreground">
                             {L(lang, "Kembali otomatis", "Reset to auto")}
@@ -380,10 +416,17 @@ export function DashboardView({ lang }: { lang: Lang }) {
                 )}
               </div>
             </div>
-            <div className="flex flex-1 items-center py-2">
-              <SavingsArc pct={arcPct} value={data.monthHematKwh} lang={lang} />
+            <div className="flex flex-1 flex-col pb-2" onClick={(e) => { if ((e.target as HTMLElement).closest("button")) e.stopPropagation(); }}>
+              <ActivityRings className="flex h-full flex-col"
+                goals={[
+                  { id: "month", label: L(lang, "Hemat bulan ini", "Saved this month"), goal: monthTarget * (showHematRp ? rate : 1), format: showHematRp ? { style: "currency", currency: "IDR", maximumFractionDigits: 0 } : { minimumFractionDigits: 1, maximumFractionDigits: 1 } },
+                  { id: "day", label: L(lang, "Hemat hari ini", "Saved today"), goal: dailyTarget * (showHematRp ? rate : 1), format: showHematRp ? { style: "currency", currency: "IDR", maximumFractionDigits: 0 } : { minimumFractionDigits: 1, maximumFractionDigits: 1 } },
+                ]}
+                days={ringDays}
+                locales={lang === "id" ? "id-ID" : "en-US"}
+              />
             </div>
-            <div className="grid grid-cols-3 divide-x divide-border/60 border-t border-border/60 pt-3 text-center">
+            <div className="mt-auto grid grid-cols-3 divide-x divide-border/60 border-t border-border/60 pt-3 text-center">
               {[
                 [fmtKwh(dailyTarget), L(lang, "Target harian", "Daily target")],
                 [fmtKwh(remainingTarget), L(lang, "Sisa target", "Target left")],
@@ -403,7 +446,16 @@ export function DashboardView({ lang }: { lang: Lang }) {
         <div className="flex min-w-0 flex-col gap-3">
           {/* ringkasan hari ini / bulan ini: klik atau otomatis 5 detik berganti */}
           <div
-            className="pb-card flex min-h-[148px] cursor-pointer flex-col p-4 md:p-5"
+            className="relative overflow-clip rounded-[17px] p-[5px]"
+            style={{
+              backgroundColor: "color-mix(in oklab, #84cc16 50%, #10b981)",
+              backgroundImage: "repeating-linear-gradient(115deg, color-mix(in oklab, var(--card) 16%, transparent) 0 1px, transparent 1px 7px), linear-gradient(105deg, #84cc16, #10b981)",
+              boxShadow: "inset 0 1px 0 color-mix(in oklab, var(--card) 40%, transparent), inset 0 0 0 1px color-mix(in oklab, var(--foreground) 10%, transparent)",
+            }}
+          >
+          <div
+            className="relative flex min-h-[148px] cursor-pointer flex-col rounded-[12px] bg-card p-4 md:p-5"
+            style={{ boxShadow: "0 0 0 1px color-mix(in oklab, color-mix(in oklab, #84cc16 60%, var(--foreground)) 26%, transparent)" }}
             role="button"
             tabIndex={0}
             aria-label={showToday ? L(lang, "Tampilkan ringkasan bulan ini", "Show this month summary") : L(lang, "Tampilkan ringkasan hari ini", "Show today's summary")}
@@ -423,14 +475,14 @@ export function DashboardView({ lang }: { lang: Lang }) {
                   <span className="stat-num text-[36px] font-bold leading-none tracking-tight">{fmtKwh2(monthTotals.hemat)}</span>
                   <span className="text-sm font-medium text-muted-foreground">kWh {L(lang, "dihemat", "saved")}</span>
                 </div>
-                <div className="mt-1 text-lg font-semibold text-emerald-600 dark:text-emerald-400">≈ {fmtRp(monthTotals.hemat * rate)}</div>
+                <div className="mt-1 text-[22px] font-semibold leading-snug text-emerald-600 dark:text-emerald-400">≈ {fmtRp(monthTotals.hemat * rate)}</div>
               </div>
               <div aria-hidden={!showToday} className={`absolute inset-0 flex flex-col justify-end transition-opacity duration-700 ${showToday ? "opacity-100" : "pointer-events-none opacity-0"}`}>
                 <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
                   <span className="stat-num text-[36px] font-bold leading-none tracking-tight">{fmtKwh2(today.hematKwh)}</span>
                   <span className="text-sm font-medium text-muted-foreground">kWh {L(lang, "dihemat", "saved")}</span>
                 </div>
-                <div className="mt-1 text-lg font-semibold text-emerald-600 dark:text-emerald-400">≈ {fmtRp(today.hematKwh * rate)}</div>
+                <div className="mt-1 text-[22px] font-semibold leading-snug text-emerald-600 dark:text-emerald-400">≈ {fmtRp(today.hematKwh * rate)}</div>
               </div>
             </div>
             <p className="mt-auto pt-1 text-[11px] leading-relaxed text-muted-foreground">
@@ -443,10 +495,11 @@ export function DashboardView({ lang }: { lang: Lang }) {
                   : `Solar covered ${monthTotals.ind.toFixed(0)}% of this month's demand. ${fmtKwh(monthTotals.grid)} kWh still came from the grid.`}
             </p>
           </div>
+          </div>
 
           {/* perangkat */}
           <div
-            className="pb-card flex flex-1 cursor-pointer flex-col overflow-hidden"
+            className="pb-card flex max-h-[450px] flex-1 cursor-pointer flex-col overflow-hidden"
             role="button"
             tabIndex={0}
             aria-label={`${data.device.name} · ${L(lang, "Pengaturan perangkat", "Device settings")}`}
@@ -476,13 +529,18 @@ export function DashboardView({ lang }: { lang: Lang }) {
 
           {/* cuaca saat ini */}
               {wxToday ? (
-                <div className="relative h-[190px] shrink-0 overflow-hidden rounded-2xl p-4 text-white" style={{ background: WX_SKY[wxKey] ?? WX_SKY.partly }}>
+                <div className="relative h-[220px] shrink-0 overflow-hidden rounded-[12px] p-4 text-white" style={{ background: WX_SKY[wxKey] ?? WX_SKY.partly }}>
                   <div className="relative z-10 flex items-start justify-between gap-2">
-                    <div className="min-w-0 truncate text-sm font-semibold drop-shadow-[0_1px_4px_rgba(0,0,0,0.45)]">{data.device.location || data.device.name}</div>
+                    <div className="min-w-0">
+                      <div className="truncate text-sm font-semibold drop-shadow-[0_1px_4px_rgba(0,0,0,0.45)]">{data.device.location || data.device.name}</div>
+                      <div className="mt-0.5 text-[10.5px] font-medium text-white/85 drop-shadow-[0_1px_4px_rgba(0,0,0,0.45)]">
+                        {L(lang, "Potensi PV hari ini", "Today PV potential")} · <span className="stat-num font-semibold text-white">{sunnyPot != null ? `${fmtKwh(sunnyPot)} kWh` : "–"}</span>
+                      </div>
+                    </div>
                   </div>
-                  {wxKey === "rain" || wxKey === "clear" || wxKey === "cloudy" ? (
-                    /* GIF cuaca transparan (12/2026): clear Pixabay, cloudy awan putih, rain Tenor. */
-                    <img src={wxKey === "rain" ? "/weather/rain.gif" : wxKey === "clear" ? "/weather/clear.gif" : "/weather/cloudy.gif"} alt="" aria-hidden className={`pointer-events-none absolute h-36 w-36 object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.35)] ${wxKey === "rain" ? "right-3 top-8" : "right-2 top-3"}`} />
+                  {wxKey === "rain" || wxKey === "clear" || wxKey === "cloudy" || wxKey === "partly" ? (
+                    /* GIF cuaca transparan (12/2026): clear Pixabay, cloudy awan putih, rain Tenor, partly matahari berawan. */
+                    <img src={wxKey === "rain" ? "/weather/rain.gif" : wxKey === "clear" ? "/weather/clear.gif" : wxKey === "partly" ? "/weather/partly.gif" : "/weather/cloudy.gif"} alt="" aria-hidden className={`pointer-events-none absolute object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.35)] ${wxKey === "rain" ? "h-44 w-44 right-3 top-6" : wxKey === "cloudy" ? "h-36 w-36 right-2 top-3" : "h-36 w-36 right-2 top-8"}`} />
                   ) : (
                     <div aria-hidden className="pointer-events-none absolute right-4 top-8 text-white/90 drop-shadow-[0_2px_6px_rgba(0,0,0,0.35)]">
                       <WxIcon cond={wxKey} size={20} />
@@ -490,19 +548,15 @@ export function DashboardView({ lang }: { lang: Lang }) {
                   )}
                   <div className="absolute inset-x-4 bottom-4 z-10 flex items-end justify-between gap-3">
                     <div>
-                      <div className="stat-num text-[34px] font-bold leading-none text-white">{wxNow ? Math.round(wxNow.tempC) : wxToday.tempMaxC}°</div>
-                      <div className="mt-1 text-[10.5px] font-medium text-white/85">
-                        {L(lang, "Potensi PV hari ini", "Today PV potential")} · <span className="stat-num font-semibold text-white">{sunnyPot != null ? `${fmtKwh(sunnyPot)} kWh` : "–"}</span>
-                      </div>
+                      <div className="stat-num text-[32px] font-bold leading-none text-white">{wxNow ? Math.round(wxNow.tempC) : wxToday.tempMaxC}°</div>
                     </div>
                     <div className="pb-0.5 text-right">
                       <div className="text-base font-semibold leading-tight text-white drop-shadow-[0_1px_4px_rgba(0,0,0,0.35)]">{wxLabel(lang, wxNow?.condition ?? wxToday.condition)}</div>
-                      <div className="text-[10px] font-medium text-white/75">{wxInId ? "BMKG" : "Open-Meteo"}</div>
                     </div>
                   </div>
                 </div>
               ) : (
-                <div className="flex h-[190px] shrink-0 flex-col rounded-2xl border border-border/60 bg-muted/30 p-4">
+                <div className="flex h-[220px] shrink-0 flex-col rounded-[12px] border border-border/60 bg-muted/30 p-4">
                   <div className="truncate text-sm font-semibold">{data.device.location || data.device.name}</div>
                   <div className="flex flex-1 flex-col items-center justify-center gap-2 py-4 text-center text-muted-foreground">
                     <CloudOff className="h-6 w-6 opacity-50" />
@@ -577,22 +631,22 @@ function SkeletonGrid() {
       <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_340px]">
         <div className="flex flex-col gap-3">
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            {[...Array(4)].map((_, i) => <Skeleton key={i} className="h-[118px] rounded-2xl" />)}
+            {[...Array(4)].map((_, i) => <Skeleton key={i} className="h-[118px] rounded-xl" />)}
           </div>
-          <Skeleton className="h-[420px] rounded-2xl" />
+          <Skeleton className="h-[420px] rounded-xl" />
           <div className="grid gap-3 md:grid-cols-[minmax(0,1.55fr)_minmax(0,0.85fr)]">
-            <Skeleton className="h-[240px] rounded-2xl" />
-            <Skeleton className="h-[240px] rounded-2xl" />
+            <Skeleton className="h-[240px] rounded-xl" />
+            <Skeleton className="h-[240px] rounded-xl" />
           </div>
         </div>
         <div className="flex flex-col gap-3">
-          <Skeleton className="h-[148px] rounded-2xl" />
-          <Skeleton className="h-[300px] rounded-2xl" />
-          <Skeleton className="h-[280px] rounded-2xl" />
-          <Skeleton className="h-[110px] rounded-2xl" />
+          <Skeleton className="h-[148px] rounded-xl" />
+          <Skeleton className="h-[300px] rounded-xl" />
+          <Skeleton className="h-[280px] rounded-xl" />
+          <Skeleton className="h-[110px] rounded-xl" />
         </div>
       </div>
-      <Skeleton className="h-[320px] rounded-2xl" />
+      <Skeleton className="h-[320px] rounded-xl" />
     </div>
   );
 }

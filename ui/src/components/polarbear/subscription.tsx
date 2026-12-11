@@ -7,6 +7,9 @@ import { Badge } from "@/components/ui/badge";
 import { Info, Check, ArrowUpRight } from "lucide-react";
 import { BADGE_LEVELS } from "./features";
 import { placeTip, paintTip, TIP_BG_LIGHT, TIP_BG_DARK, TIP_INK } from "./plotly";
+import { TokenBucket } from "@/components/polarbear/token-bucket";
+import { GradientASCII } from "@/components/polarbear/gradient-ascii";
+import { ActivityHeatmap } from "@/components/polarbear/activity-heatmap";
 import { useStore } from "@/lib/store";
 import { t, type DictKey } from "@/lib/i18n";
 import { pbGet, getAchievements, fmtDate, daysUntil, fmtInt, fmtRp, type Lang, type PlanRow } from "@/lib/pb";
@@ -82,7 +85,7 @@ function dateKey(d: Date): string {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
 
-function RequestHeatmap({ lang, days, highlightMonth }: { lang: Lang; days: ActivityDay[] | null; highlightMonth?: string | null }) {
+function RequestHeatmap({ lang, days }: { lang: Lang; days: ActivityDay[] | null }) {
   const unsupported = days !== null && days.length > 0 && days.every((d) => d.requests === undefined);
   const { map, expected } = useMemo(() => {
     const m = new Map<string, number>();
@@ -109,208 +112,47 @@ function RequestHeatmap({ lang, days, highlightMonth }: { lang: Lang; days: Acti
     return { total, activeDays: active.length, below };
   }, [map, expected]);
 
-  const today = new Date();
-  today.setHours(12, 0, 0, 0);
-  const start = new Date(today);
-  start.setDate(start.getDate() - 363);
-  start.setDate(start.getDate() - start.getDay()); // mundur ke Minggu
-  const weeks: (Date | null)[][] = [];
-  for (let w = 0; w < 53; w++) {
-    const col: (Date | null)[] = [];
-    for (let dow = 0; dow < 7; dow++) {
-      const d = new Date(start);
-      d.setDate(start.getDate() + w * 7 + dow);
-      col.push(d <= today ? d : null);
-    }
-    if (col.every((c) => c === null)) break;
-    weeks.push(col);
-  }
-  let prevMonth = -1;
-  const monthLabels = weeks.map((col) => {
-    const first = col.find(Boolean);
-    if (!first || first.getMonth() === prevMonth) return "";
-    prevMonth = first.getMonth();
-    return new Intl.DateTimeFormat(lang === "id" ? "id-ID" : "en-US", { month: "short" }).format(first);
-  });
+  const heatData = useMemo(() => [...map.entries()].map(([date, value]) => ({ date, value })), [map]);
+  const heatUnit = useMemo(() => (lang === "id" ? { one: "request", other: "request" } : { one: "request", other: "requests" }), [lang]);
+  const heatThresholds = useMemo<[number, number, number, number]>(() => [1, expected * 0.5, expected * 0.75, expected], [expected]);
 
-  const levelBg = (req: number) => {
-    if (req <= 0 || expected <= 0) return "var(--heat-0)";
-    const level = req < expected * 0.5 ? 1 : req < expected * 0.75 ? 2 : req < expected ? 3 : 4;
-    return `var(--heat-${level})`;
-  };
 
-  // ponytail: Plotly heatmap (library yang sama, sudah dimuat lazy oleh SubscriptionView) menggantikan grid DOM 371 sel.
-  // Fallback: grid DOM lama tetap tampil bila CDN Plotly gagal.
-  const heatRef = useRef<HTMLDivElement | null>(null);
-  const heatTipRef = useRef<HTMLDivElement | null>(null);
-  const [heatTipMounted, setHeatTipMounted] = useState(false);
-  useEffect(() => { setHeatTipMounted(true); }, []);
-  const [heatPlotOk, setHeatPlotOk] = useState(false);
-  useEffect(() => {
-    let alive = true;
-    const cancel = scheduleIdle(() => { if (alive) loadPlotly().then(() => { if (alive) setHeatPlotOk(true); }).catch(() => { /* fallback grid DOM */ }); });
-    return () => { alive = false; cancel(); };
-  }, []);
-  // Bubble heatmap: format tanggal hari bulan tahun lengkap, lalu nilai (sama seperti bubble grafik lain).
-  const fmtHeatDate = (key: string) => new Intl.DateTimeFormat(lang === "id" ? "id-ID" : "en-US", { day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Jakarta" }).format(new Date(`${key}T12:00:00`));
-
-  const heatRows = useMemo(() => {
-    const rows: Array<Array<number | null>> = Array.from({ length: 7 }, () => []);
-    const texts: string[][] = Array.from({ length: 7 }, () => []);
-    const todayKey = dateKey(new Date());
-    for (const col of weeks) {
-      for (let di = 0; di < 7; di++) {
-        const d = col[di];
-        if (!d) { rows[di].push(null); texts[di].push(""); continue; }
-        const key = dateKey(d);
-        const req = map.get(key) ?? 0;
-        rows[di].push(req);
-        texts[di].push(`${fmtHeatDate(key)}: ${fmtInt(req)} request` + (key === todayKey ? (lang === "id" ? " (hari ini)" : " (today)") : "") + (req > 0 && req < expected ? (lang === "id" ? " · di bawah target" : " · below target") : ""));
-      }
-    }
-    return { rows, texts };
-  }, [weeks, map, expected, lang]);
-  const heatKey = heatRows.rows.map((r) => r.map((v) => v ?? -1).join(",")).join(";");
-  useEffect(() => {
-    const el = heatRef.current;
-    const P = (window as unknown as { Plotly?: { newPlot: (el: HTMLElement, data: unknown[], layout: unknown, config: unknown) => void; purge: (el: HTMLElement) => void } }).Plotly;
-    if (!heatPlotOk || !el || !P || expected === 0) return;
-    const token = (n: string, fb: string) => getComputedStyle(document.documentElement).getPropertyValue(n).trim() || fb;
-    const heatCols = [0, 1, 2, 3, 4].map((i) => token(`--heat-${i}`, i === 0 ? "#ebebeb" : "#22c55e"));
-    const levelOf = (req: number) => (req <= 0 || expected <= 0 ? 0 : req < expected * 0.5 ? 1 : req < expected * 0.75 ? 2 : req < expected ? 3 : 4);
-    const z = heatRows.rows.map((row) => row.map((v) => (v === null ? null : levelOf(v))));
-    const monthTicks = monthLabels.map((label, wi) => (label ? wi : -1)).filter((wi) => wi >= 0);
-    // Sorot bulan terpilih dari Progres: kotak aksen membingkai kolom-kolom minggu bulan itu di heatmap.
-    const hlCols = highlightMonth ? weeks.map((col, wi) => (col.some((d) => d && dateKey(d).startsWith(highlightMonth)) ? wi : -1)).filter((wi) => wi >= 0) : [];
-    const hlShapes = hlCols.length ? [{ type: "rect", xref: "x", yref: "y", x0: Math.min(...hlCols) - 0.5, x1: Math.max(...hlCols) + 0.5, y0: -0.5, y1: 6.5, fillcolor: "rgba(2,132,199,0.10)", line: { color: "#0284c7", width: 2 }, layer: "above" }] : [];
-    P.newPlot(el, [{
-      type: "heatmap", z, x: weeks.map((_, wi) => wi),
-      y: ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"],
-      text: heatRows.texts, hoverinfo: "none", hoveron: "points",
-      xgap: 3, ygap: 3, zmin: 0, zmax: 4, showscale: false,
-      colorscale: [[0, heatCols[0]], [0.24, heatCols[0]], [0.25, heatCols[1]], [0.49, heatCols[1]], [0.5, heatCols[2]], [0.74, heatCols[2]], [0.75, heatCols[3]], [0.99, heatCols[3]], [1, heatCols[4]]],
-    }], {
-      margin: { t: 22, l: 28, r: 4, b: 4 }, paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)", shapes: hlShapes,
-      xaxis: { side: "top", showgrid: false, zeroline: false, showline: false, tickvals: monthTicks, ticktext: monthTicks.map((wi) => monthLabels[wi]), tickfont: { size: 9, color: token("--muted-foreground", "#888") } },
-      yaxis: { autorange: "reversed", showgrid: false, zeroline: false, showline: false, tickvals: [1, 3, 5], ticktext: lang === "id" ? ["Sen", "Rab", "Jum"] : ["Mon", "Wed", "Fri"], tickfont: { size: 9, color: token("--muted-foreground", "#888") } },
-    }, { displayModeBar: false, responsive: true });
-    // Bubble custom nempel kursor (bukan bawaan Plotly), ditulis langsung ke DOM via ref.
-    const gd = el as unknown as {
-      on?: (ev: string, fn: (e: any) => void) => void;
-      removeListener?: (ev: string, fn: (e: never) => void) => void;
-    };
-    const hideHeatTip = () => { const tip = heatTipRef.current; if (tip) tip.style.opacity = "0"; };
-    const onHeatHover = (e: { points?: Array<{ text?: string; z?: number }>; event?: { clientX: number; clientY: number } }) => {
-      const tip = heatTipRef.current;
-      const pt = e.points?.[0];
-      if (!tip || !pt || !e.event) return;
-      tip.textContent = pt.text ?? "";
-      const acc = heatCols[Math.max(0, Math.min(4, pt.z ?? 0))];
-      const isDark = document.documentElement.classList.contains("dark");
-      paintTip(tip, isDark ? TIP_BG_DARK : TIP_BG_LIGHT, TIP_INK, acc);
-      placeTip(tip, e.event.clientX, e.event.clientY);
-      tip.style.opacity = "1";
-    };
-    const onHeatMove = (ev: MouseEvent) => {
-      const tip = heatTipRef.current;
-      if (tip && tip.style.opacity !== "0") placeTip(tip, ev.clientX, ev.clientY);
-    };
-    gd.on?.("plotly_hover", onHeatHover);
-    gd.on?.("plotly_unhover", hideHeatTip as (e: any) => void);
-    el.addEventListener("mousemove", onHeatMove);
-    return () => {
-      el.removeEventListener("mousemove", onHeatMove);
-      gd.removeListener?.("plotly_hover", onHeatHover as (e: never) => void);
-      gd.removeListener?.("plotly_unhover", hideHeatTip as (e: never) => void);
-      hideHeatTip();
-      P.purge(el);
-    };
-  }, [heatPlotOk, heatKey, expected, lang, highlightMonth]);
 
   return (
-    <div className="pb-card flex h-full flex-col p-5">
-      {/* Header ala grafik kontribusi GitHub: total setahun di kiri. */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-sm font-semibold">
-          {days === null || unsupported || expected === 0
-            ? (lang === "id" ? "Aktivitas request perangkat" : "Device request activity")
-            : <>
-                <span className="stat-num">{fmtInt(stats.total)}</span>{" "}
-                {lang === "id" ? "request dalam setahun terakhir" : "requests in the last year"}
-              </>}
-        </h3>
-      </div>
-
+    <>
       {days === null ? (
-        <div className="mt-4 h-28 animate-pulse rounded-xl bg-muted/40" aria-label={lang === "id" ? "Memuat" : "Loading"} />
+        <div className="h-28 animate-pulse rounded-xl bg-muted/40" aria-label={lang === "id" ? "Memuat" : "Loading"} />
       ) : unsupported ? (
-        <p className="mt-3 rounded-xl border border-dashed border-border/70 px-3 py-3 text-xs text-muted-foreground">
+        <p className="rounded-xl border border-dashed border-border/70 px-3 py-3 text-xs text-muted-foreground">
           {lang === "id"
             ? "Hitungan request per hari belum dikirim server. Deploy Rust terbaru untuk mengaktifkan heatmap ini."
             : "Daily request counts are not sent by the server yet. Deploy the latest Rust build to enable this heatmap."}
         </p>
       ) : expected === 0 ? (
-        <p className="mt-3 text-xs text-muted-foreground">
+        <p className="text-xs text-muted-foreground">
           {lang === "id" ? "Belum ada request masuk dalam 12 bulan terakhir." : "No incoming requests in the last 12 months."}
         </p>
       ) : (
-        <>
-          <p className="mt-1.5 text-[11px] text-muted-foreground">
-            {stats.activeDays} {lang === "id" ? "hari aktif" : "active days"}
-            {" · "}{lang === "id" ? "di bawah target" : "below target"}: <span className="stat-num font-semibold text-foreground">{stats.below}</span> {lang === "id" ? "hari" : "days"}
-            {" · "}{lang === "id" ? "target/hari" : "daily target"}: <span className="stat-num font-semibold text-foreground">{fmtInt(expected)}</span> {lang === "id" ? "request" : "requests"}
-          </p>
-          {heatPlotOk ? (
-            <div ref={heatRef} className="mt-3 h-[198px] w-full" role="img" aria-label={(lang === "id" ? "Heatmap request 12 bulan terakhir. " : "Request heatmap for the last 12 months. ") + `${fmtInt(stats.total)} ${lang === "id" ? "request, " : "requests, "}${stats.activeDays} ${lang === "id" ? "hari aktif." : "active days."}`}
-              onMouseMove={(ev) => { const tip = heatTipRef.current; if (tip && tip.style.opacity !== "0") placeTip(tip, ev.clientX, ev.clientY); }}
-              onMouseLeave={() => { const tip = heatTipRef.current; if (tip) tip.style.opacity = "0"; }} />
-          ) : (
-          <div className="mt-4 flex flex-1 items-center overflow-x-auto pb-1" role="img" aria-label={(lang === "id" ? "Heatmap request 12 bulan terakhir. " : "Request heatmap for the last 12 months. ") + `${fmtInt(stats.total)} ${lang === "id" ? "request, " : "requests, "}${stats.activeDays} ${lang === "id" ? "hari aktif." : "active days."}`}>
-            <div className="w-full min-w-[540px]">
-              <div className="ml-[31px] flex gap-[3px]">
-                {monthLabels.map((label, i) => (
-                  <span key={i} className="h-4 flex-1 text-[9px] text-muted-foreground">{label}</span>
-                ))}
-              </div>
-              <div className="flex w-full gap-[3px]">
-                <div className="grid w-7 shrink-0 grid-rows-7 gap-[3px] text-[9px] leading-[10px] text-muted-foreground">
-                  {["", lang === "id" ? "Sen" : "Mon", "", lang === "id" ? "Rab" : "Wed", "", lang === "id" ? "Jum" : "Fri", ""].map((s, i) => (
-                    <span key={i} className="h-[10px] overflow-visible">{s}</span>
-                  ))}
-                </div>
-                {weeks.map((col, wi) => (
-                  <div key={wi} className={`grid flex-1 grid-rows-7 gap-[3px] ${highlightMonth && col.some((d) => d && dateKey(d).startsWith(highlightMonth)) ? "rounded-[4px] bg-[var(--ice-strong)]/10 ring-2 ring-[var(--ice-strong)]" : ""}`}>
-                    {col.map((d, di) => {
-                      if (!d) return <span key={di} className="block h-[10px] w-full" aria-hidden />;
-                      const key = dateKey(d);
-                      const req = map.get(key) ?? 0;
-                      const isToday = key === dateKey(new Date());
-                      const below = req > 0 && req < expected;
-                      const title = `${fmtHeatDate(key)}: ${fmtInt(req)} request` + (isToday ? (lang === "id" ? " (hari ini)" : " (today)") : "") + (below ? (lang === "id" ? " · di bawah target" : " · below target") : "");
-                      return (
-                        <span
-                          key={di}
-                          tabIndex={0}
-                          aria-label={title}
-                          title={title}
-                          className="block h-[10px] w-full rounded-[2px] outline-none focus-visible:ring-1 focus-visible:ring-foreground"
-                          style={{ background: levelBg(req) }}
-                        />
-                      );
-                    })}
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-          )}
-        </>
+        <ActivityHeatmap
+          title={<><span className="stat-num">{fmtInt(stats.total)}</span> {lang === "id" ? "request dalam setahun terakhir" : "requests in the last year"}</>}
+          description={
+            <>
+              {stats.activeDays} {lang === "id" ? "hari aktif" : "active days"}
+              {" \u00b7 "}{lang === "id" ? "di bawah target" : "below target"}: <span className="stat-num font-semibold text-foreground">{stats.below}</span> {lang === "id" ? "hari" : "days"}
+              {" \u00b7 "}{lang === "id" ? "target/hari" : "daily target"}: <span className="stat-num font-semibold text-foreground">{fmtInt(expected)}</span> {lang === "id" ? "request" : "requests"}
+            </>
+          }
+          data={heatData}
+          end={dateKey(new Date())}
+          weeks={53}
+          weekStart={1}
+          unit={heatUnit}
+          color="var(--heat-4)"
+          thresholds={heatThresholds}
+          locales={lang === "id" ? "id-ID" : "en-US"}
+        />
       )}
-      {heatTipMounted && createPortal(
-        <div ref={heatTipRef} role="tooltip" aria-hidden="true" className="pointer-events-none fixed left-0 top-0 z-50 w-max whitespace-nowrap rounded-lg border px-2.5 py-1.5 text-center text-[11px] font-medium leading-snug opacity-0 shadow-xl transition-opacity duration-100" />,
-        document.body,
-      )}
-    </div>
+    </>
   );
 }
 
@@ -323,7 +165,7 @@ export function SubscriptionExpiredBanner({ lang, className = "" }: { lang: Lang
   if (!expired) return null;
   const isTrial = sub.plan === "trial";
   return (
-    <div className={`flex items-start gap-2.5 rounded-2xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm ${className}`}>
+    <div className={`flex items-start gap-2.5 rounded-[12px] border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm ${className}`}>
       <Info className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
       <div>
         <p className="font-semibold text-destructive">
@@ -420,13 +262,8 @@ export function SubscriptionView({ lang, highlightMonth, hideExpiredBanner }: { 
     return () => { alive = false; };
   }, [device?.id]);
 
-  if (!device) {
-    return (
-      <Card className="rounded-2xl"><CardContent className="p-10 text-center text-sm text-muted-foreground">
-        {lang === "id" ? "Pilih perangkat terlebih dahulu di sidebar." : "Select a device in the sidebar first."}
-      </CardContent></Card>
-    );
-  }
+  // ponytail: guard !device sengaja di bawah (sebelum JSX) — useEffect sunburst di file ini
+  // harus selalu terdaftar; early return di sini bikin urutan hooks berubah saat device tiba (React #310).
   const daysLeft = sub ? daysUntil(sub.expiresAt) : 0;
   const totalDays = sub ? Math.max(1, Math.round((new Date(sub.expiresAt).getTime() - new Date(sub.startsAt).getTime()) / 86400000)) : 1;
   const elapsed = Math.max(0, totalDays - daysLeft);
@@ -562,6 +399,13 @@ export function SubscriptionView({ lang, highlightMonth, hideExpiredBanner }: { 
   const annualPlan = plans.find((p) => p.key === "m12");
   const pricedPlans = sortedPlans.filter((p) => p.key !== "custom" && p.days > 0 && p.priceRp > 0);
   const bestValueKey = pricedPlans.length > 1 ? [...pricedPlans].sort((a, b) => a.priceRp / a.days - b.priceRp / b.days)[0]?.key ?? null : null;
+  if (!device) {
+    return (
+      <Card className="rounded-[12px]"><CardContent className="p-10 text-center text-sm text-muted-foreground">
+        {lang === "id" ? "Pilih perangkat terlebih dahulu di sidebar." : "Select a device in the sidebar first."}
+      </CardContent></Card>
+    );
+  }
   return (
     <div className="fade-up grid gap-4 lg:grid-cols-5">
       {!hideExpiredBanner && <SubscriptionExpiredBanner lang={lang} className="lg:col-span-5" />}
@@ -600,82 +444,25 @@ export function SubscriptionView({ lang, highlightMonth, hideExpiredBanner }: { 
               </div>
             </div>
 
-            <div className="p-5">
+            <div className="px-5 pb-5 pt-2">
               <div className="min-w-0">
-                <div className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">{t(lang, "plan")}</div>
-                <div className="mt-1 text-lg font-bold leading-tight">
-                  {isTrial
-                    ? (lang === "id" ? "Trial 14 hari" : "14-day trial")
-                    : (t(lang, (`plan${sub.plan.toUpperCase()}` as DictKey)) || sub.plan)}
-                </div>
-                <div className="mt-0.5 text-xs text-muted-foreground">
-                  {fmtRp(sub.priceRp)} · {lang === "id" ? "berakhir" : "ends"} {fmtDate(sub.expiresAt)}
-                </div>
-                <div className="mt-3">
-                  <div className="mb-1 flex items-center justify-between text-[10px] text-muted-foreground">
-                    <span>{lang === "id" ? "Masa aktif terpakai" : "Billing period used"}</span>
-                    <span className="stat-num font-semibold">{usedPct.toFixed(0)}%</span>
-                  </div>
-                  {/* Stripe interaktif: hover/geser memunculkan bubble tanggal pada posisi itu.
-                      0% = tanggal mulai, 100% = tanggal berakhir. Portal ke body karena
-                      .pb-card:hover bertransform (containing block untuk fixed). */}
-                  <div
-                    role="slider"
-                    tabIndex={0}
-                    aria-label={lang === "id" ? "Stripe masa aktif. Geser untuk melihat tanggal pada posisi tertentu." : "Billing period bar. Move to see the date at a given position."}
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                    aria-valuenow={periodTip ? Math.round(periodTip.frac * 100) : Math.round(usedPct)}
-                    aria-valuetext={periodTip ? periodTextAt(periodTip.frac) : periodTextAt(usedPct / 100)}
-                    className="relative h-5 cursor-pointer rounded-full outline-none focus-visible:ring-1 focus-visible:ring-foreground"
-                    onMouseMove={(e) => {
-                      const r = e.currentTarget.getBoundingClientRect();
-                      const frac = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
-                      setPeriodTip({ frac, x: Math.min(Math.max(e.clientX, 96), window.innerWidth - 96), y: r.top });
-                    }}
-                    onMouseLeave={() => setPeriodTip(null)}
-                    onFocus={(e) => {
-                      const r = e.currentTarget.getBoundingClientRect();
-                      const frac = periodTip?.frac ?? usedPct / 100;
-                      setPeriodTip({ frac, x: Math.min(Math.max(r.left + frac * r.width, 96), window.innerWidth - 96), y: r.top });
-                    }}
-                    onBlur={() => setPeriodTip(null)}
-                    onKeyDown={(e) => {
-                      const step = 1 / totalDays;
-                      const cur = periodTip?.frac ?? usedPct / 100;
-                      let next: number | null = null;
-                      if (e.key === "ArrowRight") next = Math.min(1, cur + step);
-                      else if (e.key === "ArrowLeft") next = Math.max(0, cur - step);
-                      else if (e.key === "Home") next = 0;
-                      else if (e.key === "End") next = 1;
-                      if (next === null) return;
-                      e.preventDefault();
-                      const r = e.currentTarget.getBoundingClientRect();
-                      setPeriodTip({ frac: next, x: Math.min(Math.max(r.left + next * r.width, 96), window.innerWidth - 96), y: r.top });
-                    }}
-                  >
-                    <div className="absolute inset-x-0 top-1/2 h-[7px] -translate-y-1/2 overflow-hidden rounded-full bg-muted/70">
-                      <div
-                        className="h-full rounded-full transition-[width] duration-700 ease-out"
-                        style={{ width: `${expired ? 100 : usedPct}%`, background: `linear-gradient(90deg, color-mix(in oklab, ${expired ? "var(--destructive)" : "var(--energy)"} 60%, transparent), ${expired ? "var(--destructive)" : "var(--energy)"})` }}
-                      />
-                    </div>
-                    {periodTip && (
-                      <span className="pointer-events-none absolute top-1/2 h-4 w-[2px] -translate-y-1/2 rounded bg-foreground/70"
-                        style={{ left: `calc(${periodTip.frac * 100}% - 1px)` }} />
-                    )}
-                  </div>
-                  <div className="mt-0.5 flex items-center justify-between text-[10px] text-muted-foreground">
+                <div>
+                  <TokenBucket
+                    limit={totalDays}
+                    remaining={Math.max(0, daysLeft)}
+                    refillPerSecond={0}
+                    waiting={0}
+                    title={lang === "id" ? "Sisa masa aktif" : "Active period left"}
+                    caption={`${fmtDate(sub.startsAt)} → ${fmtDate(sub.expiresAt)}`}
+                    unit={lang === "id" ? "hari" : "days"}
+                    rateLabel={lang === "id" ? `${usedPct.toFixed(0)}% terpakai` : `${usedPct.toFixed(0)}% used`}
+                    color={expired ? "var(--destructive)" : "var(--energy)"}
+                    locales={lang === "id" ? "id-ID" : "en-US"}
+                  />
+                  <div className="mt-1.5 flex items-center justify-between text-[10px] text-muted-foreground">
                     <span>{fmtDate(sub.startsAt)}</span>
                     <span>{fmtDate(sub.expiresAt)}</span>
                   </div>
-                  {periodTip && createPortal(
-                    <div role="tooltip" className="pointer-events-none fixed z-50 whitespace-nowrap rounded-lg bg-foreground px-2.5 py-1.5 text-[11px] font-medium text-background shadow-xl"
-                      style={{ left: periodTip.x, top: periodTip.y, transform: "translate(-50%, calc(-100% - 10px))" }}>
-                      {periodTextAt(periodTip.frac)}
-                    </div>,
-                    document.body,
-                  )}
                 </div>
               </div>
             </div>
@@ -764,7 +551,7 @@ export function SubscriptionView({ lang, highlightMonth, hideExpiredBanner }: { 
         )}
 
         <div className="min-w-0 lg:order-1 lg:col-span-5">
-          <RequestHeatmap lang={lang} days={activity} highlightMonth={highlightMonth ?? null} />
+          <RequestHeatmap lang={lang} days={activity} />
         </div>
 
       <div className="flex min-w-0 flex-col lg:order-2 lg:col-span-3">
@@ -783,6 +570,9 @@ export function SubscriptionView({ lang, highlightMonth, hideExpiredBanner }: { 
               const isAnnualView = x.key === "m1" && plusAnnual && !!annualPlan && annualPlan.priceRp > 0;
               const annualPerMonth = annualPlan ? annualPlan.priceRp / 12 : 0;
               const annualSavePct = annualPlan && x.priceRp > 0 ? Math.round((1 - annualPlan.priceRp / (x.priceRp * 12)) * 100) : 0;
+              const lit = plusAnnual && x.key === "m1";
+              const monthlyLit = x.key === "m1" && !plusAnnual;
+              const mut = "text-muted-foreground";
               // Hanya pembeda esensial yang aplikasi monitoring lain umumnya tidak punya, judul saja.
               const feats: string[] = [
                 lang === "id" ? "Kontrol inverter jarak jauh" : "Remote inverter control",
@@ -794,28 +584,27 @@ export function SubscriptionView({ lang, highlightMonth, hideExpiredBanner }: { 
               ];
               // Gaya kartu ala Z.AI: banner gradasi tier di atas, konten di bawah.
               return (
-                <div key={x.key} className={`relative flex flex-col overflow-hidden rounded-2xl border ${best ? "border-foreground/50" : "border-border"}`}>
-                  <div className="relative h-28" style={{ background: isCustom ? "linear-gradient(135deg, #450a0a 0%, #7f1d1d 45%, #b91c1c 78%, #450a0a 100%)" : `linear-gradient(135deg, ${tier.bg} 0%, #111827 60%, ${tier.border}55 100%)` }}>
-                    {best && <span className="absolute right-3 top-3 rounded-full border border-white/40 px-2.5 py-1 text-[9px] font-bold uppercase tracking-widest text-white">{lang === "id" ? "Paling hemat" : "Best value"}</span>}
+                <div key={x.key} className="relative overflow-hidden rounded-[24px] p-[12px]" style={{ backgroundColor: "#191919", boxShadow: "inset 0 1px 0 color-mix(in oklab, var(--card) 40%, transparent), inset 0 0 0 1px color-mix(in oklab, var(--foreground) 10%, transparent)" }}>
+{lit && <div aria-hidden className="pointer-events-none absolute inset-0"><GradientASCII colors={["#0d9488", "#5eead4", "#f0fdfa"]} seed={3.7} speed={0.35} shape="horizon" cellSize={13} density={0.85} glyphOpacity={0.9} glow={0.35} flicker={0.2} flow={0.5} /></div>}
+{isCustom && <div aria-hidden className="pointer-events-none absolute inset-0"><GradientASCII colors={["#be123c", "#f43f5e", "#fda4af", "#fff1f2"]} seed={11.3} speed={0.3} shape="horizon" cellSize={13} density={0.85} glyphOpacity={1} glow={0.7} flicker={0.2} flow={0.5} /></div>}
+{monthlyLit && <div aria-hidden className="pointer-events-none absolute inset-0"><GradientASCII colors={["#3b82f6", "#f6f8ff", "#a5d8ff", "#38bdf8"]} seed={7.9} speed={0.4} shape="horizon" cellSize={13} density={0.85} glyphOpacity={1} glow={0.7} flicker={0.2} flow={0.5} /></div>}
+                  <div className="relative flex h-full flex-col overflow-hidden rounded-[12px] border border-border bg-card/20 backdrop-blur-sm">
+                    {best && <span className="absolute right-3 top-3 z-10 rounded-full bg-foreground px-2.5 py-1 text-[9px] font-bold uppercase tracking-widest text-background">{lang === "id" ? "Paling hemat" : "Best value"}</span>}
                     {x.key === "m1" && annualPlan && annualPlan.priceRp > 0 ? (
                       <button type="button" aria-pressed={plusAnnual} aria-label={lang === "id" ? "Periode pembayaran" : "Billing period"} onClick={() => setPlusAnnual(!plusAnnual)} className="absolute right-3 top-3 z-10 inline-flex items-center gap-1 rounded-full bg-white px-3 py-1 text-[11px] font-semibold text-slate-900 shadow-sm transition hover:bg-white/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70">
                         {plusAnnual ? (lang === "id" ? "Bulanan" : "Monthly") : (lang === "id" ? "Tahunan" : "Annual")}
                         <ArrowUpRight className="h-3.5 w-3.5" />
                       </button>
                     ) : null}
-                  </div>
-                  {isAnnualView && annualPlan && (
-                    <span className="absolute right-3 top-[128px] rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-semibold text-white shadow-sm">{lang === "id" ? "Hemat" : "Save"} {annualSavePct}%</span>
-                  )}
                   <div className="flex flex-1 flex-col p-5">
-                    <div className="text-xl font-bold leading-tight">{isAnnualView && annualPlan ? (lang === "id" ? "1 tahun" : "1 year") : label}</div>
-                    <div className="mt-0.5 text-xs text-muted-foreground">{isCustom ? (lang === "id" ? "Business Plan · untuk perusahaan" : "Business Plan · for companies") : `${isAnnualView && annualPlan ? "Ultra Plan" : displayName} · ${isAnnualView && annualPlan ? annualPlan.days : x.days} ${lang === "id" ? "hari" : "days"}`}</div>
+                    <div className="mt-auto text-xl font-bold leading-tight">{isAnnualView && annualPlan ? (lang === "id" ? "1 tahun" : "1 year") : label}{isAnnualView && annualPlan && (<span className="ml-2 inline-flex align-middle rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-semibold text-white shadow-sm">{lang === "id" ? "Hemat" : "Save"} {annualSavePct}%</span>)}</div>
+                    <div className={`mt-0.5 text-xs ${mut}`}>{isCustom ? (lang === "id" ? "Business Plan · untuk perusahaan" : "Business Plan · for companies") : `${isAnnualView && annualPlan ? "Ultra Plan" : displayName} · ${isAnnualView && annualPlan ? annualPlan.days : x.days} ${lang === "id" ? "hari" : "days"}`}</div>
                     {isCustom ? (
                       <div className="mt-4">
                         {adminWa ? (
                           <a href={`https://wa.me/${adminWa}?text=${encodeURIComponent(lang === "id" ? `Halo admin PolarBear, saya tertarik dengan Business Plan.\n\nDevice: ${device.name}\nKebutuhan: durasi & harga disepakati` : `Hello PolarBear admin, I am interested in the Business Plan.\n\nDevice: ${device.name}\nNeed: duration & pricing to be agreed`)}`}
                             target="_blank" rel="noreferrer"
-                            className="group inline-flex items-start gap-1 rounded-sm text-3xl font-bold leading-none text-foreground transition hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground"
+                            className={`group inline-flex items-start gap-1 rounded-sm text-2xl font-bold leading-none transition hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground text-foreground`}
                             aria-label={lang === "id" ? "Hubungi Sales via WhatsApp" : "Contact Sales via WhatsApp"}>
                             {lang === "id" ? "Hubungi Sales" : "Contact Sales"}
                             <ArrowUpRight className="mt-0.5 h-6 w-6 shrink-0 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" aria-hidden />
@@ -823,44 +612,45 @@ export function SubscriptionView({ lang, highlightMonth, hideExpiredBanner }: { 
                         ) : (
                           <span className="text-3xl font-bold">{lang === "id" ? "Hubungi Sales" : "Contact Sales"}</span>
                         )}
-                        <div className="mt-1 text-[11px] text-muted-foreground">{lang === "id" ? "Harga disesuaikan dengan kebutuhan perusahaan Anda" : "Pricing tailored to your company needs"}</div>
+                        <div className={`mt-1 text-[11px] ${mut}`}>{lang === "id" ? "Harga disesuaikan dengan kebutuhan perusahaan Anda" : "Pricing tailored to your company needs"}</div>
                       </div>
                     ) : (
                       <div className="mt-4 flex h-[80px] flex-col">
                         {isAnnualView && annualPlan ? (
                           <>
-                            <span className="text-sm text-muted-foreground line-through">{fmtRp(x.priceRp * 12)}</span>
+                            <span className={`text-sm line-through ${mut}`}>{fmtRp(x.priceRp * 12)}</span>
                             <div className="flex items-baseline gap-1.5">
                               <span className="stat-num text-3xl font-bold">{fmtRp(annualPlan.priceRp)}</span>
-                              <span className="text-xs text-muted-foreground">/ {lang === "id" ? "tahun" : "year"}</span>
+                              <span className={`text-xs ${mut}`}>/ {lang === "id" ? "tahun" : "year"}</span>
                             </div>
-                            <div className="mt-1 text-[11px] text-muted-foreground">= {fmtRp(annualPerMonth)}/{lang === "id" ? "bln" : "mo"} · ± {fmtRp(annualPlan.priceRp / 365)}/{lang === "id" ? "hari" : "day"}</div>
+                            <div className={`mt-1 text-[11px] ${mut}`}>= {fmtRp(annualPerMonth)}/{lang === "id" ? "bln" : "mo"} · ± {fmtRp(annualPlan.priceRp / 365)}/{lang === "id" ? "hari" : "day"}</div>
                           </>
                         ) : (
                           <>
                             {x.key === "m1" && x.priceRp > 0 && x.priceRp < 20000 && (
-                              <span className="text-sm text-muted-foreground line-through">{fmtRp(20000)}</span>
+                              <span className={`text-sm line-through ${mut}`}>{fmtRp(20000)}</span>
                             )}
                             <div className="flex items-baseline gap-1.5">
                               <span className="stat-num text-3xl font-bold">{fmtRp(x.priceRp)}</span>
-                              <span className="text-xs text-muted-foreground">/ {x.days} {lang === "id" ? "hari" : "days"}</span>
+                              <span className={`text-xs ${mut}`}>/ {x.days} {lang === "id" ? "hari" : "days"}</span>
                             </div>
-                            <div className="mt-1 text-[11px] text-muted-foreground">± {fmtRp(perMonth)}/{lang === "id" ? "bln" : "mo"} · {fmtRp(perDay)}/{lang === "id" ? "hari" : "day"}</div>
+                            <div className={`mt-1 text-[11px] ${mut}`}>± {fmtRp(perMonth)}/{lang === "id" ? "bln" : "mo"} · {fmtRp(perDay)}/{lang === "id" ? "hari" : "day"}</div>
                           </>
                         )}
                       </div>
                     )}
-                    <div className="mt-4 border-t border-border/60 pt-4">
-                      <div className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">{lang === "id" ? "Fitur unggulan" : "Standout features"}</div>
+                    <div className={`mt-4 pt-4 border-t border-border/60`}>
+                      <div className={`text-[10px] font-semibold uppercase tracking-[0.16em] ${mut}`}>{lang === "id" ? "Fitur unggulan" : "Standout features"}</div>
                       <ul className="mt-2.5 space-y-2 text-xs leading-snug">
                         {feats.map((title) => (
                           <li key={title} className="flex items-start gap-2">
-                            <Check className="mt-0.5 h-4 w-4 shrink-0 text-foreground" />
-                            <span className="font-medium text-foreground">{title}</span>
+                            <Check className={`mt-0.5 h-4 w-4 shrink-0 text-foreground`} />
+                            <span className={`font-medium text-foreground`}>{title}</span>
                           </li>
                         ))}
                       </ul>
                     </div>
+                  </div>
                   </div>
                 </div>
               );

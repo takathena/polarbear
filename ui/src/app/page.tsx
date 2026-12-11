@@ -3,7 +3,7 @@
 // DR-13: satu aplikasi; /admin adalah route terpisah yang dijaga role.
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Eye, EyeOff, ShieldCheck, Activity, ArrowRight, BatteryMedium, Leaf } from "lucide-react";
+import { Eye, EyeOff, ShieldCheck, ArrowRight } from "lucide-react";
 import { BearLogo, LangToggle, Sidebar, Topbar } from "@/components/polarbear/chrome";
 import { EnergyFlow } from "@/components/polarbear/viz";
 import { DashboardView } from "@/components/polarbear/dashboard";
@@ -64,79 +64,31 @@ function LoginScreen({ lang }: { lang: Lang }) {
       <div className="pointer-events-none absolute inset-0" aria-hidden>
       </div>
 
-      <div className="relative mx-auto grid min-h-screen w-full max-w-7xl items-center gap-10 px-5 py-8 lg:grid-cols-[1.1fr_minmax(400px,0.9fr)] lg:px-10">
+      <div className="relative mx-auto grid min-h-screen w-full max-w-7xl content-center items-stretch gap-10 px-5 py-8 lg:grid-cols-[1.1fr_minmax(400px,0.9fr)] lg:px-10">
         {/* ================= brand / visual ================= */}
         <section className="hidden flex-col justify-center lg:flex">
-          <div className="flex items-center gap-3">
-            <div className="grid h-12 w-12 place-items-center rounded-2xl bg-gradient-to-br from-ice via-ice-strong to-ice-deep text-[#111111] shadow-lg shadow-energy/25">
-              <BearLogo size={28} />
-            </div>
-            <div>
-              <div className="text-lg font-bold tracking-tight">{t(lang, "appName")}</div>
-              <div className="text-[10px] font-bold uppercase tracking-[0.24em] text-muted-foreground">Solar Command Center</div>
-            </div>
-          </div>
-
-          <h1 className="mt-10 max-w-xl text-4xl font-bold leading-[1.08] tracking-tight xl:text-[3.35rem]">
+          <h1 className="max-w-2xl text-4xl font-bold leading-[1.08] tracking-tight xl:text-[3rem]">
             {lang === "id" ? (
               <>Seluruh energi rumah,<br /><span className="text-gradient">dalam satu layar.</span></>
             ) : (
               <>Every watt of your home,<br /><span className="text-gradient">on one screen.</span></>
             )}
           </h1>
-          <p className="mt-4 max-w-lg text-sm leading-relaxed text-muted-foreground">
-            {lang === "id"
-              ? "Pantau produksi PLTS, isi baterai, beban rumah, dan penghematan secara real-time. Kendalikan inverter dari mana saja — tanpa perlu buka aplikasi pabrikan yang rumit."
-              : "Track solar production, battery state, home load, and savings in real time. Control your inverter from anywhere — without a clunky factory app."}
-          </p>
-
           <div className="mt-8 rounded-3xl border border-border/60 bg-card/90 p-2">
             <EnergyFlow online pvW={3240} loadW={780} battW={-1460} soc={78} gridW={0} />
           </div>
 
-          <div className="mt-5 flex flex-wrap gap-2 text-[11px]">
-            {[
-              { icon: <Activity className="h-3.5 w-3.5" />, id: "Real-time 5 detik", en: "5-second live data" },
-              { icon: <BatteryMedium className="h-3.5 w-3.5" />, id: "Kendali inverter", en: "Inverter control" },
-              { icon: <Leaf className="h-3.5 w-3.5" />, id: "Hitung hemat otomatis", en: "Automatic savings" },
-            ].map((f) => (
-              <span key={f.en} className="inline-flex items-center gap-1.5 rounded-full border border-border/60 bg-background/40 px-3 py-1.5 text-muted-foreground">
-                <span className="text-energy">{f.icon}</span>
-                {lang === "id" ? f.id : f.en}
-              </span>
-            ))}
-          </div>
         </section>
 
         {/* ================= login card ================= */}
-        <section className="mx-auto w-full max-w-md">
-          <div className="mb-6 flex items-center justify-between lg:hidden">
-            <div className="flex items-center gap-2.5">
-              <div className="grid h-10 w-10 place-items-center rounded-2xl bg-gradient-to-br from-ice via-ice-strong to-ice-deep text-[#111111]">
-                <BearLogo size={24} />
-              </div>
+        <section className="mx-auto flex w-full max-w-md flex-col">
+          <div className="pb-card flex flex-1 flex-col justify-center p-6 md:p-7">
+            <div className="mb-6 flex items-start justify-between gap-3">
               <div>
-                <div className="text-sm font-bold">{t(lang, "appName")}</div>
-                <div className="text-[9px] font-bold uppercase tracking-[0.2em] text-muted-foreground">Command Center</div>
+                <h2 className="text-xl font-bold tracking-tight">{t(lang, "loginTitle")}</h2>
+                <p className="mt-1 text-xs text-muted-foreground">{t(lang, "loginSubReal")}</p>
               </div>
-            </div>
-            <LangToggle />
-          </div>
-
-          <div className="pb-card p-6 md:p-7">
-            <div className="mb-5 flex items-center justify-between">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-foreground/25 bg-foreground/10 px-2.5 py-1 text-[10px] font-semibold text-foreground">
-                <span className="relative flex h-1.5 w-1.5"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-foreground opacity-70" /><span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-foreground" /></span>
-                {lang === "id" ? "Sistem siap" : "System ready"}
-              </span>
-              <div className="hidden items-center gap-1.5 lg:flex">
-                <LangToggle />
-              </div>
-            </div>
-
-            <div className="mb-6">
-              <h2 className="text-xl font-bold tracking-tight">{t(lang, "loginTitle")}</h2>
-              <p className="mt-1 text-xs text-muted-foreground">{t(lang, "loginSubReal")}</p>
+              <LangToggle />
             </div>
 
             <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); submit(); }}>
@@ -174,9 +126,6 @@ function LoginScreen({ lang }: { lang: Lang }) {
             </div>
           </div>
 
-          <p className="mt-4 text-center text-[10px] uppercase tracking-[0.18em] text-muted-foreground/70">
-            PolarBear · ESP32 · Modbus RS485
-          </p>
         </section>
       </div>
       <Toaster position="top-center" />
@@ -316,7 +265,7 @@ export default function Page() {
               {subNear ? (
                 <SubscriptionView lang={lang} highlightMonth={selMonth} hideExpiredBanner />
               ) : (
-                <div ref={subAnchorRef} aria-hidden="true"><Skeleton className="h-72 rounded-2xl" /></div>
+                <div ref={subAnchorRef} aria-hidden="true"><Skeleton className="h-[420px] rounded-xl" /></div>
               )}
             </div>
           )}

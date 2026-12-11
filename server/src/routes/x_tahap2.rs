@@ -65,6 +65,7 @@ pub async fn get_goals(
         "monthTotalKwh": snap.month_total,
         "todayHematKwh": snap.today_hemat,
         "streak": snap.streak,
+        "bestStreak": snap.best_streak,
         "totalHematKwh": snap.total_hemat_kwh,
         "totalPvKwh": snap.total_pv_kwh,
         "totalBattKwh": snap.total_batt_kwh,

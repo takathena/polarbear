@@ -33,6 +33,9 @@
   --color-secondary: var(--secondary);
   --color-primary-foreground: var(--primary-foreground);
   --color-primary: var(--primary);
+  --color-primary-pressed: var(--primary-pressed);
+  --color-primary-link: var(--primary-link);
+  --color-primary-tint: var(--primary-tint);
   --color-popover-foreground: var(--popover-foreground);
   --color-popover: var(--popover);
   --color-card-foreground: var(--card-foreground);
@@ -165,6 +168,102 @@
   --sidebar-ring: #c4c0b6;
 }
 
+/* ============================================================
+   Notion DESIGN.md tokens override tema glacier di atas.
+   Terang: kanvas putih bersih, tinta hitam, biru #0075DE untuk aksi.
+   Gelap: padanan hangat dari token yang sama.
+   ============================================================ */
+:root {
+  --radius: 0.75rem;
+  --background: #ffffff;
+  --foreground: #000000;
+  --card: #ffffff;
+  --card-foreground: #000000;
+  --popover: #ffffff;
+  --popover-foreground: #000000;
+  --primary: #0075de;
+  --primary-foreground: #ffffff;
+  --primary-pressed: #005bab;
+  --primary-link: #097fe8;
+  --primary-tint: #e6f3fe;
+  --secondary: #e6f3fe;
+  --secondary-foreground: #005bab;
+  --muted: #f6f5f4;
+  --muted-foreground: #615d59;
+  --accent: #f6f5f4;
+  --accent-foreground: #1a1a1a;
+  --destructive: #e32d14;
+  --border: rgb(0 0 0 / 0.1);
+  --input: rgb(0 0 0 / 0.12);
+  --ring: #0075de;
+  --pv-strong: #b45309;
+  --tosca: #0d9488;
+  --solar: #e89d01;
+  --energy: #0075de;
+  --battery: #1aae39;
+  --grid: #6d5df6;
+  --surface: #ffffff;
+  --ice: #a39e98;
+  --ice-strong: #615d59;
+  --ice-deep: #45403b;
+  --chart-1: #e89d01;
+  --chart-2: #0075de;
+  --chart-3: #1aae39;
+  --chart-4: #6d5df6;
+  --chart-5: #e32d14;
+  --sidebar: #f6f5f4;
+  --sidebar-foreground: #000000;
+  --sidebar-primary: #0075de;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #e6f3fe;
+  --sidebar-accent-foreground: #005bab;
+  --sidebar-border: rgb(0 0 0 / 0.1);
+  --sidebar-ring: #0075de;
+}
+.dark {
+  --background: #191919;
+  --foreground: #f2f0ec;
+  --card: #232321;
+  --card-foreground: #f2f0ec;
+  --popover: #232321;
+  --popover-foreground: #f2f0ec;
+  --primary: #0075de;
+  --primary-foreground: #ffffff;
+  --primary-pressed: #2e8fe8;
+  --primary-link: #7ab8f5;
+  --primary-tint: #14324f;
+  --secondary: #14324f;
+  --secondary-foreground: #8fc3f8;
+  --muted: #242423;
+  --muted-foreground: #a39e98;
+  --accent: #2b2b29;
+  --accent-foreground: #f2f0ec;
+  --destructive: #f64932;
+  --border: rgb(255 255 255 / 0.12);
+  --input: rgb(255 255 255 / 0.14);
+  --ring: #2e8fe8;
+  --pv-strong: #facc15;
+  --tosca: #2dd4bf;
+  --solar: #ffb110;
+  --energy: #4b9be6;
+  --battery: #35c24f;
+  --grid: #9d8cff;
+  --surface: rgb(35 35 33 / 0.72);
+  --chart-1: #ffb110;
+  --chart-2: #4b9be6;
+  --chart-3: #35c24f;
+  --chart-4: #9d8cff;
+  --chart-5: #f64932;
+  --sidebar: #1e1e1c;
+  --sidebar-foreground: #f2f0ec;
+  --sidebar-primary: #0075de;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #14324f;
+  --sidebar-accent-foreground: #8fc3f8;
+  --sidebar-border: rgb(255 255 255 / 0.12);
+  --sidebar-ring: #2e8fe8;
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
@@ -176,7 +275,7 @@
     font-family: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   }
   ::selection {
-    background: color-mix(in oklab, var(--ice) 55%, transparent);
+    background: color-mix(in oklab, var(--primary) 18%, transparent);
   }
 }
 
@@ -191,10 +290,7 @@
   inset: 0;
   z-index: -1;
   pointer-events: none;
-  background:
-    radial-gradient(60rem 32rem at 82% -12%, color-mix(in oklab, var(--solar) 16%, transparent), transparent 60%),
-    radial-gradient(48rem 28rem at -10% 8%, color-mix(in oklab, var(--energy) 13%, transparent), transparent 62%),
-    radial-gradient(46rem 30rem at 50% 118%, color-mix(in oklab, var(--battery) 10%, transparent), transparent 60%);
+  background: none;
 }
 .pb-grid::after {
   content: "";
@@ -202,12 +298,7 @@
   inset: 0;
   z-index: -1;
   pointer-events: none;
-  opacity: 0.35;
-  background-image:
-    linear-gradient(to right, color-mix(in oklab, var(--foreground) 6%, transparent) 1px, transparent 1px),
-    linear-gradient(to bottom, color-mix(in oklab, var(--foreground) 6%, transparent) 1px, transparent 1px);
-  background-size: 44px 44px;
-  mask-image: radial-gradient(ellipse 80% 60% at 50% 0%, black 20%, transparent 75%);
+  background-image: none;
 }
 
 /* ---------- surfaces ---------- */
@@ -216,51 +307,50 @@
   border: 1px solid color-mix(in oklab, var(--foreground) 8%, transparent);
 }
 .dark .glass {
-  background: linear-gradient(150deg, color-mix(in oklab, var(--card) 90%, transparent), color-mix(in oklab, var(--background) 78%, transparent));
-  box-shadow: 0 1px 0 0 color-mix(in oklab, white 7%, transparent) inset, 0 22px 50px -30px rgba(0, 0, 0, 0.8);
+  background: color-mix(in oklab, var(--card) 92%, transparent);
+  box-shadow: 0 1px 0 0 color-mix(in oklab, white 6%, transparent) inset;
 }
 .pb-card {
   position: relative;
-  border-radius: var(--radius-2xl);
-  border: 1px solid color-mix(in oklab, var(--foreground) 8%, transparent);
-  background: color-mix(in oklab, var(--card) 88%, transparent);
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.04);
   transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.25s, border-color 0.25s;
 }
 .dark .pb-card {
-  background: linear-gradient(155deg, color-mix(in oklab, var(--card) 92%, transparent), color-mix(in oklab, var(--background) 82%, transparent));
-  box-shadow: 0 1px 0 0 color-mix(in oklab, white 6%, transparent) inset, 0 26px 60px -38px rgba(0, 0, 0, 0.9);
+  background: var(--card);
+  box-shadow: 0 1px 0 0 color-mix(in oklab, white 5%, transparent) inset;
 }
 .pb-card:hover {
   transform: translateY(-2px);
-  border-color: color-mix(in oklab, var(--ice-strong) 45%, transparent);
-  box-shadow: 0 1px 0 0 color-mix(in oklab, white 8%, transparent) inset, 0 30px 70px -36px color-mix(in oklab, var(--ice-strong) 35%, transparent);
+  border-color: color-mix(in oklab, var(--foreground) 22%, transparent);
+  box-shadow: rgba(0, 0, 0, 0.01) 0px 0.175px 1.041px 0px, rgba(0, 0, 0, 0.02) 0px 0.8px 2.925px 0px, rgba(0, 0, 0, 0.027) 0px 2.025px 7.847px 0px, rgba(0, 0, 0, 0.04) 0px 4px 18px 0px;
 }
 .pb-card-flat:hover { transform: none; }
 
 /* ---------- unify shadcn Card with glass surface ---------- */
 [data-slot="card"] {
-  border-radius: var(--radius-2xl);
-  border: 1px solid color-mix(in oklab, var(--foreground) 8%, transparent);
-  background: color-mix(in oklab, var(--card) 90%, transparent);
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.04);
   transition: border-color 0.25s, box-shadow 0.25s, transform 0.25s;
 }
 .dark [data-slot="card"] {
-  background: linear-gradient(155deg, color-mix(in oklab, var(--card) 94%, transparent), color-mix(in oklab, var(--background) 84%, transparent));
-  box-shadow: 0 1px 0 0 color-mix(in oklab, white 5%, transparent) inset, 0 22px 50px -40px rgba(0, 0, 0, 0.85);
+  background: var(--card);
+  box-shadow: 0 1px 0 0 color-mix(in oklab, white 5%, transparent) inset;
 }
 [data-slot="card"]:hover {
-  border-color: color-mix(in oklab, var(--ice-strong) 35%, transparent);
+  border-color: color-mix(in oklab, var(--foreground) 22%, transparent);
 }
 
 /* ---------- text helpers ---------- */
 .text-gradient {
-  background: linear-gradient(100deg, var(--solar), var(--energy) 46%, var(--battery));
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  color: var(--primary);
 }
 .stat-num {
-  font-family: var(--font-jbmono), ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.03em;
 }
@@ -277,7 +367,9 @@
 /* Bubble hover bawaan Plotly dimatikan total; semua tooltip diganti custom (plotly.tsx). */
 .hovertext { display: none !important; }
 
-.fade-up { animation: fadeUp 0.45s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.fade-up { animation: fadeUp 0.45s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
+@keyframes tip-pop { from { opacity: 0; transform: scale(0.96) translateY(2px); } to { opacity: 1; transform: none; } }
+.animate-tip-pop { animation: tip-pop 160ms ease-out both; }
 @keyframes fadeUp {
   from { opacity: 0; transform: translateY(10px); }
   to { opacity: 1; transform: translateY(0); }
@@ -370,7 +462,10 @@ html, body { scroll-behavior: smooth; }
 }
 .animate-streak-pop { animation: streak-pop 0.55s cubic-bezier(0.34, 1.56, 0.64, 1) both; }
 .animate-flame-wobble { animation: flame-wobble 2.2s ease-in-out infinite; transform-origin: 50% 85%; }
-.animate-confetti-fly { animation: confetti-fly 0.9s cubic-bezier(0.17, 0.67, 0.35, 1) forwards; }
+.animate-confetti-fly { animation: confetti-fly 0.9s cubic-bezier(0.17, 0.67, 0.35, 1) forwards; will-change: transform, opacity; }
+/* NumberRoll (Hairline UI): kolom digit masuk/keluar. */
+@keyframes ui-col-in { from { max-width: 0; opacity: 0; } to { max-width: 1em; opacity: 1; } }
+@keyframes ui-col-out { from { max-width: 1em; opacity: 1; } to { max-width: 0; opacity: 0; } }
 
 /* Lencana diraih: melayang lembut tanpa henti, delay per lencana diatur inline. */
 @keyframes badge-float {

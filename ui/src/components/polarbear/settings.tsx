@@ -3,7 +3,7 @@
 // lokasi cuaca per device (F-8), admin: threshold cuaca + URL server, rumus F10
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Palette, Languages, Coins, CloudSun, Zap, Bot, Server, SunMedium, MapPin, Send, Search, KeyRound, Link2, Info } from "lucide-react";
+import { Palette, Languages, Coins, CloudSun, Zap, Bot, Server, SunMedium, MapPin, Send, Search, KeyRound, Link2, Info, Save } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,6 +14,8 @@ import { useStore } from "@/lib/store";
 import { t, type DictKey } from "@/lib/i18n";
 import { pbGet, pbPost, pbApiPatch, fmtRp, type Lang } from "@/lib/pb";
 import { IntegrationsView } from "@/components/polarbear/features";
+import { ButtonGroup } from "@/components/polarbear/button-group";
+import { ActionButton } from "@/components/polarbear/action-button";
 
 type GeoResult = { id: number; name: string; lat: number; lon: number; label: string };
 
@@ -41,14 +43,15 @@ export function SettingsView({ lang }: { lang: Lang }) {
   const [pwNew, setPwNew] = useState("");
   const [pwBusy, setPwBusy] = useState(false);
   const changePassword = async () => {
-    if (!pwOld || pwNew.length < 8) { toast.error(t(lang, "pwFail")); return; }
+    if (!pwOld || pwNew.length < 8) { toast.error(t(lang, "pwFail")); return false; }
     setPwBusy(true);
     try {
       await pbPost("/api/me/password", { oldPassword: pwOld, newPassword: pwNew });
       toast.success(t(lang, "pwOk"));
       setPwOld(""); setPwNew("");
-    } catch { toast.error(t(lang, "pwFail")); }
-    setPwBusy(false);
+      return true;
+    } catch { toast.error(t(lang, "pwFail")); return false; }
+    finally { setPwBusy(false); }
   };
 
   // lokasi cuaca
@@ -138,7 +141,8 @@ export function SettingsView({ lang }: { lang: Lang }) {
       setSession(r.user);
       if (okMsg) toast.success(okMsg);
       bumpRefresh();
-    } catch { toast.error("Failed"); }
+      return true;
+    } catch { toast.error("Failed"); return false; }
   };
 
   const testTelegram = async () => {
@@ -177,7 +181,8 @@ export function SettingsView({ lang }: { lang: Lang }) {
         adminTelegram: { botToken: admBot, chatId: admChat },
       });
       toast.success(t(lang, "saved"));
-    } catch { toast.error("Failed"); }
+      return true;
+    } catch { toast.error("Failed"); return false; }
   };
 
   const toggleEvent = (ev: string) => {
@@ -208,46 +213,36 @@ export function SettingsView({ lang }: { lang: Lang }) {
 
   return (
     <div className="space-y-4">
-      <div className="sticky top-[var(--stick-offset,72px)] z-30 flex flex-wrap gap-1.5 rounded-2xl border border-border/60 bg-background/80 p-2 backdrop-blur-md">
-        {chips.map((c) => (
-          <button key={c.id} type="button" onClick={() => jump(c.id)} aria-current={activeChip === c.id ? "true" : undefined}
-            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ice-strong)] ${activeChip === c.id ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card text-muted-foreground hover:border-foreground/40 hover:text-foreground"}`}>
-            <c.icon className="h-3 w-3" />{c.label}
-          </button>
-        ))}
+      <div className="sticky top-[var(--stick-offset,72px)] z-50 flex justify-center pointer-events-none isolate">
+        <div className="pointer-events-auto max-w-full overflow-x-auto [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <ButtonGroup className="[&>button]:h-9 [&>button]:text-sm" size="md" collapseLabels={false} label="Sections" items={chips.map((c) => ({ id: c.id, label: c.label, icon: <c.icon className="h-3.5 w-3.5" />, active: activeChip === c.id, onClick: () => jump(c.id) }))} />
+        </div>
       </div>
       <div className="grid items-start gap-4 xl:grid-cols-2">
       {/* tampilan */}
-      <Card id="set-tampilan" className="rounded-2xl scroll-mt-[calc(var(--stick-offset,72px)+52px)]">
+      <Card id="set-tampilan" className="rounded-[12px] scroll-mt-[calc(var(--stick-offset,72px)+52px)]">
         <CardHeader className="pb-3"><CardTitle className="text-sm font-semibold flex items-center gap-2"><Palette className="h-4 w-4" />{t(lang, "appearance")}</CardTitle></CardHeader>
         <CardContent className="space-y-4">
           <div className="flex items-center justify-between">
             <span className="text-sm flex items-center gap-2"><SunMedium className="h-4 w-4 text-muted-foreground" />{t(lang, "theme")}</span>
-            <div className="inline-flex rounded-full border border-border p-0.5">
-              {([["light", "themeLight"], ["dark", "themeDark"], ["system", "themeSystem"]] as const).map(([v, k]) => (
-                <button key={v} onClick={() => setTheme(v)}
-                  className={`px-3 py-1 rounded-full text-xs font-medium transition-colors ${theme === v ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"}`}>
-                  {t(lang, k)}
-                </button>
-              ))}
-            </div>
+            <ButtonGroup size="md" label={t(lang, "theme")} items={[
+              { id: "light", label: t(lang, "themeLight"), active: theme === "light", onClick: () => setTheme("light") },
+              { id: "dark", label: t(lang, "themeDark"), active: theme === "dark", onClick: () => setTheme("dark") },
+              { id: "system", label: t(lang, "themeSystem"), active: theme === "system", onClick: () => setTheme("system") },
+            ]} />
           </div>
           <div className="flex items-center justify-between">
             <span className="text-sm flex items-center gap-2"><Languages className="h-4 w-4 text-muted-foreground" />{t(lang, "language")}</span>
-            <div className="inline-flex rounded-full border border-border p-0.5">
-              {(["id", "en"] as Lang[]).map((l) => (
-                <button key={l} onClick={() => setLang(l)}
-                  className={`px-3 py-1 rounded-full text-xs font-semibold uppercase transition-colors ${lang === l ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"}`}>
-                  {l}
-                </button>
-              ))}
-            </div>
+            <ButtonGroup size="md" label={t(lang, "language")} items={[
+              { id: "id", label: "ID", active: lang === "id", onClick: () => setLang("id") },
+              { id: "en", label: "EN", active: lang === "en", onClick: () => setLang("en") },
+            ]} />
           </div>
         </CardContent>
       </Card>
 
       {/* akun saya — tarif (DR-26: client dapat mengubah) */}
-      <Card id="set-akun" className="rounded-2xl scroll-mt-[calc(var(--stick-offset,72px)+52px)]">
+      <Card id="set-akun" className="rounded-[12px] scroll-mt-[calc(var(--stick-offset,72px)+52px)]">
         <CardHeader className="pb-3">
           <CardTitle className="text-sm font-semibold flex items-center gap-2"><Coins className="h-4 w-4" />{t(lang, "myAccount")}</CardTitle>
         </CardHeader>
@@ -260,9 +255,9 @@ export function SettingsView({ lang }: { lang: Lang }) {
             <span className="text-sm flex-1">{t(lang, "tariffEditable")}</span>
             <Input className="w-32 rounded-full h-9 text-right" value={rate} onChange={(e) => setRate(e.target.value)} inputMode="decimal" />
             <span className="text-sm text-muted-foreground">Rp/kWh · {fmtRp(Number(rate) || 0)}</span>
-            <Button size="sm" className="rounded-full" onClick={() => saveMe({ rateRpPerKwh: Number(rate) || 0 }, t(lang, "saved"))}>
+            <ActionButton size="sm" icon={<Save className="h-3.5 w-3.5" />} labels={{ pending: lang === "id" ? "Menyimpan" : "Saving", success: t(lang, "saved"), error: lang === "id" ? "Coba lagi" : "Try again" }} action={async () => { if (await saveMe({ rateRpPerKwh: Number(rate) || 0 }, t(lang, "saved")) === false) throw new Error("save failed"); }}>
               {t(lang, "save")}
-            </Button>
+            </ActionButton>
           </div>
           <p className="text-[11px] text-muted-foreground">{t(lang, "tariffNote")}</p>
         </CardContent>
@@ -271,7 +266,7 @@ export function SettingsView({ lang }: { lang: Lang }) {
       </div>
       <div className="grid items-start gap-4 xl:grid-cols-2">
       {/* P1-12: ganti password mandiri */}
-      <Card id="set-password" className="rounded-2xl scroll-mt-[calc(var(--stick-offset,72px)+52px)]">
+      <Card id="set-password" className="rounded-[12px] scroll-mt-[calc(var(--stick-offset,72px)+52px)]">
         <CardHeader className="pb-3">
           <CardTitle className="text-sm font-semibold flex items-center gap-2"><KeyRound className="h-4 w-4" />{t(lang, "pwTitle")}</CardTitle>
           <p className="text-xs text-muted-foreground">{t(lang, "pwSub")}</p>
@@ -289,14 +284,14 @@ export function SettingsView({ lang }: { lang: Lang }) {
                 value={pwNew} onChange={(e) => setPwNew(e.target.value)} />
             </label>
           </div>
-          <Button size="sm" className="rounded-full" disabled={pwBusy || !pwOld || pwNew.length < 8} onClick={changePassword}>
+          <ActionButton size="sm" icon={<Save className="h-3.5 w-3.5" />} disabled={pwBusy || !pwOld || pwNew.length < 8} labels={{ pending: lang === "id" ? "Menyimpan" : "Saving", success: t(lang, "pwOk"), error: t(lang, "pwFail") }} action={async () => { if (await changePassword() === false) throw new Error("change failed"); }}>
             {t(lang, "pwBtn")}
-          </Button>
+          </ActionButton>
         </CardContent>
       </Card>
 
       {/* Telegram pribadi (F-7) */}
-      <Card id="set-telegram" className="rounded-2xl scroll-mt-[calc(var(--stick-offset,72px)+52px)]">
+      <Card id="set-telegram" className="rounded-[12px] scroll-mt-[calc(var(--stick-offset,72px)+52px)]">
         <CardHeader className="pb-3">
           <CardTitle className="text-sm font-semibold flex items-center gap-2"><Bot className="h-4 w-4" />{t(lang, "telegramUserCfg")}</CardTitle>
           <p className="text-xs text-muted-foreground">{t(lang, "telegramUserSub")}</p>
@@ -330,10 +325,9 @@ export function SettingsView({ lang }: { lang: Lang }) {
               <Button size="sm" variant="outline" className="rounded-full text-xs" onClick={testTelegram}>
                 <Send className="h-3 w-3 mr-1" />{t(lang, "testSendBtn")}
               </Button>
-              <Button size="sm" className="rounded-full text-xs" disabled={savingTg}
-                onClick={() => { setSavingTg(true); saveMe({ botToken, chatId, telegramEnabled: tgEnabled, telegramEvents: events.join(",") }, t(lang, "saved")).finally(() => setSavingTg(false)); }}>
+              <ActionButton size="sm" icon={<Save className="h-3.5 w-3.5" />} disabled={savingTg} labels={{ pending: lang === "id" ? "Menyimpan" : "Saving", success: t(lang, "saved"), error: lang === "id" ? "Coba lagi" : "Try again" }} action={async () => { setSavingTg(true); try { if (await saveMe({ botToken, chatId, telegramEnabled: tgEnabled, telegramEvents: events.join(",") }, t(lang, "saved")) === false) throw new Error("save failed"); } finally { setSavingTg(false); } }}>
                 {t(lang, "save")}
-              </Button>
+              </ActionButton>
             </div>
           </div>
         </CardContent>
@@ -346,7 +340,7 @@ export function SettingsView({ lang }: { lang: Lang }) {
       </div>
 
       {/* lokasi cuaca per device (F-8) */}
-      <Card id="set-lokasi" className="rounded-2xl scroll-mt-[calc(var(--stick-offset,72px)+52px)]">
+      <Card id="set-lokasi" className="rounded-[12px] scroll-mt-[calc(var(--stick-offset,72px)+52px)]">
         <CardHeader className="pb-3">
           <CardTitle className="text-sm font-semibold flex items-center gap-2"><MapPin className="h-4 w-4" />{t(lang, "weatherLocTitle")}</CardTitle>
           <p className="text-xs text-muted-foreground">{t(lang, "weatherLocSub")}</p>
@@ -399,7 +393,7 @@ export function SettingsView({ lang }: { lang: Lang }) {
 
       <div className="grid items-start gap-4 xl:grid-cols-2">
       {/* formula F10 */}
-      <Card id="set-formula" className="rounded-2xl scroll-mt-[calc(var(--stick-offset,72px)+52px)]">
+      <Card id="set-formula" className="rounded-[12px] scroll-mt-[calc(var(--stick-offset,72px)+52px)]">
         <CardHeader className="pb-3"><CardTitle className="text-sm font-semibold flex items-center gap-2"><Zap className="h-4 w-4" />{t(lang, "formulaSection")}</CardTitle></CardHeader>
         <CardContent>
           <div className="rounded-xl bg-muted/50 p-3 text-sm font-mono">{t(lang, "methodFormula")}</div>
@@ -409,7 +403,7 @@ export function SettingsView({ lang }: { lang: Lang }) {
 
       {/* admin: server + threshold cuaca + telegram admin */}
       {isOwner && (
-        <Card id="set-server" className="rounded-2xl scroll-mt-[calc(var(--stick-offset,72px)+52px)]">
+        <Card id="set-server" className="rounded-[12px] scroll-mt-[calc(var(--stick-offset,72px)+52px)]">
           <CardHeader className="pb-3"><CardTitle className="text-sm font-semibold flex items-center gap-2"><CloudSun className="h-4 w-4" />{t(lang, "serverCfg")} · Admin</CardTitle></CardHeader>
           <CardContent className="space-y-4">
             <div className="grid sm:grid-cols-2 gap-4">
@@ -439,7 +433,7 @@ export function SettingsView({ lang }: { lang: Lang }) {
               </label>
             </div>
             <div className="flex gap-2">
-              <Button size="sm" className="rounded-full" onClick={saveAdmin}>{t(lang, "save")}</Button>
+              <ActionButton size="sm" icon={<Save className="h-3.5 w-3.5" />} labels={{ pending: lang === "id" ? "Menyimpan" : "Saving", success: t(lang, "saved"), error: lang === "id" ? "Coba lagi" : "Try again" }} action={async () => { if (await saveAdmin() === false) throw new Error("save failed"); }}>{t(lang, "save")}</ActionButton>
               <Button size="sm" variant="outline" className="rounded-full" onClick={() => pbPost<{ delivered: boolean }>("/api/admin", { action: "test-admin-telegram" }).then((r) => toast.success(r.delivered ? t(lang, "testSent") : t(lang, "testFailed"))).catch(() => toast.error(t(lang, "testFailed")))}>
                 <Send className="h-3 w-3 mr-1" />{t(lang, "testSendBtn")}
               </Button>
@@ -449,7 +443,7 @@ export function SettingsView({ lang }: { lang: Lang }) {
       )}
 
       {/* about */}
-      <Card id="set-about" className="rounded-2xl scroll-mt-[calc(var(--stick-offset,72px)+52px)]">
+      <Card id="set-about" className="rounded-[12px] scroll-mt-[calc(var(--stick-offset,72px)+52px)]">
         <CardHeader className="pb-3"><CardTitle className="text-sm font-semibold">{t(lang, "about")}</CardTitle></CardHeader>
         <CardContent>
           <p className="text-xs text-muted-foreground leading-relaxed">{t(lang, "aboutText")}</p>

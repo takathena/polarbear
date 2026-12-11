@@ -1,13 +1,13 @@
 "use client";
 // Shell chrome — solar command center: grouped nav, glass surfaces, live status.
-import { useEffect, useState, type PointerEvent as RPointerEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import type { ComponentType } from "react";
 import { toast } from "sonner";
 import { useTheme } from "next-themes";
 import {
   LayoutDashboard, RadioTower, Bell, BarChart3, ShieldCheck, Settings,
   Sun, Moon, Menu, MonitorSmartphone, LogOut, GitCompareArrows, Trophy, Layers,
-  ChevronRight, PanelLeftClose, PanelLeftOpen,
+  ChevronDown, PanelLeftClose, PanelLeftOpen,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTrigger, SheetTitle } from "@/components/ui/sheet";
@@ -16,6 +16,7 @@ import { useStore } from "@/lib/store";
 import { t, type DictKey } from "@/lib/i18n";
 import type { Lang, ViewKey } from "@/lib/pb";
 import { pbGet } from "@/lib/pb";
+import { IconMorph } from "@/components/polarbear/icon-morph";
 
 export function BearLogo({ size = 26 }: { size?: number }) {
   return (
@@ -59,14 +60,20 @@ const GROUPS: { title: string; items: NavItem[] }[] = [
   },
 ];
 
+// Aksen per grup nav (sejajar indeks GROUPS): warna chip ikon item aktif, warna judul, bar item aktif.
+const GROUP_META: { chip: string; text: string; bar: string }[] = [
+  { chip: "bg-cyan-500", text: "text-cyan-600 dark:text-cyan-300", bar: "bg-cyan-500" },
+  { chip: "bg-emerald-500", text: "text-emerald-600 dark:text-emerald-300", bar: "bg-emerald-500" },
+  { chip: "bg-blue-600", text: "text-blue-600 dark:text-blue-300", bar: "bg-blue-600" },
+];
+
 export function ThemeToggle() {
   const { resolvedTheme, setTheme } = useTheme();
   const toggle = () => setTheme(resolvedTheme === "dark" ? "light" : "dark");
   return (
     <Button variant="ghost" size="icon" aria-label="Toggle theme" onClick={toggle}
-      className="relative overflow-hidden rounded-full hover:bg-transparent dark:hover:bg-transparent">
-      <Sun className="absolute inset-0 m-auto h-4 w-4 transition-all duration-300 dark:scale-0 dark:-rotate-90 dark:opacity-0" />
-      <Moon className="absolute inset-0 m-auto h-4 w-4 hidden transition-all duration-300 dark:block" />
+      className="rounded-full hover:bg-transparent dark:hover:bg-transparent">
+      <IconMorph from={<Sun className="h-4 w-4" />} to={<Moon className="h-4 w-4" />} active={resolvedTheme === "dark"} mode="rotate" size={16} />
     </Button>
   );
 }
@@ -122,45 +129,53 @@ function NavList({ onNavigate }: { onNavigate?: () => void }) {
   }, [view]);
 
   const isOwner = session?.role === "admin";
+  const items = GROUPS.flatMap((g) => g.items).filter((i) => !i.ownerOnly || isOwner);
+  const navRef = useRef<HTMLElement>(null);
+  const [ghost, setGhost] = useState<{ top: number; h: number; ready: boolean }>({ top: 0, h: 36, ready: false });
+
+  useLayoutEffect(() => {
+    const nav = navRef.current;
+    if (!nav) return;
+    const measure = () => {
+      const el = nav.querySelector<HTMLElement>('[aria-current="page"]');
+      if (!el) { setGhost((g) => (g.ready ? { ...g, h: 0 } : g)); return; }
+      setGhost({ top: el.offsetTop, h: el.offsetHeight, ready: true });
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(nav);
+    return () => ro.disconnect();
+  }, [view, items.length]);
+
   return (
-    <nav className="flex flex-col gap-5 px-3 pb-3" aria-label="Main">
-      {GROUPS.map((group) => {
-        const items = group.items.filter((i) => !i.ownerOnly || isOwner);
-        if (!items.length) return null;
+    <nav ref={navRef} className="relative flex flex-col gap-0.5 px-2 pb-3 [--ui-sb-active:color-mix(in_oklab,var(--foreground)_10%,var(--sidebar))] [--ui-sb-hover:color-mix(in_oklab,var(--foreground)_3.2%,transparent)]" aria-label="Main">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute left-2 right-2 rounded-[10px] bg-[var(--ui-sb-active)]"
+        style={{ top: ghost.top, height: ghost.h, opacity: ghost.ready ? 1 : 0, transition: ghost.ready ? "top 300ms cubic-bezier(0.16,1,0.3,1), height 300ms cubic-bezier(0.16,1,0.3,1), opacity 150ms" : "none" }}
+      />
+      {items.map((item) => {
+        const Icon = item.icon;
+        const active = view === item.key;
         return (
-          <div key={group.title}>
-            <div className="px-3 pb-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-muted-foreground/60">{group.title}</div>
-            <div className="space-y-0.5">
-              {items.map((item) => {
-                const Icon = item.icon;
-                const active = view === item.key;
-                return (
-                  <button
-                    key={item.key}
-                    onClick={() => { setView(item.key); onNavigate?.(); }}
-                    aria-current={active ? "page" : undefined}
-                    className={`group relative flex w-full items-center gap-3 rounded-xl px-3 py-2 text-[13px] transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--solar)] ${
-                      active
-                        ? "bg-primary/20 font-semibold text-foreground"
-                        : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
-                    }`}
-                  >
-                    {active && <span aria-hidden className="absolute left-0 top-1/2 h-5 w-1 -translate-y-1/2 rounded-r-full bg-primary" />}
-                    <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg transition-all ${active ? "bg-[#595959] text-white shadow-sm dark:bg-primary dark:text-primary-foreground" : "bg-muted/70 text-muted-foreground group-hover:bg-muted group-hover:text-foreground"}`}>
-                      <Icon className="h-4 w-4" />
-                    </span>
-                    <span className="flex-1 text-left">{t(lang, item.label)}</span>
-                    {item.key === "alerts" && unread > 0 && (
-                      <span className={`flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[10px] font-bold ${
-                        active ? "bg-primary/20 text-foreground" : "bg-foreground text-background"
-                      }`}>{unread}</span>
-                    )}
-                    {active && <ChevronRight className="h-3.5 w-3.5 opacity-70" />}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+          <button
+            key={item.key}
+            type="button"
+            onClick={() => { setView(item.key); onNavigate?.(); }}
+            aria-current={active ? "page" : undefined}
+            className={`relative z-[1] flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-[10px] pl-[14px] pr-2 text-left text-[13.5px] outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-ring/50 ${
+              active ? "font-medium text-foreground" : "font-normal text-muted-foreground hover:bg-[var(--ui-sb-hover)] hover:text-foreground"
+            }`}
+          >
+            <span aria-hidden="true" className={`pointer-events-none absolute left-1 top-1/2 h-3.5 w-[2.5px] -translate-y-1/2 rounded-full bg-primary transition-opacity duration-150 ${active ? "opacity-100" : "opacity-0"}`} />
+            <span className="relative flex size-4 shrink-0 items-center justify-center">
+              <Icon className="size-4" strokeWidth={1.75} aria-hidden="true" />
+            </span>
+            <span className="min-w-0 flex-1 overflow-clip whitespace-nowrap [mask-image:linear-gradient(to_right,black_calc(100%-16px),transparent)]">{t(lang, item.label)}</span>
+            {item.key === "alerts" && unread > 0 && (
+              <span aria-hidden="true" className="pointer-events-none absolute right-1.5 top-1/2 -mt-[9px] flex h-[18px] min-w-[18px] items-center justify-center overflow-hidden rounded-full bg-primary px-[5px] text-[11px] font-medium leading-[1.15] tabular-nums text-primary-foreground">{unread > 9 ? "9+" : unread}</span>
+            )}
+          </button>
         );
       })}
     </nav>
@@ -230,7 +245,8 @@ function SidebarInner({ onNavigate }: { onNavigate?: () => void }) {
 }
 
 export function Sidebar() {
-  const { lang, sidebarW: w, setSidebarW } = useStore();
+  const { lang, sidebarW, setSidebarW } = useStore();
+  const w = Math.min(sidebarW, 258);
   const onResizeDown = (e: RPointerEvent<HTMLDivElement>) => {
     e.preventDefault();
     const startX = e.clientX;

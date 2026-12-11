@@ -5,10 +5,12 @@ import { toast } from "sonner";
 import {
   RadioTower, MapPin, User, BatteryMedium, Sun, Home, Thermometer, KeyRound, Copy, Check,
   AlertTriangle, ChevronDown, Lock, Eye, EyeOff, RefreshCw, History,
-  Zap, Activity, BatteryCharging, Leaf,
+  Zap, Activity, BatteryCharging, Leaf, Save,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ActionButton } from "@/components/polarbear/action-button";
+import { IconMorph } from "@/components/polarbear/icon-morph";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
@@ -42,7 +44,7 @@ function CopyBtn({ text, lang }: { text: string; lang: Lang }) {
         } catch { toast.error("Clipboard unavailable"); }
       }}
     >
-      {ok ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+      <IconMorph from={<Copy className="h-3.5 w-3.5" />} to={<Check className="h-3.5 w-3.5" />} active={ok} mode="draw" size={14} />
     </Button>
   );
 }
@@ -446,7 +448,8 @@ function DeviceDetail({ device, lang, open, onOpenChange }: { device: DeviceRow;
       toast.success(lang === "id" ? "Foto diperbarui" : "Photo updated");
       bumpRefresh();
       onOpenChange(false);
-    } catch (e) { toast.error((e as { data?: { error?: string } }).data?.error ?? "Gagal"); }
+      return true;
+    } catch (e) { toast.error((e as { data?: { error?: string } }).data?.error ?? "Gagal"); return false; }
   };
   const isOwner = session?.role === "admin";
   const profile = profiles.find((p) => p.key === device.profileKey);
@@ -484,7 +487,7 @@ function DeviceDetail({ device, lang, open, onOpenChange }: { device: DeviceRow;
           {/* live stats */}
           {live ? (
             <div className="space-y-3">
-              <div className="overflow-hidden rounded-2xl border border-border/60 bg-muted/20 p-1.5">
+              <div className="overflow-hidden rounded-[12px] border border-border/60 bg-muted/20 p-1.5">
                 <div className="flex items-center justify-between px-2 pt-1">
                   <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold"><Zap className="h-3.5 w-3.5 text-energy" />{lang === "id" ? "Aliran energi langsung" : "Live energy flow"}</span>
                   <span className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[10px] font-semibold ${device.status === "online" ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" : "bg-muted text-muted-foreground"}`}>
@@ -515,7 +518,7 @@ function DeviceDetail({ device, lang, open, onOpenChange }: { device: DeviceRow;
                 ))}
               </div>
 
-              <div className="flex items-center gap-4 rounded-2xl border border-border/60 bg-muted/20 p-3">
+              <div className="flex items-center gap-4 rounded-[12px] border border-border/60 bg-muted/20 p-3">
                 <SocRing soc={live.soc} size={84} stroke={7} label="SOC" />
                 <div className="min-w-0 flex-1 space-y-2">
                   <div>
@@ -533,7 +536,7 @@ function DeviceDetail({ device, lang, open, onOpenChange }: { device: DeviceRow;
               </div>
             </div>
           ) : (
-            <div className="rounded-2xl border border-dashed border-border p-6 text-center">
+            <div className="rounded-[12px] border border-dashed border-border p-6 text-center">
               <RadioTower className="mx-auto h-6 w-6 text-muted-foreground/40" />
               <p className="mt-2 text-xs text-muted-foreground">{t(lang, "awaitingProvision")}</p>
             </div>
@@ -619,9 +622,9 @@ function DeviceDetail({ device, lang, open, onOpenChange }: { device: DeviceRow;
             <div className="text-xs font-semibold">{lang === "id" ? "Foto inverter" : "Inverter photo"}</div>
             <div className="flex gap-2">
               <Input value={imgDraft} onChange={(e) => setImgDraft(e.target.value)} placeholder="https://contoh.com/foto-inverter.jpg" className="h-9 text-xs" />
-              <Button size="sm" className="h-9 shrink-0 rounded-full px-3 text-xs" onClick={() => void saveImage()}>
+              <ActionButton size="md" className="shrink-0" icon={<Save className="h-3.5 w-3.5" />} labels={{ pending: lang === "id" ? "Menyimpan" : "Saving", success: lang === "id" ? "Tersimpan" : "Saved", error: lang === "id" ? "Coba lagi" : "Try again" }} action={async () => { if (await saveImage() === false) throw new Error("save failed"); }}>
                 {lang === "id" ? "Simpan" : "Save"}
-              </Button>
+              </ActionButton>
             </div>
             <p className="text-[10px] text-muted-foreground">
               {lang === "id"
@@ -696,7 +699,7 @@ export function DevicesView({ lang }: { lang: Lang }) {
           </p>
         </div>
         <Select value={statusFilter ?? "all"} onValueChange={(v) => setStatusFilter(v === "all" ? null : (v as "up" | "offline"))}>
-          <SelectTrigger className="h-9 w-48 rounded-full text-sm" aria-label={lang === "id" ? "Filter status" : "Status filter"}><SelectValue /></SelectTrigger>
+          <SelectTrigger className="h-9 w-fit whitespace-nowrap rounded-full text-sm" aria-label={lang === "id" ? "Filter status" : "Status filter"}><SelectValue /></SelectTrigger>
           <SelectContent>
             <SelectItem value="all">{lang === "id" ? "Semua perangkat" : "All devices"}</SelectItem>
             <SelectItem value="up">{online} up</SelectItem>
@@ -706,7 +709,7 @@ export function DevicesView({ lang }: { lang: Lang }) {
       </div>
 
       {shown.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
+        <div className="rounded-[12px] border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
           {statusFilter === "up"
             ? (lang === "id" ? "Tidak ada perangkat yang up saat ini." : "No up devices right now.")
             : (lang === "id" ? "Semua perangkat up, tidak ada yang offline." : "All devices are up, none offline.")}
@@ -722,7 +725,7 @@ export function DevicesView({ lang }: { lang: Lang }) {
               <div className={`pb-card flex h-full min-h-[228px] overflow-hidden p-0 ${expired ? "opacity-90" : ""}`}>
                 <div
                   className="relative aspect-[2/3] shrink-0 overflow-hidden"
-                  style={{ background: d.imageUrl ? "#111111" : "radial-gradient(130% 130% at 25% 15%, #38bdf8 0%, #0369a1 48%, #082f49 100%)" }}
+                  style={{ background: d.imageUrl ? "#111111" : "#005bab" }}
                 >
                   {d.imageUrl ? (
                     <img
@@ -765,10 +768,10 @@ export function DevicesView({ lang }: { lang: Lang }) {
                     const battIcon = lv && lv.battW < 0 ? <BatteryCharging className="h-4 w-4 shrink-0" /> : <BatteryMedium className="h-4 w-4 shrink-0" />;
                     const items = [
                       { icon: <Sun className="h-4 w-4 shrink-0" />, label: "PV", value: lv ? `${fmtW(lv.pvW)} W` : "-", center: false },
-                      { icon: <RadioTower className="h-4 w-4 shrink-0" />, label: t(lang, "grid"), value: lv ? `${fmtW(Math.max(0, lv.gridW))} W` : "-", center: true },
+                      { icon: <RadioTower className="h-4 w-4 shrink-0" />, label: t(lang, "grid"), value: lv ? `${fmtW(Math.max(0, lv.gridW))} W` : "-", center: false },
                       { icon: <Home className="h-4 w-4 shrink-0" />, label: t(lang, "loadPower"), value: lv ? `${fmtW(lv.loadW)} W` : "-", center: false },
                       { icon: battIcon, label: t(lang, "battery"), value: lv ? `${lv.battW < 0 ? "+" : lv.battW > 0 ? "−" : ""}${fmtW(Math.abs(lv.battW))} W` : "-", center: false },
-                      { icon: <Activity className="h-4 w-4 shrink-0" />, label: t(lang, "soc"), value: lv ? fmtPct(lv.soc) : "-", center: true },
+                      { icon: <Activity className="h-4 w-4 shrink-0" />, label: t(lang, "soc"), value: lv ? fmtPct(lv.soc) : "-", center: false },
                       { icon: <Thermometer className="h-4 w-4 shrink-0" />, label: t(lang, "temp"), value: lv ? `${lv.tempC.toFixed(1)}°C` : "-", center: false },
                     ];
                     return (

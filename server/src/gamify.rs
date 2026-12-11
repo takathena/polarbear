@@ -106,6 +106,7 @@ pub struct GamifySnapshot {
     pub month_total: f64,
     pub today_hemat: f64,
     pub streak: i64,
+    pub best_streak: i64,
     pub days: Vec<Value>,
     pub total_hemat_kwh: f64,
     pub total_pv_kwh: f64,
@@ -170,6 +171,25 @@ pub async fn snapshot(state: &AppState, device_id: &str, month: Option<&str>) ->
         cursor = cursor.pred_opt().unwrap_or(cursor);
     }
 
+    // best streak: rentetan terpanjang dalam jendela yang sama (hari tanpa data memutus rentetan).
+    let mut best_streak: i64 = 0;
+    {
+        let mut run: i64 = 0;
+        let mut prev: Option<chrono::NaiveDate> = None;
+        for (day, hemat) in &streak_rows {
+            if let Some(p) = prev {
+                if day.signed_duration_since(p).num_days() != 1 { run = 0; }
+            }
+            if *hemat >= daily_target {
+                run += 1;
+                if run > best_streak { best_streak = run; }
+            } else {
+                run = 0;
+            }
+            prev = Some(*day);
+        }
+    }
+
     let days: Vec<Value> = rows
         .iter()
         .map(|(day, hemat, pv, load, batt_charge, batt_discharge, grid)| {
@@ -212,6 +232,7 @@ pub async fn snapshot(state: &AppState, device_id: &str, month: Option<&str>) ->
         month_total: crate::util::round2(month_total),
         today_hemat: crate::util::round2(today_hemat),
         streak,
+        best_streak,
         days,
         total_hemat_kwh: crate::util::round2(total_hemat),
         total_pv_kwh: crate::util::round2(total_pv),

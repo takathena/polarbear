@@ -48,7 +48,7 @@ export const useStore = create<PBEStore>()(
       bumpRefresh: () => set((s) => ({ refreshTick: s.refreshTick + 1 })),
       sidebarW: 258,
       sidebarLastW: 258,
-      setSidebarW: (w) => { const c = Math.min(420, Math.max(0, Math.round(w))); set(c >= 120 ? { sidebarW: c, sidebarLastW: c } : { sidebarW: c }); },
+      setSidebarW: (w) => { const c = Math.min(258, Math.max(0, Math.round(w))); set(c >= 120 ? { sidebarW: c, sidebarLastW: c } : { sidebarW: c }); },
     }),
     { name: "polarbear-ui", partialize: (s) => ({ lang: s.lang, view: s.view, session: s.session, selectedDeviceId: s.selectedDeviceId, sidebarW: s.sidebarW, sidebarLastW: s.sidebarLastW }) }
   )

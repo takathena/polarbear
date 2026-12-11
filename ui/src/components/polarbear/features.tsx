@@ -6,11 +6,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import {
-  Copy, Check, Plus, Trash2, Flame, Trophy, Target, Send, Link2, KeyRound,
-  Webhook, Share2, BellRing, RefreshCw, Sparkles, Unplug, Layers,
+  Copy, Check, Plus, Trash2, Flame, Trophy, Target, Send, Link2, KeyRound, Save,
+  Webhook, Share2, BellRing, RefreshCw, Sparkles, Unplug,
   Sunrise, Zap, Lock, MoreHorizontal, Eye,
   Flag, Leaf, Sun, Factory, Sunset, BatteryCharging, PlugZap, Wallet, X,
-  CalendarDays, Coins, Ban, ImagePlus, ChevronDown, ChevronUp,
+  CalendarDays, Coins, Ban, ImagePlus, ChevronDown, ChevronUp, PiggyBank,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -21,6 +21,12 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import Plot from "@/components/polarbear/plotly";
+import { StreakChain, type StreakDay } from "@/components/polarbear/streak-chain";
+import { ActivityRings } from "@/components/polarbear/activity-rings";
+import { Lasso } from "@/components/polarbear/lasso";
+import { Afterglow, type AfterglowHandle } from "@/components/polarbear/afterglow";
+import { ButtonGroup } from "@/components/polarbear/button-group";
+import { ActionButton } from "@/components/polarbear/action-button";
 import { Sparkline, Meter } from "@/components/polarbear/viz";
 import { useStore } from "@/lib/store";
 import {
@@ -160,27 +166,16 @@ export function CompareView({ lang }: { lang: Lang }) {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <div className="flex items-center rounded-xl border border-border bg-card p-[3px]">
-          {(["compare", "all"] as const).map((m) => (
-            <button
-              key={m} type="button" onClick={() => setMode(m)}
-              className={`flex h-7 items-center rounded-lg px-3 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ice-strong)] ${mode === m ? "bg-muted text-foreground" : "text-muted-foreground hover:text-foreground"}`}
-            >
-              {m === "compare" ? L(lang, "Dua Bulan", "Two Months") : L(lang, "Semua Bulan", "All Months")}
-            </button>
-          ))}
-        </div>
+        <ButtonGroup size="md" label={L(lang, "Mode perbandingan", "Comparison mode")} items={[
+          { id: "compare", label: L(lang, "Dua Bulan", "Two Months"), active: mode === "compare", onClick: () => setMode("compare") },
+          { id: "all", label: L(lang, "Semua Bulan", "All Months"), active: mode === "all", onClick: () => setMode("all") },
+        ]} />
         {mode === "all" && (
-          <div className="ml-auto flex flex-wrap items-center rounded-xl border border-border bg-card p-[3px]">
-            {(["pvKwh", "loadKwh", "hematKwh"] as const).map((m) => (
-              <button
-                key={m} type="button" onClick={() => setMetric(m)}
-                className={`flex h-7 items-center rounded-lg px-3 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ice-strong)] ${m === metric ? "bg-muted text-foreground" : "text-muted-foreground hover:text-foreground"}`}
-              >
-                {m === "pvKwh" ? "PV" : m === "loadKwh" ? L(lang, "Beban", "Load") : L(lang, "Hemat", "Savings")}
-              </button>
-            ))}
-          </div>
+          <ButtonGroup className="ml-auto" size="md" label={L(lang, "Metrik", "Metric")} items={[
+            { id: "pvKwh", label: "PV", active: metric === "pvKwh", onClick: () => setMetric("pvKwh") },
+            { id: "loadKwh", label: L(lang, "Beban", "Load"), active: metric === "loadKwh", onClick: () => setMetric("loadKwh") },
+            { id: "hematKwh", label: L(lang, "Hemat", "Savings"), active: metric === "hematKwh", onClick: () => setMetric("hematKwh") },
+          ]} />
         )}
         {mode === "compare" && (
           <div className="ml-auto flex items-stretch gap-2">
@@ -208,7 +203,13 @@ export function CompareView({ lang }: { lang: Lang }) {
       )}
 
       {loading ? (
-        <Skeleton className="h-72 rounded-2xl" />
+        <div className="space-y-4">
+          <Skeleton className="h-[380px] rounded-xl" />
+          <div className="grid gap-4 md:grid-cols-2">
+            <Skeleton className="h-40 rounded-xl" />
+            <Skeleton className="h-40 rounded-xl" />
+          </div>
+        </div>
       ) : mode === "all" && allData ? (
         <>
           <Card>
@@ -262,13 +263,13 @@ export function CompareView({ lang }: { lang: Lang }) {
               const prevV = m === "pvKwh" ? data.summary.pvPrev : m === "loadKwh" ? data.summary.loadPrev : data.summary.hematPrev;
               const pctV = m === "pvKwh" ? data.summary.pvPct : m === "loadKwh" ? data.summary.loadPct : data.summary.hematPct;
               const label = m === "pvKwh" ? "PV" : m === "loadKwh" ? L(lang, "Beban", "Load") : m === "hematRp" ? L(lang, "Hemat (Rp)", "Savings (Rp)") : L(lang, "Hemat", "Savings");
-              const tone = m === "pvKwh" ? "var(--ice-strong)" : m === "loadKwh" ? "var(--solar)" : m === "hematRp" ? "#22c55e" : "#38bdf8";
+              const tone = m === "pvKwh" ? "#eab308" : m === "loadKwh" ? "var(--grid)" : m === "hematRp" ? "#22c55e" : "var(--tosca)";
               const series = data.current.map((d) => (m === "hematRp" ? d.hematKwh : d[m]));
               return (
                 <button
                   key={m}
                   onClick={() => setMetric(m)}
-                  style={{ borderRadius: 24 }}
+                 
                   className={`pb-card group relative overflow-hidden p-5 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ice-strong)] ${m === metric ? "ring-1 ring-energy/50" : ""}`}
                 >
                   <div className="pointer-events-none absolute right-5 top-5 opacity-90 transition-opacity group-hover:opacity-100" aria-hidden>
@@ -277,7 +278,7 @@ export function CompareView({ lang }: { lang: Lang }) {
                   <div className="relative z-10 flex items-center gap-1.5 text-[13px] font-semibold leading-none text-muted-foreground">
                     <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: tone }} />{label}
                   </div>
-                  <div className="stat-num relative z-10 mt-3 flex items-baseline gap-2 whitespace-nowrap font-bold leading-none tracking-tight text-[40px]" style={{ color: tone }}>
+                  <div className="stat-num relative z-10 mt-3 flex items-baseline gap-2 whitespace-nowrap font-bold leading-none tracking-tight text-[40px]" style={{ color: m === "hematRp" ? "#22c55e" : "var(--foreground)" }}>
                     {m === "hematRp" ? <><span className="text-[16px] font-bold leading-none text-muted-foreground">Rp</span>{fmtRp(nowV * rate).replace(/^Rp /, "")}</> : <>{fmtKwh(nowV)}<span className="text-[14px] font-normal text-muted-foreground">kWh</span></>}
                   </div>
                   <div className="relative z-10 mt-2.5 flex items-center justify-between gap-3">
@@ -322,7 +323,12 @@ export function CompareView({ lang }: { lang: Lang }) {
           </div>
         </>
       ) : (
-        <Skeleton className="h-72 rounded-2xl" />
+        <div className="space-y-4">
+          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+            {[...Array(4)].map((_, i) => <Skeleton key={i} className="h-[118px] rounded-xl" />)}
+          </div>
+          <Skeleton className="h-[340px] rounded-xl" />
+        </div>
       )}
     </div>
   );
@@ -335,7 +341,7 @@ export function CompareView({ lang }: { lang: Lang }) {
 type GoalsData = {
   device: { id: string; name: string };
   goalKwh: number; goalAuto: boolean; dailyTargetKwh: number;
-  monthTotalKwh: number; todayHematKwh: number; streak: number;
+  monthTotalKwh: number; todayHematKwh: number; streak: number; bestStreak?: number;
   days: { day: string; hematKwh: number; pvKwh: number; loadKwh: number; battChargeKwh: number; battDischargeKwh: number; gridImportKwh: number; targetKwh: number; state: string }[];
   totalHematKwh?: number; totalPvKwh?: number; totalBattKwh?: number; offgridDays?: number; hematRpTotal?: number;
   badges: { code: string; label: string; unlockedAt: string; level?: number; rewardDays?: number }[];
@@ -456,10 +462,12 @@ export function ProgressView({ lang, selMonth, setSelMonth }: { lang: Lang; selM
   const [goalDraft, setGoalDraft] = useState("");
   const [goalRpDraft, setGoalRpDraft] = useState("");
   const [showHematRp, setShowHematRp] = useState(false);
-  const [hoverPct, setHoverPct] = useState<number | null>(null);
   const [yearData, setYearData] = useState<YearData | null>(null);
-  const [dispStreak, setDispStreak] = useState(0);
   const [bursts, setBursts] = useState<Array<{ k: number; x: number; y: number; pieces: BurstPiece[] }>>([]);
+  const burstSeqRef = useRef(0);
+  const lastBlastRef = useRef(0);
+  const [sparkKey, setSparkKey] = useState(0);
+  const afterglowRef = useRef<AfterglowHandle>(null);
   // Antrean popup lencana baru diraih (dari `new` /api/achievements, server kirim hanya saat level naik).
   const [unlocks, setUnlocks] = useState<Array<{ code: string; label: string; level: number; rewardDays: number }>>([]);
   // Card detail lencana yang dibuka dari klik badge (bukan bubble hover).
@@ -521,7 +529,7 @@ export function ProgressView({ lang, selMonth, setSelMonth }: { lang: Lang; selM
     const v = parseFloat(goalDraft.replace(",", "."));
     if (!selectedDeviceId || !Number.isFinite(v) || v < 5 || v > 10000) {
       toast.error(L(lang, "Goal harus 5 sampai 10.000 kWh", "Goal must be between 5 and 10,000 kWh"));
-      return;
+      return false;
     }
     try {
       await pbPost("/api/goals", { deviceId: selectedDeviceId, monthlyKwh: v });
@@ -529,7 +537,8 @@ export function ProgressView({ lang, selMonth, setSelMonth }: { lang: Lang; selM
       setGoalMenuOpen(false);
       load();
       loadYear();
-    } catch (e) { toast.error((e as { data?: { error?: string } }).data?.error ?? "Gagal"); }
+      return true;
+    } catch (e) { toast.error((e as { data?: { error?: string } }).data?.error ?? "Gagal"); return false; }
   };
 
   const resetGoal = async () => {
@@ -543,30 +552,21 @@ export function ProgressView({ lang, selMonth, setSelMonth }: { lang: Lang; selM
     } catch (e) { toast.error((e as { data?: { error?: string } }).data?.error ?? "Gagal"); }
   };
 
-  // Animasi angka streak count-up (gaya Duolingo): naik dari 0 dengan ease-out kubik.
-  const runCountUp = useCallback((target: number) => {
-    const t0 = performance.now();
-    const dur = 900;
-    let raf = 0;
-    const tick = (t: number) => {
-      const p = Math.min(1, (t - t0) / dur);
-      const eased = 1 - Math.pow(1 - p, 3);
-      setDispStreak(Math.round(target * eased));
-      if (p < 1) raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, []);
-
+  // Confetti burst saat streak pertama tiba; angka dihitung NumberRoll internal StreakChain.
   useEffect(() => {
     if (!data) return;
-    setBursts([makeBurst(1, -1, -1)]);
-    return runCountUp(data.streak);
-  }, [data?.streak, runCountUp]);
+    const k = ++burstSeqRef.current;
+    setBursts([makeBurst(k, -1, -1)]);
+    lastBlastRef.current = Date.now();
+    setSparkKey(k);
+    window.setTimeout(() => setBursts((bs) => bs.filter((b) => b.k !== k)), 1500);
+    afterglowRef.current?.play(undefined, { origin: "center" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data?.streak]);
 
   // Pola ledakan acak penuh setiap klik: arah, jarak, ukuran, rotasi, warna, dan jeda
   // semuanya diundi ulang setiap klik.
-  const BURST_COLORS = ["#ffffff", "#e8f6fd", "#bfe6f8", "#8fd0ec", "#5eb1dd"];
+  const BURST_COLORS = ["#f97316", "#fb923c", "#facc15", "#fde68a", "#ffffff"];
   const pickColor = () => BURST_COLORS[Math.floor(Math.random() * BURST_COLORS.length)];
   const makeBurst = (k: number, x: number, y: number) => ({
     k, x, y,
@@ -588,9 +588,17 @@ export function ProgressView({ lang, selMonth, setSelMonth }: { lang: Lang; selM
 
   const replayStreak = (e: React.MouseEvent<HTMLDivElement>) => {
     if (!data) return;
+    // Jeda 1 detik antar-ledakan: klik beruntun diabaikan (tidak me-reset ledakan yang sedang berjalan, tidak menumpuk render).
+    const now = Date.now();
+    if (now - lastBlastRef.current < 1000) return;
+    lastBlastRef.current = now;
     const r = e.currentTarget.getBoundingClientRect();
-    setBursts((bs) => [...bs.slice(-5), makeBurst((bs[bs.length - 1]?.k ?? 0) + 1, e.clientX - r.left, e.clientY - r.top)]);
-    runCountUp(data.streak);
+    const k = ++burstSeqRef.current;
+    setBursts((bs) => [...bs, makeBurst(k, e.clientX - r.left, e.clientY - r.top)]);
+    window.setTimeout(() => setBursts((bs) => bs.filter((b) => b.k !== k)), 1500);
+    // Sparkle (Afterglow + ring sparks) ikut jeda 1 detik yang sama dan selalu muncul bareng blast.
+    setSparkKey(k);
+    afterglowRef.current?.play(undefined, { origin: "press" });
   };
 
   // Kalender streak: bangun grid satu bulan penuh (hari tanpa baris data = belum ada data).
@@ -611,36 +619,56 @@ export function ProgressView({ lang, selMonth, setSelMonth }: { lang: Lang; selM
   const WEEKDAYS = lang === "id"
     ? ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"]
     : ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-  const monthPct = data && data.goalKwh > 0 ? Math.round((data.monthTotalKwh / data.goalKwh) * 100) : 0;
-  const gaugePct = Math.min(100, monthPct);
-  const bubPct = hoverPct ?? gaugePct;
-  const bubAng = Math.PI * (1 - bubPct / 100);
-  const bubX = 100 + 84 * Math.cos(bubAng);
-  const bubY = 105 - 84 * Math.sin(bubAng);
+  // Activity Rings sama seperti Dashboard: 7 hari terakhir, ring luar kumulatif bulan berjalan, ring dalam hemat hari itu.
+  const ringDays = (data?.days ?? []).slice(-7).map((d) => {
+    const cum = (data?.days ?? []).filter((x) => x.day.slice(0, 7) === d.day.slice(0, 7) && x.day <= d.day).reduce((s, x) => s + x.hematKwh, 0);
+    const mul = showHematRp ? rate : 1;
+    const dt = new Date(d.day + "T12:00:00");
+    return {
+      key: d.day,
+      label: new Intl.DateTimeFormat(lang === "id" ? "id-ID" : "en-US", { weekday: "narrow" }).format(dt),
+      title: new Intl.DateTimeFormat(lang === "id" ? "id-ID" : "en-US", { day: "numeric", month: "long", year: "numeric" }).format(dt),
+      values: [cum * mul, d.hematKwh * mul],
+    };
+  });
   // Sama seperti Dashboard: nilai gauge bergantian kWh/rupiah tiap 5 detik; klik kartu mengganti dan mereset timer.
   useEffect(() => {
     const t = setTimeout(() => setShowHematRp((v) => !v), 5000);
     return () => clearTimeout(t);
   }, [showHematRp]);
-  const streakCheer = !data || data.streak === 0
-    ? L(lang, "Mulai streak pertamamu hari ini!", "Start your first streak today!")
-    : data.streak >= 30
-      ? L(lang, "Sebulan penuh menyala, legendaris!", "A full month on fire, legendary!")
-      : data.streak >= 7
-        ? L(lang, "Seminggu menyala, luar biasa!", "A week on fire, amazing!")
-        : L(lang, "Kamu hebat, terus apinya menyala!", "You're doing really great, on fire!");
-  const weekStrip = Array.from({ length: 7 }, (_, i) => {
+  // Riwayat rantai streak untuk StreakChain: 14 hari sebelum hari ini dari kalender bulan ini.
+  const dayMet = (ds: string) => { const r = calByDay.get(ds); return !!r && (r.state === "green" || r.state === "yellow"); };
+  const chainHistory: StreakDay[] = [];
+  for (let i = 14; i >= 1; i--) {
     const d = new Date(calNow);
-    d.setDate(calNow.getDate() - (6 - i));
-    const ds = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
-    const info = calByDay.get(ds);
-    return {
-      date: ds,
-      label: WEEKDAYS[(d.getDay() + 6) % 7],
-      met: info?.state === "green" || info?.state === "yellow",
-      isToday: ds === calToday,
-    };
-  });
+    d.setDate(calNow.getDate() - i);
+    chainHistory.push(dayMet(`${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`) ? "done" : "missed");
+  }
+  const todayMet = dayMet(calToday);
+  const todayLeftLabel = (() => {
+    if (!data) return undefined;
+    const remaining = data.dailyTargetKwh - data.todayHematKwh;
+    if (remaining <= 0) return lang === "id" ? "Goal hari ini tercapai" : "Today's goal reached";
+    const dayStart = new Date(calNow); dayStart.setHours(6, 0, 0, 0);
+    const elapsedH = Math.min(12, Math.max(0.25, (calNow.getTime() - dayStart.getTime()) / 3600000));
+    const pace = data.todayHematKwh / elapsedH;
+    if (pace <= 0.01) return lang === "id" ? "Belum ada hemat hari ini" : "No savings yet today";
+    const etaH = remaining / pace;
+    if (etaH < 1) return lang === "id" ? `~${Math.max(1, Math.round(etaH * 60))} mnt lagi capai goal hari ini` : `~${Math.max(1, Math.round(etaH * 60))}m more to today's goal`;
+    const eta = etaH.toFixed(1).replace(".", lang === "id" ? "," : ".");
+    return lang === "id" ? `~${eta} jam lagi capai goal hari ini` : `~${eta}h more to today's goal`;
+  })();
+  // StreakChain menghitung streak dari history; bila rentetan server melewati awal bulan
+  // (hari bulan lalu tidak ada di calByDay), panjangkan rentetan done-nya agar angkanya sama.
+  if (data) {
+    let chainStreak = todayMet ? 1 : 0;
+    for (let i = chainHistory.length - 1; i >= 0 && chainHistory[i] === "done"; i--) chainStreak++;
+    let breakIdx = chainHistory.length - 1;
+    while (breakIdx >= 0 && chainHistory[breakIdx] === "done") breakIdx--;
+    for (let j = 0; j < data.streak - chainStreak && breakIdx - j >= 0; j++) chainHistory[breakIdx - j] = "done";
+  }
+  const chainDeadline = new Date(calNow);
+  chainDeadline.setHours(24, 0, 0, 0);
 
   const unlock = unlocks[0];
   const unlockFam = unlock ? BADGE_LEVELS[unlock.code] : undefined;
@@ -674,63 +702,67 @@ export function ProgressView({ lang, selMonth, setSelMonth }: { lang: Lang; selM
 
   return (
     <div className="space-y-4">
-      {!data ? <Skeleton className="h-64 rounded-2xl" /> : (
+      {!data ? (
+        <div className="space-y-4">
+          <div className="grid gap-4 md:grid-cols-3">
+            <div className="space-y-4 md:col-span-2">
+              <div className="grid gap-4 md:grid-cols-2">
+                <Skeleton className="h-64 rounded-xl" />
+                <Skeleton className="h-64 rounded-xl" />
+              </div>
+              <Skeleton className="h-56 rounded-xl" />
+            </div>
+            <Skeleton className="h-[420px] rounded-xl" />
+          </div>
+          <div className="grid gap-4 md:grid-cols-3">
+            <Skeleton className="h-64 rounded-xl md:col-span-2" />
+            <Skeleton className="h-64 rounded-xl" />
+          </div>
+          <Skeleton className="h-28 rounded-xl" />
+        </div>
+      ) : (
         <>
           <div className="grid gap-4 md:grid-cols-3">
           <div className="flex flex-col gap-4 md:col-span-2">
           <div className="grid gap-4 md:grid-cols-2">
-            <Card
-              className="animate-streak-pop group relative cursor-pointer select-none overflow-hidden border-0 pb-0 text-white shadow-lg"
-              style={{ backgroundImage: "linear-gradient(160deg,#0284c7 0%,#075985 55%,#082f49 100%)", borderWidth: 0 }}
-              onClick={replayStreak}
-            >
+            <Afterglow ref={afterglowRef} className="h-full">
+            <div className="animate-streak-pop relative h-full cursor-pointer select-none overflow-hidden rounded-[12px]" onClick={replayStreak}>
               {bursts.flatMap((burst) => burst.pieces.map((p) => (
                 <span
                   key={`b${burst.k}-${p.id}`}
                   aria-hidden
-                  className="animate-confetti-fly pointer-events-none absolute rounded-[2px]"
+                  className="animate-confetti-fly pointer-events-none absolute z-10 rounded-[2px]"
                   style={{ left: burst.x >= 0 ? burst.x : "50%", top: burst.y >= 0 ? burst.y : "38%", width: p.size, height: p.size, backgroundColor: p.color, animationDuration: `${p.dur}s`, animationDelay: `${p.delay}s`, "--tx": `${p.tx}px`, "--ty": `${p.ty}px`, "--rot": `${p.rot}deg` } as React.CSSProperties}
                 />
               )))}
-
-              <CardContent className="relative flex h-full flex-col items-center px-5 pb-5 pt-5 text-center">
-                <div className="flex flex-1 flex-col items-center justify-center gap-1.5">
-                  <span className="relative grid h-16 w-16 place-items-center">
-                    <Flame className="animate-flame-wobble h-10 w-10 fill-[#e0f2fe] text-[#e0f2fe] drop-shadow-[0_0_16px_rgba(255,255,255,0.9)]" />
-                  </span>
-                  <div className="stat-num mt-1 text-[22px] font-extrabold leading-none">
-                    {dispStreak} {L(lang, "Hari Streak", "Days Streak")}
-                  </div>
-                  <div className="text-sm text-white/85">{streakCheer}</div>
+              <StreakChain
+                className="h-full border border-border"
+                key={`${selectedDeviceId}-${calToday}`}
+                history={chainHistory}
+                today={todayMet}
+                leftLabel={todayLeftLabel}
+                best={data.bestStreak}
+                deadline={chainDeadline}
+                burstKey={sparkKey}
+                date={calToday}
+                title={L(lang, "Streak harian", "Daily streak")}
+                actionLabel={L(lang, "Selesaikan hari ini", "Complete today")}
+                colors={["#f97316", "#facc15"]}
+                locale={lang === "id" ? "id-ID" : "en-US"}
+              />
+            </div>
+            </Afterglow>
+            <div className="pb-card flex h-full cursor-pointer flex-col p-4 md:p-5" role="button" tabIndex={0}
+              aria-label={showHematRp ? L(lang, "Tampilkan hemat dalam kWh", "Show savings in kWh") : L(lang, "Tampilkan hemat dalam rupiah", "Show savings in rupiah")}
+              title={L(lang, "Klik untuk ganti kWh/Rp", "Click to toggle kWh/Rp")}
+              onClick={() => setShowHematRp((v) => !v)}
+              onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setShowHematRp((v) => !v); } }}>
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-sm font-semibold">
+                  <span className="text-energy"><PiggyBank className="h-4 w-4" /></span>
+                  {L(lang, "Hemat Bulan Ini", "Saved This Month")}
                 </div>
-                <div className="mt-3 grid w-full grid-cols-7 gap-1 rounded-2xl bg-black/20 p-3">
-                  {weekStrip.map((d) => (
-                    <div key={d.date} className={`flex flex-col items-center gap-1.5 rounded-xl px-1 py-1.5 ${d.isToday ? "bg-white/25" : "bg-white/10"}`}>
-                      {d.isToday ? (
-                        <span className="grid h-8 w-8 place-items-center rounded-full">
-                          <Flame className="h-5 w-5 fill-white text-white" />
-                        </span>
-                      ) : d.met ? (
-                        <span className="grid h-8 w-8 place-items-center rounded-full bg-white text-[#2778ad] shadow">
-                          <Check className="h-4 w-4" />
-                        </span>
-                      ) : (
-                        <span className="grid h-8 w-8 place-items-center rounded-full border-2 border-white/35 text-white/70">
-                          <X className="h-4 w-4" />
-                        </span>
-                      )}
-                      <span className={`text-[10px] ${d.isToday ? "font-bold text-white" : "text-white/70"}`}>{d.label}</span>
-                    </div>
-                  ))}
-                </div>
-              </CardContent>
-            </Card>
-            <Card className="gap-0">
-              <CardHeader className="pb-2">
-                <CardTitle className="flex items-center gap-2 text-sm">
-                  <Target className="h-4 w-4 text-energy" />
-                  {L(lang, "Hemat Bulan Ini", "Monthly savings")}
-                  <div className="relative ml-auto">
+                <div className="relative ml-auto" onClick={(e) => e.stopPropagation()}>
                     <button
                       type="button"
                       aria-haspopup="menu"
@@ -761,7 +793,7 @@ export function ProgressView({ lang, selMonth, setSelMonth }: { lang: Lang; selM
                           />
                           {data.goalAuto && <div className="mt-1 text-[10px] text-muted-foreground">{L(lang, "Saat ini otomatis dari rata-rata hemat", "Currently auto from savings average")}</div>}
                           <div className="mt-2 flex items-center gap-3">
-                            <Button size="sm" className="h-7 rounded-full px-3 text-[11px]" onClick={() => void saveGoal()}>{L(lang, "Simpan", "Save")}</Button>
+                            <ActionButton size="sm" icon={<Save className="h-3.5 w-3.5" />} labels={{ pending: L(lang, "Menyimpan", "Saving"), success: L(lang, "Tersimpan", "Saved"), error: L(lang, "Coba lagi", "Try again") }} action={async () => { if (await saveGoal() === false) throw new Error("save failed"); }}>{L(lang, "Simpan", "Save")}</ActionButton>
                             {!data.goalAuto && (
                               <button type="button" onClick={() => void resetGoal()} className="text-[11px] font-medium text-muted-foreground transition hover:text-foreground">
                                 {L(lang, "Kembali otomatis", "Reset to auto")}
@@ -772,61 +804,30 @@ export function ProgressView({ lang, selMonth, setSelMonth }: { lang: Lang; selM
                       </>
                     )}
                   </div>
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="flex flex-1 cursor-pointer flex-col justify-between px-4 pb-5 pt-1" role="button" tabIndex={0}
-                aria-label={showHematRp ? L(lang, "Tampilkan hemat bulan ini dalam kWh", "Show this month savings in kWh") : L(lang, "Tampilkan hemat bulan ini dalam rupiah", "Show this month savings in rupiah")}
-                title={L(lang, "Klik untuk ganti kWh/rupiah", "Click to toggle kWh/rupiah")}
-                onClick={() => setShowHematRp((v) => !v)}
-                onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setShowHematRp((v) => !v); } }}>
-                <div
-                  className="group relative mx-auto w-full max-w-[320px]"
-                  onMouseMove={(e) => {
-                    const r = e.currentTarget.getBoundingClientRect();
-                    const cx = r.width / 2;
-                    const cy = (105 / 112) * r.height;
-                    const dx = e.clientX - r.left - cx;
-                    const dy = cy - (e.clientY - r.top);
-                    const deg = (Math.atan2(dy, dx) * 180) / Math.PI;
-                    setHoverPct(Math.min(100, Math.max(0, ((180 - deg) / 180) * 100)));
-                  }}
-                  onMouseLeave={() => setHoverPct(null)}
-                >
-                  <svg viewBox="0 0 200 112" className="w-full">
-                    <defs>
-                      <linearGradient id="gaugeGrad" x1="0" y1="0" x2="1" y2="0">
-                        <stop offset="0%" stopColor="#2778ad" />
-                        <stop offset="100%" stopColor="#8fd0ec" />
-                      </linearGradient>
-                    </defs>
-                    <path d="M16 105 A84 84 0 0 1 184 105" fill="none" stroke="rgba(255,255,255,0.08)" strokeWidth="16" strokeLinecap="round" />
-                    <path d="M16 105 A84 84 0 0 1 184 105" fill="none" stroke="url(#gaugeGrad)" strokeWidth="16" strokeLinecap="round" pathLength={100} strokeDasharray={`${gaugePct} 100`} />
-                  </svg>
-                  <div className="absolute flex -translate-x-1/2 -translate-y-[135%] flex-col items-center opacity-0 transition-opacity duration-200 group-hover:opacity-100" style={{ left: `${(bubX / 200) * 100}%`, top: `${(bubY / 112) * 100}%` }}>
-                    <span className="rounded-md border border-[var(--ice-strong)] bg-[#e7edf3] px-1.5 py-0.5 text-[10px] font-bold text-[#0b1c2c] shadow dark:bg-[#edf3f8]">{Math.round(bubPct)}%</span>
-                    <span className="-mt-0.5 h-1.5 w-1.5 rotate-45 bg-[#e7edf3] dark:bg-[#edf3f8]" />
-                  </div>
-                  <div key={showHematRp ? "rp" : "kwh"} className="fade-swap absolute inset-x-0 bottom-6 text-center">
-                    <div className="text-[11px] text-muted-foreground">{L(lang, "Total hemat", "Total saved")}</div>
-                    <div className="stat-num text-4xl font-bold leading-tight">
-                      {showHematRp ? <><span className="text-[16px] font-bold leading-none text-muted-foreground">Rp</span> {fmtRp(data.monthTotalKwh * rate).replace(/^Rp /, "")}</> : <>{fmtKwh(data.monthTotalKwh)}<span className="text-base font-medium text-muted-foreground"> kWh</span></>}
-                    </div>
-                  </div>
                 </div>
-                <div key={showHematRp ? "rp-stats" : "kwh-stats"} className="fade-swap mt-4 grid grid-cols-3 gap-2 text-center">
-                  {[
-                    { v: showHematRp ? fmtRp(data.dailyTargetKwh * rate) : fmtKwh(data.dailyTargetKwh), l: L(lang, "Target harian", "Daily target"), c: "border-foreground" },
-                    { v: showHematRp ? fmtRp(Math.max(0, data.goalKwh - data.monthTotalKwh) * rate) : fmtKwh(Math.max(0, data.goalKwh - data.monthTotalKwh)), l: L(lang, "Sisa target", "Remaining"), c: "border-foreground" },
-                    { v: showHematRp ? fmtRp(data.goalKwh * rate) : fmtKwh(data.goalKwh), l: L(lang, "Target", "Goal"), c: "border-foreground" },
-                  ].map((s) => (
-                    <div key={s.l} className={`border-t-2 ${s.c} pt-2`}>
-                      <div className="stat-num text-sm font-bold">{s.v}{!showHematRp && <span className="text-[10px] font-medium text-muted-foreground"> kWh</span>}</div>
-                      <div className="text-[10px] text-muted-foreground">{s.l}</div>
-                    </div>
-                  ))}
-                </div>
-              </CardContent>
-            </Card>
+              <div className="flex flex-1 flex-col pb-2" onClick={(e) => { if ((e.target as HTMLElement).closest("button")) e.stopPropagation(); }}>
+                <ActivityRings className="flex h-full flex-col"
+                  goals={[
+                    { id: "month", label: L(lang, "Hemat bulan ini", "Saved this month"), goal: data.goalKwh * (showHematRp ? rate : 1), format: showHematRp ? { style: "currency", currency: "IDR", maximumFractionDigits: 0 } : { minimumFractionDigits: 1, maximumFractionDigits: 1 } },
+                    { id: "day", label: L(lang, "Hemat hari ini", "Saved today"), goal: data.dailyTargetKwh * (showHematRp ? rate : 1), format: showHematRp ? { style: "currency", currency: "IDR", maximumFractionDigits: 0 } : { minimumFractionDigits: 1, maximumFractionDigits: 1 } },
+                  ]}
+                  days={ringDays}
+                  locales={lang === "id" ? "id-ID" : "en-US"}
+                />
+              </div>
+              <div className="mt-auto grid grid-cols-3 divide-x divide-border/60 border-t border-border/60 pt-3 text-center">
+                {[
+                  [fmtKwh(data.dailyTargetKwh), L(lang, "Target harian", "Daily target")],
+                  [fmtKwh(Math.max(0, data.goalKwh - data.monthTotalKwh)), L(lang, "Sisa target", "Target left")],
+                  [fmtKwh(data.goalKwh), L(lang, "Target", "Target")],
+                ].map(([v, k]) => (
+                  <div key={k} className="px-1">
+                    <div className="stat-num text-sm font-semibold">{v} <span className="text-[10px] font-medium text-muted-foreground">kWh</span></div>
+                    <div className="mt-0.5 text-[10px] text-muted-foreground">{k}</div>
+                  </div>
+                ))}
+              </div>
+            </div>
           </div>
           <Card id="streak-cal" className="flex-1">
             <CardHeader className="pb-2">
@@ -949,6 +950,7 @@ export function ProgressView({ lang, selMonth, setSelMonth }: { lang: Lang; selM
             <Card className="flex-1">
               <CardContent className="flex flex-1 flex-col justify-center p-4">
                 {!yearData ? <Skeleton className="h-40 rounded-xl" /> : (
+                  <Lasso className="flex-1" selected={selMonth ? [selMonth] : []} onSelectedChange={(ids) => setSelMonth(ids.length ? ids[ids.length - 1] : null)} color="var(--ice-strong)" hideChip label={(n) => { const mo = yearData?.months.find((x) => x.month === selMonth); if (!mo) return lang === "id" ? `${n} bulan` : `${n} month${n === 1 ? "" : "s"}`; const met = (mo.days.match(/g/g) || []).length; const close = (mo.days.match(/y/g) || []).length; return lang === "id" ? `${fmtKwh(mo.totalKwh)} kWh hemat · ${met}${close > 0 ? ` (+${close})` : ""} hari tercapai` : `${fmtKwh(mo.totalKwh)} kWh saved · ${met}${close > 0 ? ` (+${close})` : ""} days met`; }}>
                   <div className="grid flex-1 grid-cols-3 grid-rows-4 gap-x-1.5 gap-y-3">
                     {yearData.months.map((mo, mi) => {
                       const met = (mo.days.match(/g/g) || []).length;
@@ -962,19 +964,20 @@ export function ProgressView({ lang, selMonth, setSelMonth }: { lang: Lang; selM
                         <div key={mo.month} className="group relative flex">
                           <button
                             type="button"
+                            data-lasso-id={mo.month}
                             onClick={() => setSelMonth(isSel ? null : mo.month)}
                             aria-pressed={isSel}
                             aria-label={`${MONTH_LONG[lang][mi]} ${yearData.year}`}
-                            className={`flex w-full flex-col justify-center rounded-lg p-2.5 transition hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ice-strong)] ${isSel ? "bg-[var(--ice-strong)]/10 ring-2 ring-[var(--ice-strong)]" : ""}`}
+                            className={`flex w-full flex-col justify-center rounded-lg p-2.5 transition hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ice-strong)] ${isSel ? "bg-[var(--ice-strong)]/10" : ""}`}
                           >
                             <div className="mb-1 text-center text-[10px] font-semibold text-muted-foreground">{MONTH_SHORT[lang][mi]}</div>
                             <div className="grid grid-cols-7 gap-[3px]">
                               {dayCells.map((c, di) => (
-                                <span key={di} className={`h-[6px] w-full rounded-[2px] ${c === "g" ? "bg-[var(--ice-strong)]" : c === "y" ? "bg-[var(--ice)]" : c === "m" ? "bg-muted-foreground/35" : "bg-muted-foreground/15"}`} />
+                                <span key={di} className={`mx-auto aspect-square w-[7px] rounded-full ${c === "g" ? "bg-[var(--ice-strong)]" : c === "y" ? "bg-[var(--ice)]" : c === "m" ? "bg-muted-foreground/35" : "bg-muted-foreground/15"}`} />
                               ))}
                             </div>
                           </button>
-                          <div className={`pointer-events-none absolute top-full z-30 mt-1 hidden w-fit whitespace-nowrap rounded-xl border border-border bg-card p-2.5 opacity-0 shadow-lg transition-opacity group-hover:block group-hover:opacity-100 ${col === 0 ? "left-0" : col === 2 ? "right-0" : "left-1/2 -translate-x-1/2"}`}>
+                          <div className={`animate-tip-pop pointer-events-none absolute bottom-full z-30 mb-1 hidden w-fit whitespace-nowrap rounded-xl border border-border bg-card p-2.5 opacity-0 shadow-lg transition-opacity group-hover:block group-hover:opacity-100 ${col === 0 ? "left-0" : col === 2 ? "right-0" : "left-1/2 -translate-x-1/2"}`}>
                             <div className="text-[11px] font-semibold">{MONTH_LONG[lang][mi]} {yearData.year}</div>
                             <div className="mt-1 space-y-0.5 text-[11px] text-muted-foreground">
                               <div className="flex justify-between"><span>{L(lang, "Total hemat", "Total saved")}</span><span className="font-medium text-foreground">{fmtKwh(mo.totalKwh)} kWh</span></div>
@@ -986,6 +989,7 @@ export function ProgressView({ lang, selMonth, setSelMonth }: { lang: Lang; selM
                       );
                     })}
                   </div>
+                  </Lasso>
                 )}
               </CardContent>
             </Card>
@@ -1037,22 +1041,26 @@ export function ProgressView({ lang, selMonth, setSelMonth }: { lang: Lang; selM
                         className="rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ice-strong)]"
                       >
                         <span
-                          className={`relative flex h-16 w-16 items-center justify-center rounded-full shadow-sm transition-transform group-hover:scale-105 ${earned ? "text-white" : "bg-muted"}`}
-                          style={earned ? { backgroundColor: color ?? "var(--foreground)" } : undefined}
+                          className="relative flex h-16 w-16 items-center justify-center rounded-full"
+                          style={earned ? { background: "linear-gradient(135deg, #38bdf8 0%, #34d399 50%, #f472b6 100%)", padding: 3 } : { padding: 3 }}
                         >
-                          <Icon className={`h-8 w-8 ${isMax ? "opacity-70" : meta?.anim ?? ""} ${earned ? "" : "opacity-45"}`} style={{ color: earned ? undefined : color, animationDelay: `${bi * 0.18}s` }} />
-                          <span className={`absolute -bottom-0.5 -right-0.5 flex h-5 w-5 items-center justify-center rounded-full border-2 border-card text-white ${earned ? "" : "bg-muted-foreground/50"}`} style={earned ? { backgroundColor: isMax ? "var(--card)" : color ?? "var(--foreground)" } : undefined}>
-                            {earned ? (isMax ? <Ban className="h-4 w-4 text-red-600" /> : <Check className="h-3 w-3" />) : <Lock className="h-3 w-3" />}
+                          <span className={`flex h-full w-full items-center justify-center rounded-full ${earned ? "bg-card" : "bg-muted"}`}>
+                            <Icon className={`h-8 w-8 transition-transform duration-200 group-hover:scale-125 ${isMax ? "opacity-70" : ""} ${earned ? "" : "opacity-45"}`} style={{ color }} />
+                          </span>
+                          <span className={`absolute -bottom-0.5 -right-0.5 flex h-5 w-5 items-center justify-center rounded-full border-2 border-card text-white ${earned ? "" : "bg-muted-foreground/50"}`} style={earned ? { background: isMax ? "var(--card)" : "linear-gradient(135deg, #38bdf8 0%, #34d399 50%, #f472b6 100%)" } : undefined}>
+                            {earned ? (isMax ? <Ban className="h-4 w-4 text-red-600" /> : <span className="text-[10px] font-bold leading-none">{lv}</span>) : <Lock className="h-3 w-3" />}
                           </span>
                         </span>
                       </button>
                       {openBadge === b.code && createPortal(
                         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label={`${levelName ?? title} — ${desc}`} onClick={(e) => { if (e.target === e.currentTarget) setOpenBadge(null); }}>
                           <div className="w-[26rem] max-w-full rounded-3xl border border-border bg-card p-7 text-center shadow-2xl sm:p-8">
-                            <div className={`relative mx-auto flex h-24 w-24 items-center justify-center rounded-full shadow-sm ${earned ? "text-white" : "bg-muted"}`} style={earned ? { backgroundColor: color ?? "var(--foreground)" } : undefined}>
-                              <Icon className={`h-12 w-12 ${isMax ? "opacity-70" : ""} ${earned ? "" : "opacity-60"}`} style={{ color: earned ? undefined : color }} />
-                              <span className={`absolute -bottom-0.5 -right-0.5 flex h-6 w-6 items-center justify-center rounded-full border-2 border-card text-white ${earned ? "" : "bg-muted-foreground/50"}`} style={earned ? { backgroundColor: isMax ? "var(--card)" : color ?? "var(--foreground)" } : undefined}>
-                                {earned ? (isMax ? <Ban className="h-4 w-4 text-red-600" /> : <Check className="h-3.5 w-3.5" />) : <Lock className="h-3.5 w-3.5" />}
+                            <div className="relative mx-auto flex h-24 w-24 items-center justify-center rounded-full" style={earned ? { background: "linear-gradient(135deg, #38bdf8 0%, #34d399 50%, #f472b6 100%)", padding: 4 } : { padding: 4 }}>
+                              <span className={`flex h-full w-full items-center justify-center rounded-full ${earned ? "bg-card" : "bg-muted"}`}>
+                                <Icon className={`h-12 w-12 ${isMax ? "opacity-70" : ""} ${earned ? "" : "opacity-60"}`} style={{ color }} />
+                              </span>
+                              <span className={`absolute -bottom-0.5 -right-0.5 flex h-6 w-6 items-center justify-center rounded-full border-2 border-card text-white ${earned ? "" : "bg-muted-foreground/50"}`} style={earned ? { background: isMax ? "var(--card)" : "linear-gradient(135deg, #38bdf8 0%, #34d399 50%, #f472b6 100%)" } : undefined}>
+                                {earned ? (isMax ? <Ban className="h-4 w-4 text-red-600" /> : <span className="text-[11px] font-bold leading-none">{lv}</span>) : <Lock className="h-3.5 w-3.5" />}
                               </span>
                             </div>
                             <div className="mt-4 text-xl font-bold">{levelName ?? title}</div>
@@ -1169,6 +1177,15 @@ export function GroupsView({ lang }: { lang: Lang }) {
   const [imgGroup, setImgGroup] = useState<{ id: string; name: string } | null>(null);
   const [imgDraft, setImgDraft] = useState("");
   const [devicesClosed, setDevicesClosed] = useState(false);
+  const [groupMin, setGroupMin] = useState(false);
+  const groupsRowRef = useRef<HTMLDivElement>(null);
+  const [showGroupIsland, setShowGroupIsland] = useState(false);
+  useEffect(() => {
+    const onScroll = () => setShowGroupIsland(window.scrollY > 80);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
   const [ratesByUser, setRatesByUser] = useState<Record<string, number>>({});
   const [selStat, setSelStat] = useState<StatKey>("pv");
   const [chartMonth, setChartMonth] = useState(() => monthsBack(1)[0]);
@@ -1193,8 +1210,8 @@ export function GroupsView({ lang }: { lang: Lang }) {
   }, []);
 
   const act = async (body: Record<string, unknown>, ok: string) => {
-    try { await pbPost("/api/groups", body); toast.success(ok); load(); loadDash(); bumpRefresh(); }
-    catch (e) { toast.error((e as { data?: { error?: string } }).data?.error ?? "Gagal"); }
+    try { await pbPost("/api/groups", body); toast.success(ok); load(); loadDash(); bumpRefresh(); return true; }
+    catch (e) { toast.error((e as { data?: { error?: string } }).data?.error ?? "Gagal"); return false; }
   };
   const createGroup = async () => {
     if (!name.trim()) return;
@@ -1202,9 +1219,10 @@ export function GroupsView({ lang }: { lang: Lang }) {
     setName(""); setShowNewGroup(false);
   };
   const saveGroupImage = async () => {
-    if (!imgGroup) return;
-    await act({ action: "set-image", groupId: imgGroup.id, imageUrl: imgDraft.trim() }, L(lang, "Gambar grup diperbarui", "Group image updated"));
-    setImgGroup(null);
+    if (!imgGroup) return false;
+    const ok = await act({ action: "set-image", groupId: imgGroup.id, imageUrl: imgDraft.trim() }, L(lang, "Gambar grup diperbarui", "Group image updated"));
+    if (ok) setImgGroup(null);
+    return ok;
   };
   // Total hemat rupiah gabungan: hemat tiap perangkat dikali tarif pemiliknya, lalu dijumlahkan.
   const rateOf = (deviceId: string) => {
@@ -1216,10 +1234,10 @@ export function GroupsView({ lang }: { lang: Lang }) {
   const pickMetric = (s: GroupDay, k: StatKey, rate: number) => k === "pv" ? s.pvKwh : k === "load" ? s.loadKwh : k === "grid" ? s.gridImportKwh : k === "hematRp" ? s.hematKwh * rate : s.hematKwh;
   const prevMonthIdx = chartMonth.slice(5, 7) === "01" ? 11 : Number(chartMonth.slice(5, 7)) - 2;
   const cmpCards = dash ? [
-    { key: "pv" as StatKey, label: "PV", tone: "#facc15", now: dash.totals.pvMonthKwh, prev: dash.totals.pvPrevMonthKwh, spark: (dash.seriesMtd ?? []).map((s) => s.pvKwh) },
-    { key: "load" as StatKey, label: L(lang, "Beban", "Load"), tone: "var(--ice-strong)", now: dash.totals.loadMonthKwh, prev: dash.totals.loadPrevMonthKwh, spark: (dash.seriesMtd ?? []).map((s) => s.loadKwh) },
+    { key: "pv" as StatKey, label: "PV", tone: "#eab308", now: dash.totals.pvMonthKwh, prev: dash.totals.pvPrevMonthKwh, spark: (dash.seriesMtd ?? []).map((s) => s.pvKwh) },
+    { key: "load" as StatKey, label: L(lang, "Beban", "Load"), tone: "var(--grid)", now: dash.totals.loadMonthKwh, prev: dash.totals.loadPrevMonthKwh, spark: (dash.seriesMtd ?? []).map((s) => s.loadKwh) },
     { key: "grid" as StatKey, label: L(lang, "Impor PLN", "Grid import"), tone: "#38bdf8", now: dash.totals.gridMonthKwh, prev: dash.totals.gridPrevMonthKwh, spark: (dash.seriesMtd ?? []).map((s) => s.gridImportKwh) },
-    { key: "hemat" as StatKey, label: L(lang, "Hemat", "Savings"), tone: "var(--energy)", now: dash.totals.hematMonthKwh, prev: dash.totals.hematPrevMonthKwh, spark: (dash.seriesMtd ?? []).map((s) => s.hematKwh) },
+    { key: "hemat" as StatKey, label: L(lang, "Hemat", "Savings"), tone: "var(--tosca)", now: dash.totals.hematMonthKwh, prev: dash.totals.hematPrevMonthKwh, spark: (dash.seriesMtd ?? []).map((s) => s.hematKwh) },
     { key: "hematRp" as StatKey, label: L(lang, "Hemat (Rp)", "Savings (Rp)"), tone: "#22c55e", now: hematMonthRp, prev: hematPrevRp, spark: (dash.seriesMtd ?? []).map((s) => s.hematKwh) },
   ] : [];
   const selLabel = cmpCards.find((c) => c.key === selStat)?.label ?? "";
@@ -1238,47 +1256,28 @@ export function GroupsView({ lang }: { lang: Lang }) {
 
   return (
     <div className="space-y-4">
-      {/* Bar kontrol atas: menu pemilih grup di kiri, penutup perangkat + pemilih bulan di kanan. */}
-      <div className="flex flex-wrap items-center gap-2">
-        <Select value={active ?? ""} onValueChange={setActive}>
-          <SelectTrigger className="h-9 w-56 rounded-full text-sm"><SelectValue placeholder={L(lang, "Pilih grup", "Select group")} /></SelectTrigger>
-          <SelectContent>
-            {groups.map((g) => <SelectItem key={g.id} value={g.id}>{g.name}</SelectItem>)}
-          </SelectContent>
-        </Select>
-        <div className="ml-auto flex items-center gap-2">
-          <Select value={chartMonth} onValueChange={setChartMonth}>
-            <SelectTrigger className="h-9 w-44 rounded-full text-sm"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              {monthsBack(13).map((m) => (
-                <SelectItem key={m} value={m}>
-                  {new Intl.DateTimeFormat(lang === "id" ? "id-ID" : "en-US", { month: "long", year: "numeric" }).format(new Date(m + "-02T00:00:00Z"))}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+      {showGroupIsland && !devicesClosed && groups.length > 0 && (
+        <div className="fade-up pointer-events-none fixed inset-x-0 top-[calc(var(--stick-offset,72px)+8px)] z-50 flex justify-center">
+          <div className="pointer-events-auto flex max-w-[92vw] items-center gap-1 overflow-x-auto rounded-full border border-border bg-card/85 p-1 shadow-lg backdrop-blur-md [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            {groups.map((g) => (
+              <button key={g.id} type="button" aria-pressed={active === g.id} onClick={() => { if (active === g.id) setGroupMin(!groupMin); else { setActive(g.id); setGroupMin(false); } }} className={`shrink-0 whitespace-nowrap rounded-full px-3 py-1.5 text-[13px] font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ice-strong)] ${active === g.id ? "bg-primary text-primary-foreground" : "hover:bg-muted"}`}>{g.name}</button>
+            ))}
+            <span aria-hidden className="h-5 w-px shrink-0 bg-border" />
+            <button type="button" onClick={() => setShowAddDev(true)} className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-3 py-1.5 text-[13px] font-medium transition hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ice-strong)]"><Plus className="h-3.5 w-3.5" />{L(lang, "Tambah perangkat", "Add device")}</button>
+          </div>
         </div>
-      </div>
-
+      )}
       {/* Baris grup: kartu bergambar rumah + kartu grup baru, scroll menyamping bila melebihi lebar. */}
       <div>
-        <div className="mb-2 flex items-center justify-between gap-2">
-          <h2 className="flex items-center gap-2 text-sm font-semibold"><Layers className="h-4 w-4" /> {L(lang, "Grup Saya", "My Groups")}</h2>
-          <Button size="sm" variant="ghost" className="h-8 rounded-full px-3 text-xs text-muted-foreground"
-            aria-expanded={!devicesClosed} title={devicesClosed ? L(lang, "Buka perangkat", "Show devices") : L(lang, "Tutup perangkat", "Hide devices")}
-            onClick={() => setDevicesClosed(!devicesClosed)}>
-            {devicesClosed ? <ChevronDown className="mr-1 h-3.5 w-3.5" /> : <ChevronUp className="mr-1 h-3.5 w-3.5" />}
-            {devicesClosed ? L(lang, "Buka perangkat", "Show devices") : L(lang, "Tutup perangkat", "Hide devices")}
-          </Button>
-        </div>
         {!devicesClosed && (<>
-        <div className="flex gap-3 overflow-x-auto pb-1 [scrollbar-width:thin]">
+        <div ref={groupsRowRef} className="flex gap-3 overflow-x-auto pb-1 [scrollbar-width:thin]">
           {groups.map((g) => (
-            <div key={g.id} role="button" tabIndex={0} aria-pressed={active === g.id} aria-label={g.name}
-              onClick={() => { setActive(g.id); setMenuGroupId(null); }}
-              onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setActive(g.id); } }}
-              className="group relative aspect-[4/3] w-[260px] shrink-0 cursor-pointer overflow-hidden rounded-2xl text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ice-strong)] sm:w-[300px]"
-              style={{ background: "radial-gradient(130% 130% at 25% 15%, #38bdf8 0%, #0369a1 48%, #082f49 100%)" }}>
+            <div key={g.id} role="button" tabIndex={0} aria-pressed={active === g.id} aria-expanded={active === g.id ? !groupMin : undefined} aria-label={g.name}
+              title={active === g.id ? (groupMin ? L(lang, "Klik untuk membuka perangkat", "Click to show devices") : L(lang, "Klik lagi untuk menutup perangkat", "Click again to hide devices")) : L(lang, "Buka perangkat grup ini", "Show this group's devices")}
+              onClick={() => { setMenuGroupId(null); if (active === g.id) setGroupMin(!groupMin); else { setActive(g.id); setGroupMin(false); } }}
+              onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); if (active === g.id) setGroupMin(!groupMin); else { setActive(g.id); setGroupMin(false); } } }}
+              className="group relative aspect-[4/3] w-[260px] shrink-0 cursor-pointer overflow-hidden rounded-[12px] text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ice-strong)] sm:w-[300px]"
+              style={{ background: "#005bab" }}>
               <img src={g.imageUrl || "/flow/house.png"} alt="" className="absolute inset-0 h-full w-full object-cover transition-transform duration-300 group-hover:scale-105" />
               <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent p-3 pt-10">
                 <span className="block truncate text-sm font-semibold text-white">{g.name}</span>
@@ -1304,7 +1303,7 @@ export function GroupsView({ lang }: { lang: Lang }) {
             </div>
           ))}
           <button type="button" onClick={() => setShowNewGroup(true)}
-            className="flex aspect-[4/3] w-[260px] shrink-0 flex-col items-center justify-center gap-1 rounded-2xl border-2 border-dashed border-border text-muted-foreground transition hover:border-foreground/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ice-strong)] sm:w-[300px]">
+            className="flex aspect-[4/3] w-[260px] shrink-0 flex-col items-center justify-center gap-1 rounded-[12px] border-2 border-dashed border-border text-muted-foreground transition hover:border-foreground/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ice-strong)] sm:w-[300px]">
             <Plus className="h-6 w-6" />
             <span className="text-sm font-medium">{L(lang, "grup baru", "new group")}</span>
           </button>
@@ -1318,14 +1317,14 @@ export function GroupsView({ lang }: { lang: Lang }) {
       {dash && (
         <>
           {/* Baris perangkat grup: kartu tegak bergambar perangkat + kartu tambah perangkat. Disembunyikan saat penutup aktif; statistik dan grafik tetap tampil. */}
-          {!devicesClosed && (<>
+          {!devicesClosed && !groupMin && (<>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
             {dash.devices.map((d) => {
               const vd = visible.find((x) => x.id === d.deviceId);
               return (
                 <div key={d.deviceId} aria-label={d.name}
-                  className="group relative flex aspect-[3/4] flex-col overflow-hidden rounded-2xl border border-border bg-card text-left transition hover:border-foreground/40">
-                  <div className="relative flex-1 overflow-hidden" style={{ background: vd?.imageUrl ? "#111111" : "radial-gradient(130% 130% at 25% 15%, #334155 0%, #1e293b 55%, #0f172a 100%)" }}>
+                  className="group relative flex aspect-[3/4] flex-col overflow-hidden rounded-[12px] border border-border bg-card text-left transition hover:border-foreground/40">
+                  <div className="relative flex-1 overflow-hidden" style={{ background: vd?.imageUrl ? "#111111" : "#1e293b" }}>
                     {vd?.imageUrl ? (
                       <img src={vd.imageUrl} alt="" referrerPolicy="no-referrer" className="absolute inset-0 h-full w-full object-cover" />
                     ) : (
@@ -1351,32 +1350,51 @@ export function GroupsView({ lang }: { lang: Lang }) {
                       </div>
                     )}
                   </div>
-                  <div className="bg-black/85 p-3 text-white">
+                  <div className="border-t border-border bg-card p-3 text-foreground">
                     <div className="flex items-center gap-1.5">
-                      <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${d.status === "online" ? "bg-emerald-400" : "bg-white/40"}`} />
+                      <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${d.status === "online" ? "bg-emerald-400" : "bg-muted-foreground/40"}`} />
                       <span className="min-w-0 flex-1 truncate text-[13px] font-semibold" title={d.name}>{d.name}</span>
-                      {vd?.owner?.name && <span className="max-w-[5rem] shrink-0 truncate text-[10px] font-medium capitalize text-white/55">{vd.owner.name}</span>}
+                      {vd?.owner?.name && <span className="max-w-[5rem] shrink-0 truncate text-[10px] font-medium capitalize text-muted-foreground">{vd.owner.name}</span>}
                     </div>
-                    <div className="truncate text-[11px] text-white/65" title={vd?.location ?? undefined}>{vd?.location ?? "-"}</div>
-                    <div className="mt-0.5 truncate text-[10px] text-white/55">PV {fmtKwh(d.today.pvKwh)} kWh · {L(lang, "hemat bkn", "mo. savings")} {fmtKwh(d.monthHematKwh)} kWh</div>
+                    <div className="truncate text-[11px] text-muted-foreground" title={vd?.location ?? undefined}>{vd?.location ?? "-"}</div>
+                    <div className="mt-0.5 truncate text-[10px] text-muted-foreground">PV {fmtKwh(d.today.pvKwh)} kWh · {L(lang, "hemat bkn", "mo. savings")} {fmtKwh(d.monthHematKwh)} kWh</div>
                   </div>
                 </div>
               );
             })}
             <button type="button" onClick={() => setShowAddDev(true)}
-              className="flex aspect-[3/4] flex-col items-center justify-center gap-1 rounded-2xl border-2 border-dashed border-border text-muted-foreground transition hover:border-foreground/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ice-strong)]">
+              className="flex aspect-[3/4] flex-col items-center justify-center gap-1 rounded-[12px] border-2 border-dashed border-border text-muted-foreground transition hover:border-foreground/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ice-strong)]">
               <Plus className="h-6 w-6" />
               <span className="px-2 text-center text-sm font-medium">{L(lang, "tambah baru", "add new")}</span>
             </button>
           </div>
-          {dash.devices.length === 0 && (
-            <p className="text-xs text-muted-foreground">{L(lang, "Belum ada perangkat di grup ini — klik + tambah baru untuk menambahkan.", "No devices in this group yet — click + add new to add one.")}</p>
-          )}
           </>)}
+
+      {/* Bar kontrol atas: menu pemilih grup di kiri, penutup perangkat + pemilih bulan di kanan. */}
+      <div className="mt-4 mb-3 flex flex-wrap items-center gap-2">
+        <Select value={active ?? ""} onValueChange={setActive}>
+          <SelectTrigger className="h-9 w-56 rounded-full text-sm"><SelectValue placeholder={L(lang, "Pilih grup", "Select group")} /></SelectTrigger>
+          <SelectContent>
+            {groups.map((g) => <SelectItem key={g.id} value={g.id}>{g.name}</SelectItem>)}
+          </SelectContent>
+        </Select>
+        <div className="ml-auto flex items-center gap-2">
+          <Select value={chartMonth} onValueChange={setChartMonth}>
+            <SelectTrigger className="h-9 w-44 rounded-full text-sm"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              {monthsBack(13).map((m) => (
+                <SelectItem key={m} value={m}>
+                  {new Intl.DateTimeFormat(lang === "id" ? "id-ID" : "en-US", { month: "long", year: "numeric" }).format(new Date(m + "-02T00:00:00Z"))}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      </div>
 
           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
             {cmpCards.map((c) => { const active = selStat === c.key; const isRp = c.key === "hematRp"; return (
-              <button key={c.key} type="button" aria-pressed={active} onClick={() => setSelStat(c.key)} style={{ borderRadius: 24 }}
+              <button key={c.key} type="button" aria-pressed={active} onClick={() => setSelStat(c.key)}
                 className={`pb-card group relative overflow-hidden p-5 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ice-strong)] ${active ? "ring-1 ring-energy/50" : ""}`}>
                 <div className="pointer-events-none absolute right-5 top-5 opacity-90 transition-opacity group-hover:opacity-100" aria-hidden>
                   <Sparkline data={c.spark} color={c.tone} width={96} height={44} />
@@ -1384,7 +1402,7 @@ export function GroupsView({ lang }: { lang: Lang }) {
                 <div className="relative z-10 flex items-center gap-1.5 text-[13px] font-semibold leading-none text-muted-foreground">
                   <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: c.tone }} />{c.label}
                 </div>
-                <div className="stat-num relative z-10 mt-3 flex items-baseline gap-2 whitespace-nowrap font-bold leading-none tracking-tight text-[40px]" style={{ color: c.tone }}>
+                <div className="stat-num relative z-10 mt-3 flex items-baseline gap-2 whitespace-nowrap font-bold leading-none tracking-tight text-[40px]" style={{ color: isRp ? "#22c55e" : "var(--foreground)" }}>
                   {isRp ? <><span className="text-[16px] font-bold leading-none text-muted-foreground">Rp</span>{fmtRp(c.now).replace(/^Rp /, "")}</> : <>{fmtKwh(c.now)}<span className="text-[14px] font-normal text-muted-foreground">kWh</span></>}
                 </div>
                 <div className="relative z-10 mt-2.5 flex items-center justify-between gap-3">
@@ -1459,7 +1477,7 @@ export function GroupsView({ lang }: { lang: Lang }) {
           <div className="w-full max-w-sm rounded-3xl border border-border bg-card p-6 shadow-2xl">
             <h3 className="text-base font-bold">{L(lang, "Ganti gambar grup", "Change group image")}</h3>
             <p className="mt-1 truncate text-xs leading-snug text-muted-foreground">{imgGroup.name}</p>
-            <div className="mt-4 overflow-hidden rounded-2xl border border-border" style={{ background: "radial-gradient(130% 130% at 25% 15%, #38bdf8 0%, #0369a1 48%, #082f49 100%)" }}>
+            <div className="mt-4 overflow-hidden rounded-[12px] border border-border" style={{ background: "#005bab" }}>
               {imgDraft.trim() ? (
                 <img src={imgDraft.trim()} alt="" className="h-36 w-full object-cover" />
               ) : (
@@ -1472,7 +1490,7 @@ export function GroupsView({ lang }: { lang: Lang }) {
               onKeyDown={(e) => { if (e.key === "Enter") saveGroupImage(); if (e.key === "Escape") setImgGroup(null); }} />
             <div className="mt-4 flex gap-2">
               <Button variant="outline" className="h-10 flex-1 rounded-xl" onClick={() => setImgGroup(null)}>{L(lang, "Batal", "Cancel")}</Button>
-              <Button className="h-10 flex-1 rounded-xl" onClick={saveGroupImage}>{L(lang, "Simpan", "Save")}</Button>
+              <ActionButton size="lg" className="flex-1" icon={<Save className="h-4 w-4" />} labels={{ pending: L(lang, "Menyimpan", "Saving"), success: L(lang, "Tersimpan", "Saved"), error: L(lang, "Coba lagi", "Try again") }} action={async () => { if (await saveGroupImage() === false) throw new Error("save failed"); }}>{L(lang, "Simpan", "Save")}</ActionButton>
             </div>
           </div>
         </div>,

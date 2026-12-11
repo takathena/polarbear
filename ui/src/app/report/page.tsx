@@ -50,8 +50,12 @@ export default function ReportPrintPage() {
   if (!data) {
     return (
       <div className="mx-auto max-w-[820px] bg-white text-neutral-900 min-h-screen p-10">
-        <Skeleton className="h-8 w-72" />
-        <Skeleton className="mt-4 h-40 w-full" />
+        <Skeleton className="h-8 w-72 rounded-xl" />
+        <div className="mt-4 grid gap-3 sm:grid-cols-3">
+          {[...Array(3)].map((_, i) => <Skeleton key={i} className="h-36 rounded-xl" />)}
+        </div>
+        <Skeleton className="mt-4 h-80 w-full rounded-xl" />
+        <Skeleton className="mt-4 h-64 w-full rounded-xl" />
         <style>{`body { background:#f5f5f5; }`}</style>
       </div>
     );

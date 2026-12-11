@@ -2,7 +2,7 @@
 // Reports view — monthly by-source summary + daily table + CSV export
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { Download, FileBarChart2, Sun, Home, BatteryCharging, BatteryMedium, ArrowLeftRight, TrendingUp, Printer, Leaf, Gauge, Sparkles } from "lucide-react";
+import { Download, FileBarChart2, Sun, Home, BatteryCharging, BatteryMedium, ArrowLeftRight, Printer, Leaf, Gauge, Sparkles } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
@@ -11,6 +11,7 @@ import { useStore } from "@/lib/store";
 import { t, wxLabel } from "@/lib/i18n";
 import { pbGet, fmtKwh, fmtKwh2, fmtRp, type Lang, conditionIconKey } from "@/lib/pb";
 import { WxIcon } from "./dashboard";
+import { ButtonGroup } from "@/components/polarbear/button-group";
 import { EnergyBalanceChart, Meter } from "./viz";
 
 type ReportData = {
@@ -64,7 +65,7 @@ export function ReportsView({ lang }: { lang: Lang }) {
 
   if (!selectedDeviceId) {
     return (
-      <Card className="rounded-2xl">
+      <Card className="rounded-[12px]">
         <CardContent className="p-10 text-center text-sm text-muted-foreground">
           {lang === "id" ? "Pilih perangkat terlebih dahulu di sidebar." : "Select a device in the sidebar first."}
         </CardContent>
@@ -72,12 +73,22 @@ export function ReportsView({ lang }: { lang: Lang }) {
     );
   }
   if (!data) {
-    return <div className="space-y-3"><Skeleton className="h-40 rounded-2xl" /><Skeleton className="h-72 rounded-2xl" /></div>;
+    return (
+      <div className="space-y-3">
+        <Skeleton className="h-[130px] rounded-xl" />
+        <div className="grid gap-3 sm:grid-cols-3">
+          {[...Array(6)].map((_, i) => <Skeleton key={i} className="h-[110px] rounded-xl" />)}
+        </div>
+        <Skeleton className="h-[320px] rounded-xl" />
+        <Skeleton className="h-[300px] rounded-xl" />
+      </div>
+    );
   }
 
   const T = data.totals;
   const rate = session?.rateRpPerKwh ?? 1444.7;
   const selfSufficiency = T.loadKwh > 0 ? Math.max(0, Math.min(100, ((T.loadKwh - T.gridImportKwh) / T.loadKwh) * 100)) : 100;
+  const cleanShare = T.loadKwh > 0 ? Math.max(0, Math.min(100, (T.pvKwh / T.loadKwh) * 100)) : 0;
   const rows: { icon: React.ReactNode; label: string; kwh: number; tone: string }[] = [
     { icon: <Sun className="h-3.5 w-3.5" />, label: t(lang, "pvEnergy"), kwh: T.pvKwh, tone: "var(--solar)" },
     { icon: <Home className="h-3.5 w-3.5" />, label: t(lang, "loadEnergy"), kwh: T.loadKwh, tone: "var(--battery)" },
@@ -86,30 +97,40 @@ export function ReportsView({ lang }: { lang: Lang }) {
     { icon: <ArrowLeftRight className="h-3.5 w-3.5" />, label: t(lang, "gridImport"), kwh: T.gridImportKwh, tone: "var(--battery)" },
   ];
 
+  const weatherItems = (() => {
+    const agg = new Map<string, { condition: string; days: number }>();
+    for (const w of data.weatherMix) {
+      const k = conditionIconKey(w.condition);
+      const prev = agg.get(k);
+      if (prev) prev.days += w.days;
+      else agg.set(k, { condition: w.condition, days: w.days });
+    }
+    return [...agg.values()];
+  })();
+
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <Select value={data.month} onValueChange={(m) => { setMonth(m); setWxFilter(null); }}>
-          <SelectTrigger className="h-9 w-44 rounded-full text-sm">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {data.months.map((m) => (
-              <SelectItem key={m} value={m}>
-                {new Intl.DateTimeFormat(lang === "id" ? "id-ID" : "en-US", { month: "long", year: "numeric" }).format(new Date(m + "-02T00:00:00Z"))}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <div className="ml-auto flex items-center gap-2">
-          <Button variant="outline" size="sm" className="rounded-full text-xs" onClick={exportCsv} disabled={!data.daily.length}>
-            <Download className="h-3.5 w-3.5 mr-1" />{t(lang, "exportCsv")}
-          </Button>
-          <Button variant="outline" size="sm" className="rounded-full text-xs"
-            onClick={() => window.open(`/report?deviceId=${selectedDeviceId}&month=${data.month}`, "_blank")}
-            disabled={!data.daily.length}>
-            <Printer className="h-3.5 w-3.5 mr-1" />{lang === "id" ? "Cetak PDF" : "Print PDF"}
-          </Button>
+      <div className="sticky top-[var(--stick-offset,72px)] z-50 flex justify-center pointer-events-none isolate">
+        <div className="pointer-events-auto flex items-center gap-1 rounded-full border border-border bg-card p-1 shadow-sm">
+          <Select value={data.month} onValueChange={(m) => { setMonth(m); setWxFilter(null); }}>
+            <SelectTrigger className="h-8 w-fit whitespace-nowrap rounded-full border-0 bg-transparent px-3 text-sm shadow-none focus-visible:ring-0 focus-visible:ring-offset-0">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {data.months.map((m) => (
+                <SelectItem key={m} value={m}>
+                  {new Intl.DateTimeFormat(lang === "id" ? "id-ID" : "en-US", { month: "long", year: "numeric" }).format(new Date(m + "-02T00:00:00Z"))}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <span aria-hidden className="h-5 w-px bg-border" />
+          <button type="button" disabled={!data.daily.length} onClick={exportCsv} className="inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[13px] font-medium transition hover:bg-muted disabled:pointer-events-none disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50">
+            <Download className="h-3.5 w-3.5" />{t(lang, "exportCsv")}
+          </button>
+          <button type="button" disabled={!data.daily.length} onClick={() => window.open(`/report?deviceId=${selectedDeviceId}&month=${data.month}`, "_blank")} className="inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[13px] font-medium transition hover:bg-muted disabled:pointer-events-none disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50">
+            <Printer className="h-3.5 w-3.5" />{lang === "id" ? "Cetak PDF" : "Print PDF"}
+          </button>
         </div>
       </div>
 
@@ -125,7 +146,7 @@ export function ReportsView({ lang }: { lang: Lang }) {
             <div className="pb-card overflow-hidden p-4 md:p-5 lg:col-span-2">
               <div className="eyebrow flex items-center gap-1.5"><Sparkles className="h-3 w-3" />{lang === "id" ? "Ringkasan bulan" : "Monthly summary"}</div>
               <div className="mt-1.5 flex flex-wrap items-baseline gap-x-2 gap-y-1">
-                <span className="stat-num text-4xl font-bold tracking-tight text-[var(--ice-strong)]">{fmtKwh2(T.hematKwh)}</span>
+                <span className="stat-num text-4xl font-bold tracking-tight text-foreground">{fmtKwh2(T.hematKwh)}</span>
                 <span className="text-base font-medium text-muted-foreground">kWh {lang === "id" ? "dihemat" : "saved"}</span>
                 <span className="rounded-full px-2.5 py-1 text-[22px] font-semibold text-emerald-600 dark:text-emerald-400">≈ {fmtRp(T.hematRp)}</span>
               </div>
@@ -137,35 +158,32 @@ export function ReportsView({ lang }: { lang: Lang }) {
             </div>
             <div className="pb-card flex flex-col justify-center p-4 md:p-5">
               <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground"><Gauge className="h-3.5 w-3.5" />{lang === "id" ? "Kemandirian" : "Independence"}</div>
-              <div className="stat-num mt-2 text-3xl font-bold leading-none text-[var(--ice-strong)]">{selfSufficiency.toFixed(0)}%</div>
+              <div className="stat-num mt-2 text-3xl font-bold leading-none text-foreground">{selfSufficiency.toFixed(0)}%</div>
               <div className="mt-2 text-[11px] text-muted-foreground">PLN {fmtKwh(T.gridImportKwh)} kWh</div>
-              <div className="mt-3"><Meter pct={selfSufficiency} color="var(--energy)" height={6} /></div>
+              <div><Meter pct={selfSufficiency} color="var(--energy)" height={6} goalLabel={lang === "id" ? "mandiri penuh" : "fully independent"} goalMessages={null} tip={lang === "id" ? `Mandiri ${Math.round(selfSufficiency)}% · Belum mandiri ${Math.max(0, 100 - Math.round(selfSufficiency))}%` : `Independent ${Math.round(selfSufficiency)}% · Not yet independent ${Math.max(0, 100 - Math.round(selfSufficiency))}%`} /></div>
             </div>
             <div className="pb-card flex flex-col justify-center p-4 md:p-5">
               <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground"><Leaf className="h-3.5 w-3.5" />{lang === "id" ? "Energi bersih" : "Clean energy"}</div>
-              <div className="stat-num mt-2 flex items-baseline gap-1.5 text-3xl font-bold leading-none text-[var(--ice-strong)]">{fmtKwh(T.pvKwh)}<span className="text-xs font-normal text-muted-foreground">kWh</span></div>
+              <div className="stat-num mt-2 flex items-baseline gap-1.5 text-3xl font-bold leading-none text-foreground">{fmtKwh(T.pvKwh)}<span className="text-xs font-normal text-muted-foreground">kWh</span></div>
               <div className="mt-2 text-[11px] text-muted-foreground">{lang === "id" ? "Total PV bulan ini" : "Total PV this month"}</div>
+              <div><Meter pct={cleanShare} color="var(--solar)" height={6} goalMessages={null} tip={lang === "id" ? `PV ${fmtKwh(T.pvKwh)} kWh · ${Math.round(cleanShare)}% dari beban ${fmtKwh(T.loadKwh)} kWh` : `PV ${fmtKwh(T.pvKwh)} kWh · ${Math.round(cleanShare)}% of ${fmtKwh(T.loadKwh)} kWh load`} /></div>
             </div>
           </div>
 
           {/* totals: 5 sumber + hemat */}
-          <div className="grid gap-3 grid-cols-2 md:grid-cols-3 xl:grid-cols-6">
+          <div className="grid gap-3 grid-cols-2 md:grid-cols-3 xl:grid-cols-5">
             {rows.map((r) => (
               <div key={r.label} className="pb-card flex min-h-[92px] flex-col justify-center p-4">
                 <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
                   <span style={{ color: r.tone }}>{r.icon}</span>{r.label}
                 </div>
-                <div className="stat-num mt-1 text-[22px] font-semibold leading-tight text-[var(--ice-strong)]">{fmtKwh(r.kwh)}<span className="text-xs font-normal text-muted-foreground"> kWh</span></div>
+                <div className="stat-num mt-1 text-[22px] font-semibold leading-tight text-foreground">{fmtKwh(r.kwh)}<span className="text-xs font-normal text-muted-foreground"> kWh</span></div>
               </div>
             ))}
-            <div className="pb-card flex min-h-[92px] flex-col justify-center border-energy/30 p-4">
-              <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground"><TrendingUp className="h-3.5 w-3.5 text-energy" />{t(lang, "hemat")}</div>
-              <div className="stat-num mt-1 flex flex-wrap items-baseline gap-x-1.5 text-[22px] font-semibold leading-tight text-[var(--ice-strong)]">{fmtKwh2(T.hematKwh)}<span className="text-xs font-normal text-muted-foreground">kWh</span><span className="text-[11px] font-normal text-muted-foreground">≈ {fmtRp(T.hematRp)}</span></div>
-            </div>
           </div>
 
           {/* daily balance chart */}
-          <Card className="rounded-2xl">
+          <Card className="rounded-[12px]">
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-0">
               <div>
                 <CardTitle className="text-sm font-semibold">{lang === "id" ? "Neraca energi harian" : "Daily energy balance"}</CardTitle>
@@ -184,28 +202,12 @@ export function ReportsView({ lang }: { lang: Lang }) {
           </Card>
 
           {/* weather mix */}
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">{lang === "id" ? "Cuaca bulan ini" : "Weather this month"}:</span>
-            {data.weatherMix.map((w) => {
-              const key = conditionIconKey(w.condition);
-              const active = wxFilter === key;
-              return (
-                <button
-                  key={w.condition}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => setWxFilter(active ? null : key)}
-                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--solar)] ${active ? "border-energy/60 bg-energy/15 font-semibold text-foreground ring-1 ring-energy/50" : "border-border/60 bg-muted/25 hover:bg-muted/50"}`}
-                >
-                  <WxIcon cond={key} size={3} />
-                  {wxLabel(lang, w.condition)} · {w.days} {lang === "id" ? "hari" : "days"}
-                </button>
-              );
-            })}
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <ButtonGroup size="md" label={lang === "id" ? "Filter cuaca" : "Weather filter"} items={weatherItems.map((w) => { const key = conditionIconKey(w.condition); const active = wxFilter === key; return { id: w.condition, label: `${wxLabel(lang, w.condition)} · ${w.days} ${lang === "id" ? "hari" : "days"}`, icon: <WxIcon cond={key} size={3} />, active, onClick: () => setWxFilter(active ? null : key) }; })} />
           </div>
 
           {/* daily table */}
-          <Card className="rounded-2xl">
+          <Card className="rounded-[12px]">
             <CardHeader className="pb-2">
               <CardTitle className="text-sm font-semibold">{t(lang, "dailyDetail")}</CardTitle>
             </CardHeader>

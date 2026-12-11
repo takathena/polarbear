@@ -56,7 +56,15 @@ export default function SharePage({ params }: { params: Promise<{ token: string 
               : "Tautan tidak ditemukan."}
           </CardContent></Card>
         )}
-        {!dead && !data && <Skeleton className="h-64 rounded-2xl" />}
+        {!dead && !data && (
+          <div className="space-y-4">
+            <Skeleton className="h-8 w-56 rounded-xl" />
+            <Skeleton className="h-[380px] rounded-xl" />
+            <div className="grid gap-3 sm:grid-cols-3">
+              {[...Array(3)].map((_, i) => <Skeleton key={i} className="h-24 rounded-xl" />)}
+            </div>
+          </div>
+        )}
         {!dead && data && (
           <>
             <div className="flex items-center justify-between">

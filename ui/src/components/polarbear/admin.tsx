@@ -19,6 +19,8 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription,
 } from "@/components/ui/dialog";
 import { BusinessTab, CouponsTab, BroadcastTab, AssistTab, PlansTab, ProfilesTab } from "@/components/polarbear/admin-features";
+import { ButtonGroup } from "@/components/polarbear/button-group";
+import { IconMorph } from "@/components/polarbear/icon-morph";
 import { useStore } from "@/lib/store";
 import { t, type DictKey } from "@/lib/i18n";
 import {
@@ -49,7 +51,7 @@ function CopyField({ label, value, lang }: { label: string; value: string; lang:
             await navigator.clipboard.writeText(value).catch(() => {});
             setOk(true); setTimeout(() => setOk(false), 1500);
           }} aria-label={t(lang, "copy")}>
-          {ok ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+          <IconMorph from={<Copy className="h-3 w-3" />} to={<Check className="h-3 w-3" />} active={ok} mode="draw" size={12} />
         </Button>
       </div>
     </div>
@@ -74,6 +76,7 @@ function OnboardWizard({ lang, users, serverUrl, reloadUsers }: {
   const [created, setCreated] = useState<{ id: string; name: string } | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [tokenVisible, setTokenVisible] = useState(true);
+  const [tokenCopied, setTokenCopied] = useState(false);
   const [plan, setPlan] = useState<string>("m3");
   const [customDays, setCustomDays] = useState("90");
   const [price, setPrice] = useState("45000");
@@ -161,7 +164,7 @@ function OnboardWizard({ lang, users, serverUrl, reloadUsers }: {
   };
 
   return (
-    <Card className="rounded-2xl">
+    <Card className="rounded-[12px]">
       <CardHeader className="pb-3">
         <CardTitle className="text-sm font-semibold flex items-center gap-2"><Plus className="h-4 w-4" />{t(lang, "tabOnboard")}</CardTitle>
         <div className="flex items-center gap-1.5 pt-1 flex-wrap">
@@ -181,14 +184,10 @@ function OnboardWizard({ lang, users, serverUrl, reloadUsers }: {
       <CardContent className="space-y-4">
         {step === 1 && (
           <div className="space-y-4">
-            <div className="inline-flex rounded-full border border-border p-0.5">
-              {(["existing", "new"] as const).map((m) => (
-                <button key={m} onClick={() => setUserMode(m)}
-                  className={`px-3 py-1.5 rounded-full text-xs font-medium transition-colors ${userMode === m ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}>
-                  {t(lang, m === "existing" ? "onbUseExisting" : "onbCreateNew")}
-                </button>
-              ))}
-            </div>
+            <ButtonGroup size="md" label="User mode" items={[
+              { id: "existing", label: t(lang, "onbUseExisting"), active: userMode === "existing", onClick: () => setUserMode("existing") },
+              { id: "new", label: t(lang, "onbCreateNew"), active: userMode === "new", onClick: () => setUserMode("new") },
+            ]} />
             {userMode === "existing" ? (
               <label className="text-xs space-y-1.5 block">
                 <span className="text-muted-foreground">{t(lang, "onbPickUser")}</span>
@@ -270,7 +269,7 @@ function OnboardWizard({ lang, users, serverUrl, reloadUsers }: {
               <div className="text-[10px] text-muted-foreground mb-1 flex items-center justify-between">
                 <span>{t(lang, "deviceToken")}</span>
                 <button className="inline-flex items-center gap-1 hover:text-foreground" onClick={() => setTokenVisible((v) => !v)}>
-                  {tokenVisible ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
+                  <IconMorph from={<Eye className="h-3 w-3" />} to={<EyeOff className="h-3 w-3" />} active={tokenVisible} mode="blur" size={12} />
                 </button>
               </div>
               <div className="flex items-center gap-1 rounded-xl border border-primary/60 bg-muted/40 px-2.5 py-1.5">
@@ -278,8 +277,8 @@ function OnboardWizard({ lang, users, serverUrl, reloadUsers }: {
                   {tokenVisible ? token : "pb_" + "•".repeat(32)}
                 </code>
                 <Button variant="ghost" size="icon" className="h-6 w-6 rounded-full shrink-0"
-                  onClick={async () => { await navigator.clipboard.writeText(token).catch(() => {}); toast.success(t(lang, "copied")); }}>
-                  <Copy className="h-3 w-3" />
+                  onClick={async () => { await navigator.clipboard.writeText(token).catch(() => {}); setTokenCopied(true); setTimeout(() => setTokenCopied(false), 1500); toast.success(t(lang, "copied")); }}>
+                  <IconMorph from={<Copy className="h-3 w-3" />} to={<Check className="h-3 w-3" />} active={tokenCopied} mode="draw" size={12} />
                 </Button>
               </div>
               <p className="text-[10px] text-muted-foreground mt-1">{t(lang, "tokenShownOnceNote")}</p>
@@ -401,7 +400,7 @@ function RenewDialog({ lang, device, open, onClose, onDone }: {
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="sm:max-w-md rounded-2xl">
+      <DialogContent className="sm:max-w-md rounded-[12px]">
         <DialogHeader>
           <DialogTitle className="text-sm font-semibold">{t(lang, "renewTitle")} — {device.name}</DialogTitle>
           <DialogDescription className="text-xs">{t(lang, "renewStackNote")}</DialogDescription>
@@ -497,7 +496,7 @@ function DeviceMgmt({ lang, users }: { lang: Lang; users: MetaUser[] }) {
             <div key={d.id} className="pb-card flex h-full min-h-[228px] cursor-pointer overflow-hidden p-0" onClick={(e) => { if ((e.target as HTMLElement).closest('button, [role="combobox"], [role="listbox"], [role="option"]')) return; setSelectedDeviceId(d.id); setView("dashboard"); }}>
               <div
                 className="relative aspect-[2/3] w-36 shrink-0 overflow-hidden"
-                style={{ background: d.imageUrl ? "#111111" : "radial-gradient(130% 130% at 25% 15%, #38bdf8 0%, #0369a1 48%, #082f49 100%)" }}
+                style={{ background: d.imageUrl ? "#111111" : "#005bab" }}
               >
                 {d.imageUrl ? (
                   <img
@@ -625,7 +624,7 @@ function UsersTab({ lang, users, reloadUsers }: { lang: Lang; users: MetaUser[];
     <div className="space-y-4">
       {resetFor && (
         <Dialog open={!!resetFor} onOpenChange={(o) => !o && setResetFor(null)}>
-          <DialogContent className="sm:max-w-sm rounded-2xl">
+          <DialogContent className="sm:max-w-sm rounded-[12px]">
             <DialogHeader>
               <DialogTitle className="text-sm font-semibold">{t(lang, "resetPassword")} — {resetFor.name}</DialogTitle>
               <DialogDescription className="text-xs">{t(lang, "passwordMin")} · sesi user akan ditutup</DialogDescription>
@@ -639,7 +638,7 @@ function UsersTab({ lang, users, reloadUsers }: { lang: Lang; users: MetaUser[];
         </Dialog>
       )}
 
-      <Card className="rounded-2xl">
+      <Card className="rounded-[12px]">
         <CardHeader className="pb-3"><CardTitle className="text-sm font-semibold flex items-center gap-2"><UserPlus className="h-4 w-4" />{t(lang, "addUser")}</CardTitle></CardHeader>
         <CardContent className="flex flex-wrap items-end gap-3">
           <label className="text-xs space-y-1.5 block">
@@ -654,12 +653,10 @@ function UsersTab({ lang, users, reloadUsers }: { lang: Lang; users: MetaUser[];
             <span className="text-muted-foreground">{t(lang, "loginPassword")}</span>
             <Input className="rounded-full h-9 w-40" type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="min. 8" />
           </label>
-          <div className="inline-flex rounded-full border border-border p-0.5">
-            {(["client", "admin"] as const).map((r) => (
-              <button key={r} onClick={() => setRole(r)}
-                className={`px-3 py-1.5 rounded-full text-xs font-medium capitalize transition-colors ${role === r ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}>{r}</button>
-            ))}
-          </div>
+          <ButtonGroup size="md" label="Role" items={[
+            { id: "client", label: "Client", active: role === "client", onClick: () => setRole("client") },
+            { id: "admin", label: "Admin", active: role === "admin", onClick: () => setRole("admin") },
+          ]} />
           <Button className="rounded-full h-9" onClick={create} disabled={busy}>
             <Plus className="h-3.5 w-3.5 mr-1" />{t(lang, "create")}
           </Button>
@@ -668,7 +665,7 @@ function UsersTab({ lang, users, reloadUsers }: { lang: Lang; users: MetaUser[];
 
       <div className="space-y-2">
         {users.map((u) => (
-          <Card key={u.id} className={`rounded-2xl ${u.isActive === false ? "opacity-50" : ""}`}>
+          <Card key={u.id} className={`rounded-[12px] ${u.isActive === false ? "opacity-50" : ""}`}>
             <CardContent className="p-3.5 flex items-center gap-3 flex-wrap">
               <div className="h-8 w-8 rounded-full bg-primary text-primary-foreground flex items-center justify-center text-xs font-bold">
                 {u.name.split(" ").map((w) => w[0]).slice(0, 2).join("")}
@@ -716,7 +713,7 @@ function AuditTab({ lang }: { lang: Lang }) {
     );
   }
   return (
-    <Card className="rounded-2xl">
+    <Card className="rounded-[12px]">
       <CardContent className="p-0">
         <div className="max-h-[560px] overflow-y-auto" style={{ scrollbarWidth: "thin" }}>
           <table className="w-full text-xs">
@@ -760,7 +757,7 @@ function OverviewTab({ lang, overview, users }: { lang: Lang; overview: Overview
   if (!overview) {
     return (
       <div className="grid gap-3 md:grid-cols-4">
-        {[...Array(4)].map((_, i) => <Skeleton key={i} className="h-24 rounded-2xl" />)}
+        {[...Array(4)].map((_, i) => <Skeleton key={i} className="h-[118px] rounded-xl" />)}
       </div>
     );
   }
@@ -776,7 +773,7 @@ function OverviewTab({ lang, overview, users }: { lang: Lang; overview: Overview
   return (
     <div className="space-y-3">
       {overview.expiring.length > 0 && (
-        <Card className="rounded-2xl border-destructive/30">
+        <Card className="rounded-[12px] border-destructive/30">
           <CardContent className="p-4 space-y-2">
             <div className="text-sm font-semibold flex items-center gap-2">
               <CircleCheck className="h-4 w-4 text-destructive" />{t(lang, "bannerExpiring")}
@@ -800,11 +797,11 @@ function OverviewTab({ lang, overview, users }: { lang: Lang; overview: Overview
       )}
       <div className="grid gap-3 md:grid-cols-4">
         {cards.map((c) => (
-          <div key={c.k} className="pb-card cursor-pointer p-5 transition hover:border-foreground/40" style={{ borderRadius: 24 }} onClick={() => document.getElementById(c.to)?.scrollIntoView({ behavior: "smooth", block: "start" })}>
+          <div key={c.k} className="pb-card cursor-pointer p-5 transition hover:border-foreground/40" onClick={() => document.getElementById(c.to)?.scrollIntoView({ behavior: "smooth", block: "start" })}>
             <div className="flex items-center gap-1.5 text-[13px] font-semibold leading-none text-muted-foreground">
               <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: c.tone }} />{t(lang, c.k as DictKey)}
             </div>
-            <div className="stat-num mt-3 text-[40px] font-bold leading-none tracking-tight" style={{ color: c.tone }}>{c.v}</div>
+            <div className="stat-num mt-3 text-[40px] font-bold leading-none tracking-tight" style={{ color: c.k === "active" || c.k === "expired" ? "var(--foreground)" : c.tone }}>{c.v}</div>
             <div className="mt-2.5 text-[13px] text-muted-foreground">{c.caption}</div>
           </div>
         ))}
@@ -867,13 +864,10 @@ export function AdminView({ lang }: { lang: Lang }) {
 
   return (
     <div className="space-y-5">
-      <div className="sticky top-[var(--stick-offset,72px)] z-30 flex flex-wrap gap-1.5 rounded-2xl border border-border/60 bg-background/80 p-2 backdrop-blur-md">
-        {chips.map((c) => (
-          <button key={c.id} type="button" onClick={() => jump(c.id)} aria-current={activeChip === c.id ? "true" : undefined}
-            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ice-strong)] ${activeChip === c.id ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card text-muted-foreground hover:border-foreground/40 hover:text-foreground"}`}>
-            <c.icon className="h-3 w-3" />{c.label}
-          </button>
-        ))}
+      <div className="sticky top-[var(--stick-offset,72px)] z-50 flex justify-center pointer-events-none isolate">
+        <div className="pointer-events-auto max-w-full overflow-x-auto [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <ButtonGroup className="[&>button]:h-9 [&>button]:text-sm" size="md" collapseLabels={false} label="Sections" items={chips.map((c) => ({ id: c.id, label: c.label, icon: <c.icon className="h-3.5 w-3.5" />, active: activeChip === c.id, onClick: () => jump(c.id) }))} />
+        </div>
       </div>
       <AdminSection id="admin-overview" icon={LayoutDashboard} title={t(lang, "tabOverview")}>
         <OverviewTab lang={lang} overview={overview} users={users} />

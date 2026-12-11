@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { ActionButton } from "@/components/polarbear/action-button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -39,7 +40,19 @@ type Stats = {
 export function BusinessTab({ lang }: { lang: Lang }) {
   const [stats, setStats] = useState<Stats | null>(null);
   useEffect(() => { pbGet<Stats>("/api/admin/stats").then(setStats).catch(() => setStats(null)); }, []);
-  if (!stats) return <Skeleton className="h-72 rounded-2xl" />;
+  if (!stats) return (
+    <div className="space-y-4">
+      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+        {[...Array(4)].map((_, i) => <Skeleton key={i} className="h-[118px] rounded-xl" />)}
+      </div>
+      <Skeleton className="h-[150px] rounded-xl" />
+      <div className="grid items-start gap-4 xl:grid-cols-2">
+        <Skeleton className="h-[300px] rounded-xl" />
+        <Skeleton className="h-[300px] rounded-xl" />
+      </div>
+      <Skeleton className="h-[220px] rounded-xl" />
+    </div>
+  );
 
   const regTotal = stats.registrationsThisMonth.reduce((s, r) => s + r.count, 0);
   const devTotal = stats.deviceRegistrationsThisMonth.reduce((s, r) => s + r.count, 0);
@@ -59,7 +72,7 @@ export function BusinessTab({ lang }: { lang: Lang }) {
     <div className="space-y-4">
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
         {kpis.map((k) => (
-          <div key={k.label} className="pb-card p-5" style={{ borderRadius: 24 }}>
+          <div key={k.label} className="pb-card p-5">
             <div className="flex items-center gap-1.5 text-[13px] font-semibold leading-none text-muted-foreground">
               <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: k.tone }} />{k.label}
             </div>
@@ -241,7 +254,7 @@ export function CouponsTab({ lang }: { lang: Lang }) {
         </CardContent>
       </Card>
 
-      {!rows ? <Skeleton className="h-40 rounded-2xl" /> : (
+      {!rows ? <div className="space-y-1.5">{[...Array(4)].map((_, i) => <Skeleton key={i} className="h-10 rounded-xl" />)}</div> : (
         <Card>
           <CardHeader className="pb-2"><CardTitle className="text-sm">{L(lang, "Daftar kupon", "Coupons")}</CardTitle></CardHeader>
           <CardContent className="space-y-1.5">
@@ -566,10 +579,10 @@ export function ProfilesTab({ lang }: { lang: Lang }) {
   const metricsOk = jsonValid(metricsText);
 
   const save = async () => {
-    if (!editingKey) return;
-    if (isNew && !/^[a-z0-9][a-z0-9-_]{2,59}$/.test(fKey.trim().toLowerCase())) { toast.error(mapErr(lang, { data: { error: "invalid_key_format" } })); return; }
-    if (!fVendor.trim() || !fModel.trim()) { toast.error(L(lang, "Vendor dan model wajib diisi.", "Vendor and model are required.")); return; }
-    if (!writableOk || !metricsOk) { toast.error(L(lang, "JSON writable/metrics belum valid.", "Writable/metrics JSON is not valid yet.")); return; }
+    if (!editingKey) return false;
+    if (isNew && !/^[a-z0-9][a-z0-9-_]{2,59}$/.test(fKey.trim().toLowerCase())) { toast.error(mapErr(lang, { data: { error: "invalid_key_format" } })); return false; }
+    if (!fVendor.trim() || !fModel.trim()) { toast.error(L(lang, "Vendor dan model wajib diisi.", "Vendor and model are required.")); return false; }
+    if (!writableOk || !metricsOk) { toast.error(L(lang, "JSON writable/metrics belum valid.", "Writable/metrics JSON is not valid yet.")); return false; }
     setBusy(true);
     try {
       await pbPost("/api/admin", {
@@ -581,8 +594,9 @@ export function ProfilesTab({ lang }: { lang: Lang }) {
       toast.success(L(lang, "Profil tersimpan", "Profile saved"));
       closeForm();
       await load();
-    } catch (e) { toast.error(mapErr(lang, e)); }
-    setBusy(false);
+      return true;
+    } catch (e) { toast.error(mapErr(lang, e)); return false; }
+    finally { setBusy(false); }
   };
 
   const remove = async (p: ProfileFull) => {
@@ -603,7 +617,14 @@ export function ProfilesTab({ lang }: { lang: Lang }) {
     return { inp, hold, wr };
   };
 
-  if (profiles === null) return <Skeleton className="h-48 rounded-2xl" />;
+  if (profiles === null) return (
+    <div className="space-y-3">
+      <Skeleton className="h-9 w-64 rounded-xl" />
+      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+        {[...Array(3)].map((_, i) => <Skeleton key={i} className="h-36 rounded-xl" />)}
+      </div>
+    </div>
+  );
 
   return (
     <div className="space-y-3">
@@ -751,7 +772,7 @@ export function ProfilesTab({ lang }: { lang: Lang }) {
             </div>
 
             <div className="flex items-center gap-2">
-              <Button size="sm" className="rounded-full text-xs" disabled={busy || !writableOk || !metricsOk} onClick={save}><Save className="h-3.5 w-3.5 mr-1" />{L(lang, "Simpan profil", "Save profile")}</Button>
+              <ActionButton size="sm" icon={<Save className="h-3.5 w-3.5" />} disabled={busy || !writableOk || !metricsOk} labels={{ pending: L(lang, "Menyimpan", "Saving"), success: L(lang, "Tersimpan", "Saved"), error: L(lang, "Coba lagi", "Try again") }} action={async () => { if (await save() === false) throw new Error("save failed"); }}>{L(lang, "Simpan profil", "Save profile")}</ActionButton>
               <Button size="sm" variant="outline" className="rounded-full text-xs" onClick={closeForm}>{L(lang, "Batal", "Cancel")}</Button>
               <span className="text-[11px] text-muted-foreground">{L(lang, "Perubahan decoder langsung dipakai ingest berikutnya untuk semua perangkat profil ini.", "Decoder changes apply on the next ingest for all devices using this profile.")}</span>
             </div>
@@ -803,7 +824,7 @@ export function PlansTab({ lang }: { lang: Lang }) {
 
   const savePlan = async (key: string) => {
     const d = draft[key];
-    if (!d) return;
+    if (!d) return false;
     setSavingKey(key);
     try {
       await pbPost("/api/admin/plans", {
@@ -812,10 +833,11 @@ export function PlansTab({ lang }: { lang: Lang }) {
       });
       toast.success(L(lang, "Harga paket disimpan", "Plan price saved"));
       await load();
+      return true;
     } catch {
       toast.error(L(lang, "Gagal menyimpan paket", "Failed to save plan"));
-    }
-    setSavingKey(null);
+      return false;
+    } finally { setSavingKey(null); }
   };
 
   const saveWa = async () => {
@@ -823,10 +845,11 @@ export function PlansTab({ lang }: { lang: Lang }) {
     try {
       await pbPost("/api/admin", { action: "update-settings", adminWhatsapp: wa });
       toast.success(L(lang, "Nomor WhatsApp admin disimpan", "Admin WhatsApp number saved"));
+      return true;
     } catch {
       toast.error(L(lang, "Gagal menyimpan nomor", "Failed to save number"));
-    }
-    setSavingWa(false);
+      return false;
+    } finally { setSavingWa(false); }
   };
 
   const submitPayment = async () => {
@@ -867,7 +890,7 @@ export function PlansTab({ lang }: { lang: Lang }) {
           </p>
         </CardHeader>
         <CardContent className="space-y-2">
-          {plans.length === 0 && <Skeleton className="h-24 rounded-xl" />}
+          {plans.length === 0 && <div className="space-y-2">{[...Array(3)].map((_, i) => <Skeleton key={i} className="h-[76px] rounded-xl" />)}</div>}
           {plans.map((p) => {
             const d = draft[p.key] ?? p;
             return (
@@ -899,10 +922,9 @@ export function PlansTab({ lang }: { lang: Lang }) {
                     onClick={() => setField(p.key, "active", !d.active)}>
                     {d.active ? L(lang, "Aktif", "Active") : L(lang, "Nonaktif", "Off")}
                   </Button>
-                  <Button size="sm" className="h-8 rounded-lg text-[10px]" disabled={savingKey === p.key}
-                    onClick={() => savePlan(p.key)}>
-                    <Save className="h-3 w-3 mr-1" />{L(lang, "Simpan", "Save")}
-                  </Button>
+                  <ActionButton size="sm" icon={<Save className="h-3 w-3" />} disabled={savingKey === p.key} labels={{ pending: L(lang, "Menyimpan", "Saving"), success: L(lang, "Tersimpan", "Saved"), error: L(lang, "Coba lagi", "Try again") }} action={async () => { if (await savePlan(p.key) === false) throw new Error("save failed"); }}>
+                    {L(lang, "Simpan", "Save")}
+                  </ActionButton>
                 </div>
                 {p.isTrial && (
                   <Badge variant="outline" className="col-span-2 rounded-full text-[9px] md:col-span-12">
@@ -931,9 +953,9 @@ export function PlansTab({ lang }: { lang: Lang }) {
             <Input className="h-9 rounded-lg text-xs" value={wa} placeholder="6281234567890"
               onChange={(e) => setWa(e.target.value)} />
           </label>
-          <Button size="sm" className="h-9 rounded-lg text-xs" onClick={saveWa} disabled={savingWa}>
-            <Save className="h-3.5 w-3.5 mr-1" />{L(lang, "Simpan nomor", "Save number")}
-          </Button>
+          <ActionButton size="md" icon={<Save className="h-3.5 w-3.5" />} disabled={savingWa} labels={{ pending: L(lang, "Menyimpan", "Saving"), success: L(lang, "Tersimpan", "Saved"), error: L(lang, "Coba lagi", "Try again") }} action={async () => { if (await saveWa() === false) throw new Error("save failed"); }}>
+            {L(lang, "Simpan nomor", "Save number")}
+          </ActionButton>
         </CardContent>
       </Card>
 
