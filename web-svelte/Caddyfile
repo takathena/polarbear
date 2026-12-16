@@ -1,0 +1,18 @@
+# Internal UI server — SPA statis dengan fallback index.html.
+# Routing /api/* ditangani Caddy root di docker-compose (reverse_proxy ke server Go).
+:3000 {
+	root * /srv
+	encode gzip
+	try_files {path} /index.html
+	file_server
+
+	@html {
+		path / /index.html
+	}
+	header @html Cache-Control "no-cache"
+
+	@assets {
+		path /assets/*
+	}
+	header @assets Cache-Control "public, max-age=31536000, immutable"
+}

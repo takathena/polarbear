@@ -1,4 +1,4 @@
-# PolarBear v2 — Rust + PostgreSQL/TimescaleDB + Next.js UI + Caddy
+# PolarBear v2 — Go + PostgreSQL/TimescaleDB + Svelte UI + Caddy (porting dari Rust + Next.js)
 #
 # Pemakaian:
 #   cp .env.example .env   lalu edit APP_SECRET & POSTGRES_PASSWORD
@@ -6,7 +6,7 @@
 #   docker compose exec server polarbear-server seed            (opsional: master sudah jalan otomatis saat start)
 #   docker compose exec server sh -c 'ALLOW_DESTRUCTIVE_SEED=1 polarbear-server seed --demo --wipe'  (DEMO DESTRUKTIF)
 #
-# Akses: http://<host>/  (Caddy: /api/* → server Rust, sisanya → UI Next.js)
+# Akses: http://<host>/  (Caddy: /api/* → server Go, sisanya → UI Next.js)
 
 services:
   db:
@@ -30,7 +30,7 @@ services:
       retries: 12
 
   server:
-    build: ./server
+    build: ./server-go
     container_name: polarbear-server
     restart: unless-stopped
     environment:
@@ -43,7 +43,6 @@ services:
       DISABLE_JOBS: ${DISABLE_JOBS:-0}
       INGEST_RATE_PER_MIN: ${INGEST_RATE_PER_MIN:-120}
       CORS_ORIGIN: ${CORS_ORIGIN:-}
-      RUST_LOG: ${RUST_LOG:-info,sqlx=warn}
     depends_on:
       db:
         condition: service_healthy
@@ -56,7 +55,7 @@ services:
       retries: 5
 
   ui:
-    build: ./ui
+    build: ./web-svelte
     container_name: polarbear-ui
     restart: unless-stopped
     environment:

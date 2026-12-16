@@ -1,6 +1,6 @@
 # Caddy — reverse proxy satu domain:
-#   /api/*  → server Rust (ingest, auth, dashboard API, dst.)
-#   lainnya → UI Next.js
+#   /api/*  → server Go (ingest, auth, dashboard API, dst.)
+#   lainnya → UI Svelte
 #
 # LAN (HTTP): biarkan blok :80 di bawah.
 # Produksi (HTTPS otomatis Let's Encrypt): ganti :80 menjadi domain Anda,
