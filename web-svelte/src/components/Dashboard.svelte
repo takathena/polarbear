@@ -12,7 +12,7 @@
   import { wxLabel } from "../lib/i18n";
   import { toast } from "../lib/toast";
   import {
-    pbGet, pbPost, fmtW, fmtKwh, fmtKwh2, fmtRp, fmtPct, timeAgo, conditionIconKey,
+    pbGet, pbPost, fmtW, fmtKwh, fmtKwh2, fmtRp, fmtPct, fmtClock, fmtDateTime, timeAgo, conditionIconKey,
     type DashboardData, type Lang,
   } from "../lib/pb";
   import EnergyFlow from "./EnergyFlow.svelte";
@@ -25,6 +25,15 @@
   import ActionButton from "./ActionButton.svelte";
 
   const L = (lang: Lang, id: string, en: string) => (lang === "id" ? id : en);
+  const wibDayKey = (ts: string) =>
+    new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(ts));
+  function lastUpdatedLabel(ts: string | null | undefined, curLang: Lang): string {
+    if (!ts) return L(curLang, "menunggu data", "waiting");
+    const sameDay = wibDayKey(ts) === wibDayKey(new Date().toISOString());
+    return sameDay
+      ? L(curLang, `Diperbarui pukul ${fmtClock(ts)} WIB`, `Updated at ${fmtClock(ts)} WIB`)
+      : L(curLang, `Diperbarui ${fmtDateTime(ts)} WIB`, `Updated ${fmtDateTime(ts)} WIB`);
+  }
 
   const WX_COLORS: Record<string, string> = { clear: "#f59e0b", partly: "#64748b", cloudy: "#94a3b8", rain: "#0ea5e9", nodata: "#9ca3af" };
   /* Langit kartu cuaca per kondisi: hue langit membedakan cerah/hujan sekilas. */
@@ -129,6 +138,7 @@
   const wxKeyD = $derived(conditionIconKey(wxNowD?.condition ?? wxTodayD?.condition ?? ""));
   const onlineD = $derived(!!view && view.device.status === "online" && !!nowD);
   const flowOnlineD = $derived(onlineD || demoFlow);
+  const latestTsD = $derived(nowD?.ts ?? view?.device.lastSeenAt ?? null);
   const independenceD = $derived(todayD.loadKwh > 0 ? Math.max(0, Math.min(100, ((todayD.loadKwh - todayD.gridImportKwh) / todayD.loadKwh) * 100)) : 100);
   const selfUseD = $derived(todayD.pvKwh > 0 ? Math.max(0, Math.min(100, ((todayD.pvKwh - todayD.battChargeKwh) / todayD.pvKwh) * 100)) : 0);
 
@@ -390,9 +400,12 @@
               <span class="text-energy"><Zap class="h-4 w-4" /></span>
               <h3 class="truncate text-sm font-semibold tracking-tight">{L($lang, "Aliran energi langsung", "Live energy flow")}</h3>
             </div>
-            <span class="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground">
+            <span
+              class="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground stat-num"
+              title={latestTsD ? `${fmtDateTime(latestTsD)} WIB` : undefined}
+            >
               <span class={`h-1.5 w-1.5 rounded-full ${flowOnlineD ? "bg-emerald-400" : "bg-muted-foreground"}`}></span>
-              {flowOnlineD ? L($lang, "real-time", "real-time") : L($lang, "menunggu data", "waiting")}
+              {lastUpdatedLabel(latestTsD, $lang)}
             </span>
           </div>
           <div class="mx-auto mt-1 flex w-full max-w-[900px] flex-1 items-center">
