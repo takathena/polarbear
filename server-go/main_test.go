@@ -154,3 +154,30 @@ func TestExtractRoomTemp(t *testing.T) {
 		t.Fatalf("missing room_temp expected nil, got %v", *v)
 	}
 }
+
+func TestDeviceOnlineSyncWithClockSkew(t *testing.T) {
+	now := time.Date(2026, 12, 17, 7, 3, 0, 0, time.UTC)
+
+	// ESP32 NTP 30 detik lebih cepat dari server -> tetap online & last_seen_at di-clamp ke now
+	seen, ok := ingestFreshSeenAt(now.Add(30*time.Second), now)
+	if !ok || !seen.Equal(now) {
+		t.Fatalf("clock skew +30s expected ok=true & clamped seen=%v, got ok=%v seen=%v", now, ok, seen)
+	}
+	// Reading > 5 menit di masa depan atau >= 15 menit lalu -> tidak dianggap segar
+	if _, ok := ingestFreshSeenAt(now.Add(6*time.Minute), now); ok {
+		t.Fatalf("+6m skew should be rejected")
+	}
+	if _, ok := ingestFreshSeenAt(now.Add(-16*time.Minute), now); ok {
+		t.Fatalf("-16m reading should be stale")
+	}
+
+	// dashboard & devices memakai helper deviceLiveStatus yang sama
+	st, ls := deviceLiveStatus(&devLatest{ts: now.Add(30 * time.Second)}, nil, now)
+	if st != "online" || ls == nil {
+		t.Fatalf("deviceLiveStatus(+30s) = %q %v, want online", st, ls)
+	}
+	st2, _ := deviceLiveStatus(&devLatest{ts: now.Add(-20 * time.Minute)}, nil, now)
+	if st2 != "offline" {
+		t.Fatalf("deviceLiveStatus(-20m) = %q, want offline", st2)
+	}
+}

@@ -423,8 +423,8 @@ func ingestInner(s *AppState, ctx context.Context, token string, body Obj) Inges
 	}
 
 	// ---------- 8. status device online (hanya jika waktu baca segar) ----------
-	if !ts.Before(nowT.Add(-15*time.Minute)) && !ts.After(nowT) {
-		_, _ = s.Pool.Exec(ctx, "UPDATE devices SET status = 'online', last_seen_at = $2 WHERE id = $1", deviceID, ts)
+	if seenAt, ok := ingestFreshSeenAt(ts, nowT); ok {
+		_, _ = s.Pool.Exec(ctx, "UPDATE devices SET status = 'online', last_seen_at = $2 WHERE id = $1", deviceID, seenAt)
 	}
 
 	// ---------- 9. agregasi harian ATOMIK (P0-1 + P1-4) ----------
@@ -736,4 +736,16 @@ func ingestHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 	}
 	out := ingestInner(s, r.Context(), token, body)
 	return resJSON(out.Status, out.Body), nil
+}
+
+// ingestFreshSeenAt memeriksa kesegaran timestamp reading (toleransi clock skew +5 menit)
+// dan meng-clamp last_seen_at ke waktu server agar sweep offline akurat.
+func ingestFreshSeenAt(ts, nowT time.Time) (time.Time, bool) {
+	if ts.Before(nowT.Add(-15*time.Minute)) || ts.After(nowT.Add(5*time.Minute)) {
+		return time.Time{}, false
+	}
+	if ts.After(nowT) {
+		return nowT, true
+	}
+	return ts, true
 }

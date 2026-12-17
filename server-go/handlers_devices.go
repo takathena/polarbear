@@ -112,7 +112,11 @@ func listDevicesHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 	for _, d := range devices {
 		// P1-10: client tetap melihat device miliknya walau expired (status di banner UI).
 		l, hasLatest := latestMap[d.ID]
-		online := hasLatest && now.Sub(l.ts) < 15*time.Minute
+		var lPtr *devLatest
+		if hasLatest {
+			lPtr = &l
+		}
+		status, lastSeen := deviceLiveStatus(lPtr, d.LastSeenAt, now)
 		var subAny any
 		if d.Subscription != nil {
 			sub := d.Subscription
@@ -122,16 +126,6 @@ func listDevicesHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 				"startsAt": iso(sub.StartsAt), "expiresAt": iso(sub.ExpiresAt),
 				"priceRp": sub.PriceRp, "daysLeft": dl,
 			}
-		}
-		status := "offline"
-		if online {
-			status = "online"
-		}
-		var lastSeen any
-		if hasLatest {
-			lastSeen = iso(l.ts)
-		} else if d.LastSeenAt != nil {
-			lastSeen = iso(*d.LastSeenAt)
 		}
 		var latestAny any
 		if hasLatest {
@@ -472,10 +466,7 @@ func dashboardHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 	if latest != nil {
 		latestAny = latestJSON(latest.ts, latest.pvW, latest.loadW, latest.battW, latest.soc, latest.gridW, latest.tempC, latest.roomTempC)
 	}
-	var lastSeenAny any
-	if device.LastSeenAt != nil {
-		lastSeenAny = iso(*device.LastSeenAt)
-	}
+	devStatus, lastSeenAny := deviceLiveStatus(latest, device.LastSeenAt, now)
 	var projAny any
 	if projHematKwh != nil {
 		projAny = round2(*projHematKwh)
@@ -519,7 +510,7 @@ func dashboardHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 	return resOk(Obj{
 		"device": Obj{
 			"id": device.ID, "name": device.Name, "serial": device.Serial, "profileKey": device.ProfileKey,
-			"location": device.Location, "lat": device.Lat, "lon": device.Lon, "imageUrl": device.ImageURL, "status": device.Status,
+			"location": device.Location, "lat": device.Lat, "lon": device.Lon, "imageUrl": device.ImageURL, "status": devStatus,
 			"lastSeenAt":   lastSeenAny,
 			"createdAt":    iso(device.CreatedAt),
 			"owner":        devOwnerObj(device),
@@ -550,4 +541,18 @@ func dashboardHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 		"pendingCommands":       pendingOut,
 		"spark":                 spark,
 	}), nil
+}
+
+// deviceLiveStatus menghitung status online dan lastSeenAt konsisten dari reading terbaru.
+func deviceLiveStatus(latest *devLatest, fallbackLastSeen *time.Time, now time.Time) (string, any) {
+	if latest != nil {
+		if _, ok := ingestFreshSeenAt(latest.ts, now); ok {
+			return "online", iso(latest.ts)
+		}
+		return "offline", iso(latest.ts)
+	}
+	if fallbackLastSeen != nil {
+		return "offline", iso(*fallbackLastSeen)
+	}
+	return "offline", nil
 }
