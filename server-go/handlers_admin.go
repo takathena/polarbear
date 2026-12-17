@@ -569,7 +569,7 @@ func admUpdateSubscriptionHandler(s *AppState, r *http.Request, admin *AuthUser,
 		pricePtr = &f
 	}
 	if _, err := s.Pool.Exec(ctx,
-		"UPDATE subscriptions SET status = 'active', plan = $3, expires_at = $4, price_rp = COALESCE($5, price_rp), updated_at = now() WHERE id = $2",
+		"UPDATE subscriptions SET status = 'active', plan = $3, expires_at = $4, price_rp = COALESCE($5, price_rp), updated_at = now() WHERE id = $2 AND device_id = $1",
 		deviceID, subID, planFinal, newExpiry, ptrVal(pricePtr)); err != nil {
 		return nil, errDB(err)
 	}

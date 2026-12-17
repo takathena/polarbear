@@ -96,7 +96,15 @@
   }
 
   function loadSeenUnlocks(): Set<string> {
-    try { return new Set<string>(JSON.parse(localStorage.getItem('pb-seen-unlocks') ?? '[]')) } catch { return new Set<string>() }
+    try {
+      const raw: string[] = JSON.parse(localStorage.getItem('pb-seen-unlocks') ?? '[]')
+      const out = new Set<string>(raw)
+      for (const k of raw) {
+        const parts = k.split(':')
+        if (parts.length >= 4) out.add(`${parts[0]}:${parts[1]}:${parts[2]}`)
+      }
+      return out
+    } catch { return new Set<string>() }
   }
   function saveSeenUnlocks(s: Set<string>) {
     try { localStorage.setItem('pb-seen-unlocks', JSON.stringify([...s])) } catch { /* storage penuh/privat: abaikan */ }
@@ -162,10 +170,29 @@
   let lastBlast = 0
   let prevStreak: number | undefined = undefined
 
-  function enqueueUnlocks(items: UnlockItem[]) {
+  function enqueueUnlocks(deviceId: string, items: Array<{ code: string; label: string; level?: number; rewardDays?: number; unlockedAt?: string }>, cutoffMs = 0) {
     if (!items.length) return
+    const seen = loadSeenUnlocks()
+    const fresh: UnlockItem[] = []
+    let changed = false
+    for (const b of items) {
+      const lv = b.level ?? 1
+      const key = `${deviceId}:${b.code}:${lv}`
+      const legacyKey = b.unlockedAt ? `${key}:${b.unlockedAt}` : ''
+      if (seen.has(key) || (legacyKey && seen.has(legacyKey))) {
+        if (!seen.has(key)) { seen.add(key); changed = true }
+        continue
+      }
+      seen.add(key)
+      changed = true
+      if (!cutoffMs || (b.unlockedAt && new Date(b.unlockedAt).getTime() >= cutoffMs)) {
+        fresh.push({ code: b.code, label: b.label, level: lv, rewardDays: b.rewardDays ?? 0 })
+      }
+    }
+    if (changed) saveSeenUnlocks(seen)
+    if (!fresh.length) return
     const merged = [...unlocks]
-    for (const it of items) if (!merged.some((x) => x.code === it.code && x.level === it.level)) merged.push(it)
+    for (const it of fresh) if (!merged.some((x) => x.code === it.code && x.level === it.level)) merged.push(it)
     unlocks = merged
   }
 
@@ -175,21 +202,8 @@
     const qs = selMonth ? `&month=${selMonth}` : ''
     pbGet<GoalsData>(`/api/goals?deviceId=${id}${qs}`).then((d) => {
       data = d
-      const seen = loadSeenUnlocks()
-      const cutoff = Date.now() - 24 * 3600 * 1000
-      const fresh: UnlockItem[] = []
-      for (const b of d.badges) {
-        const key = `${id}:${b.code}:${b.level ?? 1}:${b.unlockedAt}`
-        if (seen.has(key)) continue
-        seen.add(key)
-        if (new Date(b.unlockedAt).getTime() >= cutoff) fresh.push({ code: b.code, label: b.label, level: b.level ?? 1, rewardDays: b.rewardDays ?? 0 })
-      }
-      saveSeenUnlocks(seen)
-      enqueueUnlocks(fresh)
+      enqueueUnlocks(id, d.badges, Date.now() - 24 * 3600 * 1000)
     }).catch(() => { data = null })
-    getAchievements<{ new?: UnlockItem[] }>(id)
-      .then((j) => enqueueUnlocks(j.new ?? []))
-      .catch(() => {})
   }
 
   function loadYear() {
@@ -214,7 +228,11 @@
   })
   $effect(() => {
     const id = $selectedDeviceId
-    if (id) loadYear()
+    if (!id) return
+    loadYear()
+    getAchievements<{ new?: UnlockItem[] }>(id)
+      .then((j) => enqueueUnlocks(id, j.new ?? []))
+      .catch(() => {})
   })
   $effect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') openBadge = null }
