@@ -340,10 +340,10 @@ func subJSON(d *DeviceFull) any {
 	return nil
 }
 
-func latestJSON(ts time.Time, pvW, loadW, battW, soc, gridW, tempC float64) Obj {
+func latestJSON(ts time.Time, pvW, loadW, battW, soc, gridW, tempC float64, roomTempC *float64) Obj {
 	return Obj{
 		"ts": iso(ts), "pvW": pvW, "loadW": loadW, "battW": battW,
-		"soc": soc, "gridW": gridW, "tempC": tempC,
+		"soc": soc, "gridW": gridW, "tempC": tempC, "roomTempC": roomTempC,
 	}
 }
 

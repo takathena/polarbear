@@ -63,6 +63,31 @@ func ingVArrI64(b Obj, key string) ([]int64, bool) {
 	return out, true
 }
 
+func extractRoomTemp(body Obj) *float64 {
+	for _, k := range []string{
+		"room_temp", "roomTemp", "room_temp_c", "roomTempC",
+		"dht_temp", "dhtTemp", "dht22_temp", "dht22Temp",
+		"ambient_temp", "ambientTemp", "suhu_ruangan", "suhuRuangan",
+		"env_temp", "envTemp",
+	} {
+		if v, ok := jFloat(body, k); ok && !math.IsNaN(v) && !math.IsInf(v, 0) && v >= -40.0 && v <= 100.0 {
+			out := jsRound(v*10.0) / 10.0
+			return &out
+		}
+	}
+	for _, okKey := range []string{"dht22", "dht"} {
+		if sub := jObj(body, okKey); sub != nil {
+			for _, k := range []string{"temp", "temp_c", "tempC", "temperature", "suhu"} {
+				if v, ok := jFloat(sub, k); ok && !math.IsNaN(v) && !math.IsInf(v, 0) && v >= -40.0 && v <= 100.0 {
+					out := jsRound(v*10.0) / 10.0
+					return &out
+				}
+			}
+		}
+	}
+	return nil
+}
+
 type ingAlertCfg struct {
 	LowSoc    float64
 	HighTemp  float64
@@ -372,17 +397,18 @@ func ingestInner(s *AppState, ctx context.Context, token string, body Obj) Inges
 	}
 
 	// ---------- 7. simpan reading (idempoten per device+ts) ----------
+	roomTempC := extractRoomTemp(body)
 	readingID := genID()
 	var returnedID string
 	err = s.Pool.QueryRow(ctx,
 		"INSERT INTO readings "+
-			"(id, device_id, ts, ts_source, pv_w, load_w, batt_w, soc, grid_w, grid_v, bat_v, temp_c, fault, warning, "+
+			"(id, device_id, ts, ts_source, pv_w, load_w, batt_w, soc, grid_w, grid_v, bat_v, temp_c, room_temp_c, fault, warning, "+
 			"pv_wh, load_wh, batt_charge_wh, batt_discharge_wh, grid_import_wh) "+
-			"VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) "+
+			"VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20) "+
 			"ON CONFLICT (device_id, ts) DO NOTHING RETURNING id",
 		readingID, deviceID, ts, tsSource,
 		fin(r.PvW), fin(r.LoadW), fin(r.BattW), fin(r.Soc), fin(r.GridW),
-		fin(r.GridV), fin(r.BatV), fin(r.TempC),
+		fin(r.GridV), fin(r.BatV), fin(r.TempC), ptrVal(roomTempC),
 		int32(r.Fault), int32(r.Warning),
 		pvWh, loadWh, battChargeWh, battDischargeWh, gridImportWh).Scan(&returnedID)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {

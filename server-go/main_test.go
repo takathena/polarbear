@@ -139,3 +139,18 @@ func TestWeatherAndWebhookHelpers(t *testing.T) {
 	}
 	_ = http.StatusOK
 }
+
+func TestExtractRoomTemp(t *testing.T) {
+	if v := extractRoomTemp(Obj{"room_temp": 29.34}); v == nil || *v != 29.3 {
+		t.Fatalf("room_temp expected 29.3, got %v", v)
+	}
+	if v := extractRoomTemp(Obj{"dht22": Obj{"temp": 27.5}}); v == nil || *v != 27.5 {
+		t.Fatalf("nested dht22.temp expected 27.5, got %v", v)
+	}
+	if v := extractRoomTemp(Obj{"room_temp": 150.0}); v != nil {
+		t.Fatalf("out-of-range room_temp expected nil, got %v", *v)
+	}
+	if v := extractRoomTemp(Obj{}); v != nil {
+		t.Fatalf("missing room_temp expected nil, got %v", *v)
+	}
+}

@@ -243,12 +243,13 @@ func publicShareHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 	{
 		var ts time.Time
 		var pvW, loadW, battW, soc, gridW, tempC float64
+		var roomTempC *float64
 		err := s.Pool.QueryRow(ctx,
-			"SELECT ts, pv_w, load_w, batt_w, soc, grid_w, temp_c FROM readings "+
+			"SELECT ts, pv_w, load_w, batt_w, soc, grid_w, temp_c, room_temp_c FROM readings "+
 				"WHERE device_id = $1 ORDER BY ts DESC LIMIT 1", deviceID).
-			Scan(&ts, &pvW, &loadW, &battW, &soc, &gridW, &tempC)
+			Scan(&ts, &pvW, &loadW, &battW, &soc, &gridW, &tempC, &roomTempC)
 		if err == nil {
-			latestAny = latestJSON(ts, pvW, loadW, battW, round2(soc), gridW, tempC)
+			latestAny = latestJSON(ts, pvW, loadW, battW, round2(soc), gridW, tempC, roomTempC)
 		} else if err != pgx.ErrNoRows {
 			return nil, errDB(err)
 		}
@@ -1164,12 +1165,13 @@ func v1StatusHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 	{
 		var ts time.Time
 		var pvW, loadW, battW, soc, gridW, tempC float64
+		var roomTempC *float64
 		err := s.Pool.QueryRow(ctx,
-			"SELECT ts, pv_w, load_w, batt_w, soc, grid_w, temp_c FROM readings "+
+			"SELECT ts, pv_w, load_w, batt_w, soc, grid_w, temp_c, room_temp_c FROM readings "+
 				"WHERE device_id = $1 ORDER BY ts DESC LIMIT 1", deviceID).
-			Scan(&ts, &pvW, &loadW, &battW, &soc, &gridW, &tempC)
+			Scan(&ts, &pvW, &loadW, &battW, &soc, &gridW, &tempC, &roomTempC)
 		if err == nil {
-			latestAny = latestJSON(ts, pvW, loadW, battW, round2(soc), gridW, tempC)
+			latestAny = latestJSON(ts, pvW, loadW, battW, round2(soc), gridW, tempC, roomTempC)
 		} else if err != pgx.ErrNoRows {
 			return nil, errDB(err)
 		}
@@ -1251,7 +1253,7 @@ func v1ReadingsHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 	hours := clamp(t3QueryInt64(r, "hours", 24), 1, 24*30)
 	limit := clamp(t3QueryInt64(r, "limit", 1000), 1, 5000)
 	rows, err := s.Pool.Query(ctx,
-		"SELECT ts, pv_w, load_w, batt_w, soc, grid_w, temp_c FROM readings "+
+		"SELECT ts, pv_w, load_w, batt_w, soc, grid_w, temp_c, room_temp_c FROM readings "+
 			"WHERE device_id = $1 AND ts >= now() - ($2 || ' hours')::interval "+
 			"ORDER BY ts ASC LIMIT $3",
 		deviceID, strconv.FormatInt(hours, 10), limit)
@@ -1263,10 +1265,11 @@ func v1ReadingsHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 	for rows.Next() {
 		var ts time.Time
 		var pvW, loadW, battW, soc, gridW, tempC float64
-		if err := rows.Scan(&ts, &pvW, &loadW, &battW, &soc, &gridW, &tempC); err != nil {
+		var roomTempC *float64
+		if err := rows.Scan(&ts, &pvW, &loadW, &battW, &soc, &gridW, &tempC, &roomTempC); err != nil {
 			return nil, errDB(err)
 		}
-		readings = append(readings, latestJSON(ts, pvW, loadW, battW, round2(soc), gridW, tempC))
+		readings = append(readings, latestJSON(ts, pvW, loadW, battW, round2(soc), gridW, tempC, roomTempC))
 	}
 	if err := rows.Err(); err != nil {
 		return nil, errDB(err)

@@ -411,10 +411,14 @@
           <div class="mx-auto mt-1 flex w-full max-w-[900px] flex-1 items-center">
             <EnergyFlow online={flowOnlineD} pvW={demoFlow ? Math.max(n?.pvW ?? 0, 1186) : n?.pvW ?? 0} loadW={demoFlow ? Math.max(n?.loadW ?? 0, 951) : n?.loadW ?? 0} battW={demoFlow ? (n?.battW ? n.battW : -235) : n?.battW ?? 0} soc={demoFlow ? Math.max(n?.soc ?? 0, 42) : n?.soc ?? 0} gridW={n?.gridW ?? 0} lastSeenAt={view.device.lastSeenAt} />
           </div>
-          <div class="mt-2 grid grid-cols-3 gap-2 border-t border-border/60 pt-3 text-center">
+          <div class="mt-2 grid grid-cols-2 sm:grid-cols-4 gap-2 border-t border-border/60 pt-3 text-center">
             <div>
               <div class="text-[10px] uppercase tracking-wider text-muted-foreground">{L($lang, "Suhu inverter", "Inverter temp")}</div>
               <div class="stat-num text-sm font-semibold">{n ? `${n.tempC.toFixed(1)}°C` : "–"}</div>
+            </div>
+            <div>
+              <div class="text-[10px] uppercase tracking-wider text-muted-foreground">{L($lang, "Suhu ruangan", "Room temp")}</div>
+              <div class="stat-num text-sm font-semibold">{n?.roomTempC != null ? `${n.roomTempC.toFixed(1)}°C` : "–"}</div>
             </div>
             <div>
               <div class="text-[10px] uppercase tracking-wider text-muted-foreground">{L($lang, "Kemandirian", "Independence")}</div>

@@ -19,7 +19,7 @@ export type DeviceRow = {
   status: string; lastSeenAt: string | null; createdAt: string;
   owner: { id: string; name: string; email: string } | null;
   subscription: { plan: string; status: string; startsAt: string; expiresAt: string; priceRp: number; daysLeft?: number } | null;
-  latest?: { ts: string; pvW: number; loadW: number; battW: number; soc: number; gridW: number; tempC: number } | null;
+  latest?: { ts: string; pvW: number; loadW: number; battW: number; soc: number; gridW: number; tempC: number; roomTempC?: number | null } | null;
 };
 
 export type ProfileWritable = {
@@ -66,7 +66,7 @@ export type WeatherRow = {
 export type DashboardData = {
   device: DeviceRow;
   rate: number;
-  now: { ts: string; pvW: number; loadW: number; battW: number; soc: number; gridW: number; tempC: number } | null;
+  now: { ts: string; pvW: number; loadW: number; battW: number; soc: number; gridW: number; tempC: number; roomTempC?: number | null } | null;
   today: { pvKwh: number; loadKwh: number; battChargeKwh: number; battDischargeKwh: number; gridImportKwh: number; hematKwh: number };
   yesterday: { pvKwh: number; loadKwh: number; hematKwh: number } | null;
   avg7dHemat: number;

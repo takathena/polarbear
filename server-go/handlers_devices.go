@@ -15,6 +15,7 @@ type devLatest struct {
 	ts                     time.Time
 	pvW, loadW, battW, soc float64
 	gridW, tempC           float64
+	roomTempC              *float64
 }
 
 type devHourly struct {
@@ -86,14 +87,14 @@ func listDevicesHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 	latestMap := map[string]devLatest{}
 	if len(ids) > 0 {
 		lr, qerr := s.Pool.Query(ctx,
-			"SELECT DISTINCT ON (device_id) device_id, ts, pv_w, load_w, batt_w, soc, grid_w, temp_c FROM readings WHERE device_id = ANY($1) ORDER BY device_id, ts DESC", ids)
+			"SELECT DISTINCT ON (device_id) device_id, ts, pv_w, load_w, batt_w, soc, grid_w, temp_c, room_temp_c FROM readings WHERE device_id = ANY($1) ORDER BY device_id, ts DESC", ids)
 		if qerr != nil {
 			return nil, errDB(qerr)
 		}
 		for lr.Next() {
 			var id string
 			var l devLatest
-			if serr := lr.Scan(&id, &l.ts, &l.pvW, &l.loadW, &l.battW, &l.soc, &l.gridW, &l.tempC); serr != nil {
+			if serr := lr.Scan(&id, &l.ts, &l.pvW, &l.loadW, &l.battW, &l.soc, &l.gridW, &l.tempC, &l.roomTempC); serr != nil {
 				lr.Close()
 				return nil, errDB(serr)
 			}
@@ -134,7 +135,7 @@ func listDevicesHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 		}
 		var latestAny any
 		if hasLatest {
-			latestAny = latestJSON(l.ts, l.pvW, l.loadW, l.battW, l.soc, l.gridW, l.tempC)
+			latestAny = latestJSON(l.ts, l.pvW, l.loadW, l.battW, l.soc, l.gridW, l.tempC, l.roomTempC)
 		}
 		out = append(out, Obj{
 			"id": d.ID, "name": d.Name, "serial": d.Serial, "profileKey": d.ProfileKey,
@@ -181,8 +182,8 @@ func dashboardHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 	{
 		var l devLatest
 		err := s.Pool.QueryRow(ctx,
-			"SELECT ts, pv_w, load_w, batt_w, soc, grid_w, temp_c FROM readings WHERE device_id = $1 ORDER BY ts DESC LIMIT 1", deviceID).
-			Scan(&l.ts, &l.pvW, &l.loadW, &l.battW, &l.soc, &l.gridW, &l.tempC)
+			"SELECT ts, pv_w, load_w, batt_w, soc, grid_w, temp_c, room_temp_c FROM readings WHERE device_id = $1 ORDER BY ts DESC LIMIT 1", deviceID).
+			Scan(&l.ts, &l.pvW, &l.loadW, &l.battW, &l.soc, &l.gridW, &l.tempC, &l.roomTempC)
 		if err == nil {
 			latest = &l
 		} else if err != pgx.ErrNoRows {
@@ -469,7 +470,7 @@ func dashboardHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 
 	var latestAny any
 	if latest != nil {
-		latestAny = latestJSON(latest.ts, latest.pvW, latest.loadW, latest.battW, latest.soc, latest.gridW, latest.tempC)
+		latestAny = latestJSON(latest.ts, latest.pvW, latest.loadW, latest.battW, latest.soc, latest.gridW, latest.tempC, latest.roomTempC)
 	}
 	var lastSeenAny any
 	if device.LastSeenAt != nil {
