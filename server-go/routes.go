@@ -172,7 +172,7 @@ func healthHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 	return resOk(Obj{
 		"ok":          dbOK,
 		"service":     "polarbear",
-		"version":     "2.1.0-rust",
+		"version":     "2.1.0-go",
 		"db":          db,
 		"time":        iso(time.Now().UTC()),
 		"jobs":        jobs,
@@ -183,7 +183,7 @@ func healthHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 func apiIndexHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 	return resOk(Obj{
 		"service": "polarbear-server",
-		"version": "2.1.0-rust",
+		"version": "2.1.0-go",
 		"docs":    "/docs/API.md",
 	}), nil
 }

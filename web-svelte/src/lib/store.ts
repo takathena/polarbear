@@ -1,7 +1,6 @@
-// Store aplikasi — port dari zustand store (store.ts React).
-// Svelte stores + persist manual subset yang sama ke localStorage.
+// Store aplikasi — Svelte stores + persist subset pilihan ke localStorage.
 import { writable, get } from 'svelte/store'
-import type { Lang, SessionUser, ViewKey, DeviceRow, ProfileRow, WeatherRow } from './pb'
+import type { Lang, SessionUser, ViewKey, DeviceRow, ProfileRow } from './pb'
 
 const KEY = 'polarbear-ui-svelte'
 
@@ -31,10 +30,9 @@ export const session = writable<SessionUser | null>(persisted.session ?? null)
 export const selectedDeviceId = writable<string | null>(persisted.selectedDeviceId ?? null)
 export const devices = writable<DeviceRow[]>([])
 export const profiles = writable<ProfileRow[]>([])
-export const weather = writable<WeatherRow[]>([])
 export const refreshTick = writable<number>(0)
 export const sidebarW = writable<number>(persisted.sidebarW ?? 258)
-export const sidebarLastW = writable<number>(persisted.sidebarLastW ?? 258)
+const sidebarLastW = writable<number>(persisted.sidebarLastW ?? 258)
 
 function persist() {
   try {
@@ -54,7 +52,6 @@ for (const s of [lang, view, session, selectedDeviceId, sidebarW, sidebarLastW])
   s.subscribe(persist)
 }
 
-// --- setter helpers (semantik sama dengan actions zustand lama) ---
 export const setLang = (l: Lang) => lang.set(l)
 export const setView = (v: ViewKey) => view.set(v)
 export function setSession(u: SessionUser | null) {
@@ -66,7 +63,6 @@ export function setSession(u: SessionUser | null) {
 export const setSelectedDeviceId = (id: string | null) => selectedDeviceId.set(id)
 export const setDevices = (d: DeviceRow[]) => devices.set(d)
 export const setProfiles = (p: ProfileRow[]) => profiles.set(p)
-export const setWeather = (w: WeatherRow[]) => weather.set(w)
 export const bumpRefresh = () => refreshTick.update((n) => n + 1)
 export function setSidebarWValue(w: number) {
   const c = Math.min(258, Math.max(0, Math.round(w)))

@@ -21,16 +21,8 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-func botFmtKwh(v float64) string {
-	return strings.ReplaceAll(fmt.Sprintf("%.1f", v), ".", ",")
-}
-
-func botWaktuWIB() string {
-	return time.Now().UTC().Add(7 * time.Hour).Format("15:04")
-}
-
 // botMakeLinkCode membuat (atau memakai ulang yang masih hidup) kode penghubung user.
-func botMakeLinkCode(ctx context.Context, s *AppState, userID string) (string, error) {
+func makeLinkCode(ctx context.Context, s *AppState, userID string) (string, error) {
 	var existing string
 	err := s.Pool.QueryRow(ctx,
 		"SELECT code FROM telegram_link_codes WHERE user_id = $1 AND used_at IS NULL "+
@@ -62,27 +54,8 @@ func botMakeLinkCode(ctx context.Context, s *AppState, userID string) (string, e
 	return "", fmt.Errorf("gagal membuat kode penghubung unik")
 }
 
-// makeLinkCode — alias tanpa prefix.
-func makeLinkCode(ctx context.Context, s *AppState, userID string) (string, error) {
-	return botMakeLinkCode(ctx, s, userID)
-}
-
-func botLinkedChat(ctx context.Context, s *AppState, userID string) (*string, error) {
-	var chat *string
-	err := s.Pool.QueryRow(ctx,
-		"SELECT chat_id FROM telegram_links WHERE user_id = $1", userID).Scan(&chat)
-	if err == pgx.ErrNoRows {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	return chat, nil
-}
-
-// linkedChat — alias yang dipakai handlers_tahap1.go: linkedChat(s, userID) (*string, error).
-func linkedChat(s *AppState, userID string) (*string, error) {
-	return botLinkedChat(context.Background(), s, userID)
+func linkedChat(ctx context.Context, s *AppState, userID string) (*string, error) {
+	return queryStrPtr(ctx, s.Pool, "SELECT chat_id FROM telegram_links WHERE user_id = $1", userID)
 }
 
 func botIsASCIIAlnum(c rune) bool {
@@ -103,7 +76,7 @@ func botTrimNonAlnumEnds(s string) string {
 
 // botHandleMessage adalah inti bot: terima satu pesan chat, balas satu teks.
 // senderUserHint dipakai saat dry-run/simulate (pemanggil ter-autentikasi).
-func botHandleMessage(ctx context.Context, s *AppState, chatID, text string, senderUserHint *string) (string, error) {
+func handleMessage(ctx context.Context, s *AppState, chatID, text string, senderUserHint *string) (string, error) {
 	t := strings.TrimSpace(text)
 	lower := strings.ToLower(t)
 
@@ -182,11 +155,6 @@ func botHandleMessage(ctx context.Context, s *AppState, chatID, text string, sen
 	return botAnswerCommand(ctx, s, *uid, lower)
 }
 
-// handleMessage — alias tanpa prefix.
-func handleMessage(ctx context.Context, s *AppState, chatID, text string, senderUserHint *string) (string, error) {
-	return botHandleMessage(ctx, s, chatID, text, senderUserHint)
-}
-
 func botDayState(v any) string {
 	switch d := v.(type) {
 	case Obj: // Obj adalah alias map[string]any
@@ -226,7 +194,7 @@ func botAnswerCommand(ctx context.Context, s *AppState, userID, lower string) (s
 	}
 
 	if strings.Contains(lower, "hari ini") {
-		out := fmt.Sprintf("Hari ini (s.d. %s WIB)\n", botWaktuWIB())
+		out := fmt.Sprintf("Hari ini (s.d. %s WIB)\n", waktuWIB())
 		for _, d := range devices {
 			var pv, load, hemat float64
 			err := s.Pool.QueryRow(ctx,
@@ -246,7 +214,7 @@ func botAnswerCommand(ctx context.Context, s *AppState, userID, lower string) (s
 			}
 			out += fmt.Sprintf(
 				"\n%s: PV %s · Beban %s · Hemat %s kWh\nStatus %s · Baterai %.0f%%",
-				d.name, botFmtKwh(pv), botFmtKwh(load), botFmtKwh(hemat), status, soc)
+				d.name, fmtKwh(pv), fmtKwh(load), fmtKwh(hemat), status, soc)
 		}
 		return out, nil
 	}
@@ -275,7 +243,7 @@ func botAnswerCommand(ctx context.Context, s *AppState, userID, lower string) (s
 			}
 			out += fmt.Sprintf(
 				"\n%s: hemat %s kWh (%.0f%% dari target %s%s)",
-				d.name, botFmtKwh(tot), math.Min(pct, 999.0), botFmtKwh(goal), autoTxt)
+				d.name, fmtKwh(tot), math.Min(pct, 999.0), fmtKwh(goal), autoTxt)
 		}
 		return out, nil
 	}
@@ -391,7 +359,7 @@ type botUpdatesPayload struct {
 // botPollAll melakukan polling getUpdates untuk semua user yang bot-nya aktif (job 60 detik).
 // Offset disimpan di app_settings per chat agar pesan tidak dobel.
 // (Rust: pub async fn poll_all(state) -> usize)
-func botPollAll(ctx context.Context, s *AppState) (int, error) {
+func pollAll(ctx context.Context, s *AppState) (int, error) {
 	rows, err := s.Pool.Query(ctx,
 		"SELECT u.id, u.bot_token FROM users u "+
 			"JOIN telegram_links tl ON tl.user_id = u.id "+
@@ -457,7 +425,7 @@ func botPollAll(ctx context.Context, s *AppState) (int, error) {
 				continue
 			}
 			chat := fmt.Sprintf("%d", *u.Message.Chat.ID)
-			if reply, err := botHandleMessage(ctx, s, chat, text, nil); err == nil {
+			if reply, err := handleMessage(ctx, s, chat, text, nil); err == nil {
 				sendTelegram(ctx, s, row.bot, chat, reply)
 				handled++
 			}
@@ -479,9 +447,4 @@ func botPollAll(ctx context.Context, s *AppState) (int, error) {
 		}
 	}
 	return handled, nil
-}
-
-// pollAll — alias untuk jobs.go (pollAll(ctx, s) (int, error)).
-func pollAll(ctx context.Context, s *AppState) (int, error) {
-	return botPollAll(ctx, s)
 }

@@ -183,11 +183,3 @@ func atoiDef(s string, def int) int {
 	}
 	return def
 }
-
-// pgIntOrNil: helper kecil untuk argumen pointer opsional.
-func strPtrVal(p *string) any {
-	if p == nil {
-		return nil
-	}
-	return *p
-}

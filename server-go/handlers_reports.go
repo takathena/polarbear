@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -17,60 +16,9 @@ type repDayRow struct {
 	cloudPct                                        float64
 }
 
-func repCurrentMonth() string {
-	return currentJakartaMonth(time.Now().UTC())
-}
-
-func repParseYearMonth(month string) (int, int) {
-	parts := strings.Split(month, "-")
-	y := 2026
-	m := 1
-	if len(parts) > 0 {
-		y = atoiDef(parts[0], 2026)
-	}
-	if len(parts) > 1 {
-		m = atoiDef(parts[1], 1)
-	}
-	return y, m
-}
-
-func repPrevMonthStr(month string) string {
-	y, m := repParseYearMonth(month)
-	var d time.Time
-	if m == 1 {
-		d = time.Date(y-1, 12, 1, 0, 0, 0, 0, time.UTC)
-	} else {
-		d = time.Date(y, time.Month(m-1), 1, 0, 0, 0, 0, time.UTC)
-	}
-	return d.Format("2006-01") // d.to_string()[..7]
-}
-
-// repMonthBounds mengembalikan (awal, berikut) sebagai tanggal UTC tengah malam.
-func repMonthBounds(month string) (time.Time, time.Time) {
-	y, m := repParseYearMonth(month)
-	start := time.Date(y, time.Month(m), 1, 0, 0, 0, 0, time.UTC)
-	var next time.Time
-	if m == 12 {
-		next = time.Date(y+1, 1, 1, 0, 0, 0, 0, time.UTC)
-	} else {
-		next = time.Date(y, time.Month(m)+1, 1, 0, 0, 0, 0, time.UTC)
-	}
-	return start, next
-}
-
 func repDateStr(t time.Time) string { return t.Format("2006-01-02") }
 
-// repRustNum: format angka seperti serde_json::Number::to_string (ryu) —
-// float integral ditulis "85.0", bukan "85".
-func repRustNum(v float64) string {
-	s := strconv.FormatFloat(v, 'g', -1, 64)
-	if !strings.ContainsAny(s, ".eEnN") {
-		s += ".0"
-	}
-	return s
-}
-
-func repF(v float64) string { return repRustNum(round2(v)) }
+func repF(v float64) string { return fmtF64Float(round2(v)) }
 
 func repCSVEscape(s string) string {
 	s = strings.Trim(s, "\"")
@@ -113,34 +61,31 @@ func getReportsHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 
 	month := q.Get("month")
 	if month == "" {
-		month = repCurrentMonth()
+		month = currentJakartaMonth(time.Now().UTC())
 	}
 	rate := user.RateRpPerKwh
 
 	months := []string{}
 	{
-		rows, qerr := s.Pool.Query(ctx, "SELECT DISTINCT to_char(day, 'YYYY-MM') FROM daily_energy WHERE device_id = $1", deviceID)
+		rows, qerr := s.Pool.Query(ctx, "SELECT DISTINCT to_char(day, 'YYYY-MM') FROM daily_energy WHERE device_id = $1 ORDER BY 1 DESC", deviceID)
 		if qerr != nil {
 			return nil, errDB(qerr)
 		}
-		defer rows.Close()
 		for rows.Next() {
 			var m string
 			if serr := rows.Scan(&m); serr != nil {
+				rows.Close()
 				return nil, errDB(serr)
 			}
 			months = append(months, m)
 		}
+		rows.Close()
 		if err := rows.Err(); err != nil {
 			return nil, errDB(err)
 		}
 	}
-	sort.Strings(months)
-	for i, j := 0, len(months)-1; i < j; i, j = i+1, j-1 {
-		months[i], months[j] = months[j], months[i]
-	}
 
-	mStart, mEnd := repMonthBounds(month)
+	mStart, mEnd := monthBounds(month)
 	monthRows := []repDayRow{}
 	{
 		rows, qerr := s.Pool.Query(ctx,
@@ -149,14 +94,15 @@ func getReportsHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 		if qerr != nil {
 			return nil, errDB(qerr)
 		}
-		defer rows.Close()
 		for rows.Next() {
 			var d repDayRow
 			if serr := rows.Scan(&d.pvKwh, &d.loadKwh, &d.battChargeKwh, &d.battDischargeKwh, &d.gridImportKwh, &d.hematKwh, &d.day, &d.weatherCondition, &d.cloudPct); serr != nil {
+				rows.Close()
 				return nil, errDB(serr)
 			}
 			monthRows = append(monthRows, d)
 		}
+		rows.Close()
 		if err := rows.Err(); err != nil {
 			return nil, errDB(err)
 		}
@@ -173,48 +119,33 @@ func getReportsHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 		if qerr != nil {
 			return nil, errDB(qerr)
 		}
-		defer rows.Close()
 		for rows.Next() {
 			var day string
 			var cnt int64
 			if serr := rows.Scan(&day, &cnt); serr != nil {
+				rows.Close()
 				return nil, errDB(serr)
 			}
 			reqMap[day] = cnt
 		}
+		rows.Close()
 		if err := rows.Err(); err != nil {
 			return nil, errDB(err)
 		}
 	}
 
-	pStart, pEnd := repMonthBounds(repPrevMonthStr(month))
+	pStart, pEnd := monthBounds(prevMonthStr(month))
 	type repSums struct{ pv, load, charge, discharge, grid, hemat float64 }
 	var prev repSums
-	{
-		rows, qerr := s.Pool.Query(ctx,
-			"SELECT pv_kwh, load_kwh, batt_charge_kwh, batt_discharge_kwh, grid_import_kwh, hemat_kwh FROM daily_energy WHERE device_id = $1 AND day >= $2 AND day < $3",
-			deviceID, repDateStr(pStart), repDateStr(pEnd))
-		if qerr != nil {
-			return nil, errDB(qerr)
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var r6 repSums
-			if serr := rows.Scan(&r6.pv, &r6.load, &r6.charge, &r6.discharge, &r6.grid, &r6.hemat); serr != nil {
-				return nil, errDB(serr)
-			}
-			prev.pv += r6.pv
-			prev.load += r6.load
-			prev.charge += r6.charge
-			prev.discharge += r6.discharge
-			prev.grid += r6.grid
-			prev.hemat += r6.hemat
-		}
-		if err := rows.Err(); err != nil {
-			return nil, errDB(err)
-		}
+	if err := s.Pool.QueryRow(ctx,
+		"SELECT COALESCE(SUM(pv_kwh),0), COALESCE(SUM(load_kwh),0), COALESCE(SUM(batt_charge_kwh),0), COALESCE(SUM(batt_discharge_kwh),0), COALESCE(SUM(grid_import_kwh),0), COALESCE(SUM(hemat_kwh),0) FROM daily_energy WHERE device_id = $1 AND day >= $2 AND day < $3",
+		deviceID, repDateStr(pStart), repDateStr(pEnd)).
+		Scan(&prev.pv, &prev.load, &prev.charge, &prev.discharge, &prev.grid, &prev.hemat); err != nil {
+		return nil, errDB(err)
 	}
+
 	var totals repSums
+	condCounts := map[string]int{}
 	for _, d := range monthRows {
 		totals.pv += d.pvKwh
 		totals.load += d.loadKwh
@@ -222,30 +153,20 @@ func getReportsHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 		totals.discharge += d.battDischargeKwh
 		totals.grid += d.gridImportKwh
 		totals.hemat += d.hematKwh
+		condCounts[d.weatherCondition]++
 	}
 
-	// weatherMix — dari weather_condition yang kini selalu terisi (perbaikan P1-1)
-	conditions := []string{}
-	seen := map[string]bool{}
-	for _, d := range monthRows {
-		if !seen[d.weatherCondition] {
-			seen[d.weatherCondition] = true
-			conditions = append(conditions, d.weatherCondition)
-		}
+	conditions := make([]string, 0, len(condCounts))
+	for c := range condCounts {
+		conditions = append(conditions, c)
 	}
 	sort.Strings(conditions)
-	weatherMix := []any{}
+	weatherMix := make([]any, 0, len(conditions))
 	for _, c := range conditions {
-		days := 0
-		for _, d := range monthRows {
-			if d.weatherCondition == c {
-				days++
-			}
-		}
-		weatherMix = append(weatherMix, Obj{"condition": c, "days": days})
+		weatherMix = append(weatherMix, Obj{"condition": c, "days": condCounts[c]})
 	}
 
-	daily := []any{}
+	daily := make([]any, 0, len(monthRows))
 	for _, d := range monthRows {
 		daily = append(daily, Obj{
 			"day": d.day, "pvKwh": round2(d.pvKwh), "loadKwh": round2(d.loadKwh), "hematKwh": round2(d.hematKwh),
@@ -290,7 +211,7 @@ func exportCsvHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 	}
 	month := q.Get("month")
 	if month == "" {
-		month = repCurrentMonth()
+		month = currentJakartaMonth(time.Now().UTC())
 	}
 	if deviceID == "" {
 		return nil, errBad("missing_deviceId")
@@ -305,54 +226,54 @@ func exportCsvHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 		return nil, errNotFound()
 	}
 
-	var csvOut string
+	mStart, mEnd := monthBounds(month)
+	var out strings.Builder
 	if ctype == "readings" {
-		mStart, mEnd := repMonthBounds(month)
 		startTs := mStart.Add(-7 * time.Hour)
 		endTs := mEnd.Add(-7 * time.Hour)
-		out := "waktu_wib,pv_w,beban_w,baterai_w,soc_pct,pln_w,suhu_c\n"
+		out.WriteString("waktu_wib,pv_w,beban_w,baterai_w,soc_pct,pln_w,suhu_c\n")
 		rows, qerr := s.Pool.Query(ctx,
 			"SELECT ts, pv_w, load_w, batt_w, soc, grid_w, temp_c FROM readings WHERE device_id = $1 AND ts >= $2 AND ts < $3 ORDER BY ts ASC LIMIT 10000",
 			deviceID, startTs, endTs)
 		if qerr != nil {
 			return nil, errDB(qerr)
 		}
-		defer rows.Close()
 		for rows.Next() {
 			var ts time.Time
 			var pvW, loadW, battW, soc, gridW, tempC float64
 			if serr := rows.Scan(&ts, &pvW, &loadW, &battW, &soc, &gridW, &tempC); serr != nil {
+				rows.Close()
 				return nil, errDB(serr)
 			}
 			wib := ts.Add(7 * time.Hour).Format("2006-01-02 15:04")
 			vals := []string{
 				repCSVEscape(wib),
-				repCSVEscape(repRustNum(jsRound(pvW))),
-				repCSVEscape(repRustNum(jsRound(loadW))),
-				repCSVEscape(repRustNum(jsRound(battW))),
+				repCSVEscape(fmtF64Float(jsRound(pvW))),
+				repCSVEscape(fmtF64Float(jsRound(loadW))),
+				repCSVEscape(fmtF64Float(jsRound(battW))),
 				repCSVEscape(repF(soc)),
-				repCSVEscape(repRustNum(jsRound(gridW))),
+				repCSVEscape(fmtF64Float(jsRound(gridW))),
 				repCSVEscape(repF(tempC)),
 			}
-			out += strings.Join(vals, ",") + "\n"
+			out.WriteString(strings.Join(vals, ","))
+			out.WriteByte('\n')
 		}
+		rows.Close()
 		if err := rows.Err(); err != nil {
 			return nil, errDB(err)
 		}
-		csvOut = out
 	} else {
-		mStart, mEnd := repMonthBounds(month)
-		out := "hari,pv_kwh,beban_kwh,baterai_masuk_kwh,baterai_keluar_kwh,impor_pln_kwh,hemat_kwh,hemat_rp,cuaca,awan_pct\n"
+		out.WriteString("hari,pv_kwh,beban_kwh,baterai_masuk_kwh,baterai_keluar_kwh,impor_pln_kwh,hemat_kwh,hemat_rp,cuaca,awan_pct\n")
 		rows, qerr := s.Pool.Query(ctx,
 			"SELECT to_char(day, 'YYYY-MM-DD'), pv_kwh, load_kwh, batt_charge_kwh, batt_discharge_kwh, grid_import_kwh, hemat_kwh, weather_condition, cloud_pct FROM daily_energy WHERE device_id = $1 AND day >= $2 AND day < $3 ORDER BY day ASC",
 			deviceID, repDateStr(mStart), repDateStr(mEnd))
 		if qerr != nil {
 			return nil, errDB(qerr)
 		}
-		defer rows.Close()
 		for rows.Next() {
 			var d repDayRow
 			if serr := rows.Scan(&d.day, &d.pvKwh, &d.loadKwh, &d.battChargeKwh, &d.battDischargeKwh, &d.gridImportKwh, &d.hematKwh, &d.weatherCondition, &d.cloudPct); serr != nil {
+				rows.Close()
 				return nil, errDB(serr)
 			}
 			vals := []string{
@@ -363,23 +284,24 @@ func exportCsvHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 				repCSVEscape(repF(d.battDischargeKwh)),
 				repCSVEscape(repF(d.gridImportKwh)),
 				repCSVEscape(repF(d.hematKwh)),
-				repCSVEscape(repRustNum(jsRound(d.hematKwh * user.RateRpPerKwh))),
+				repCSVEscape(fmtF64Float(jsRound(d.hematKwh * user.RateRpPerKwh))),
 				repCSVEscape(d.weatherCondition),
 				repCSVEscape(repF(d.cloudPct)),
 			}
-			out += strings.Join(vals, ",") + "\n"
+			out.WriteString(strings.Join(vals, ","))
+			out.WriteByte('\n')
 		}
+		rows.Close()
 		if err := rows.Err(); err != nil {
 			return nil, errDB(err)
 		}
-		csvOut = out
 	}
 
 	serialPart := repLast8Serial(device)
 	fname := fmt.Sprintf("polarbear_%s_%s_%s.csv", serialPart, ctype, month)
 	return &Res{
 		Status:      200,
-		Body:        []byte(csvOut),
+		Body:        []byte(out.String()),
 		ContentType: "text/csv; charset=utf-8",
 		Header:      http.Header{"Content-Disposition": []string{fmt.Sprintf("attachment; filename=\"%s\"", fname)}},
 	}, nil

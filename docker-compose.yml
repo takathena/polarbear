@@ -6,7 +6,7 @@
 #   docker compose exec server polarbear-server seed            (opsional: master sudah jalan otomatis saat start)
 #   docker compose exec server sh -c 'ALLOW_DESTRUCTIVE_SEED=1 polarbear-server seed --demo --wipe'  (DEMO DESTRUKTIF)
 #
-# Akses: http://<host>/  (Caddy: /api/* → server Go, sisanya → UI Next.js)
+# Akses: http://<host>/  (Caddy: /api/* → server Go, sisanya → UI Svelte)
 
 services:
   db:

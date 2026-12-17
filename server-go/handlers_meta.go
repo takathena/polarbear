@@ -23,9 +23,6 @@ func metaParseJSON(s string, fallback any) any {
 	return v
 }
 
-// metaF64Display: Rust f64 Display `{}` (230.0 -> "230").
-func metaF64Display(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }
-
 // metaDebugOptStr: Rust `format!("{:?}", Option<String>)` -> `Some("x")` / `None`.
 func metaDebugOptStr(p *string) string {
 	if p == nil {
@@ -62,17 +59,19 @@ func getMetaHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 		if qerr != nil {
 			return nil, errDB(qerr)
 		}
-		defer rows.Close()
 		for rows.Next() {
 			var p metaProfile
 			if serr := rows.Scan(&p.key, &p.vendor, &p.model, &p.description, &p.writableJSON, &p.metricsJSON); serr != nil {
+				rows.Close()
 				return nil, errDB(serr)
 			}
 			profiles = append(profiles, p)
 		}
 		if err := rows.Err(); err != nil {
+			rows.Close()
 			return nil, errDB(err)
 		}
+		rows.Close()
 	}
 
 	settingsMap := map[string]string{}
@@ -81,17 +80,19 @@ func getMetaHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 		if qerr != nil {
 			return nil, errDB(qerr)
 		}
-		defer rows.Close()
 		for rows.Next() {
 			var k, v string
 			if serr := rows.Scan(&k, &v); serr != nil {
+				rows.Close()
 				return nil, errDB(serr)
 			}
 			settingsMap[k] = v
 		}
 		if err := rows.Err(); err != nil {
+			rows.Close()
 			return nil, errDB(err)
 		}
+		rows.Close()
 	}
 
 	users := []any{}
@@ -101,12 +102,12 @@ func getMetaHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 		if qerr != nil {
 			return nil, errDB(qerr)
 		}
-		defer rows.Close()
 		for rows.Next() {
 			var id, name, email, role, locale string
 			var isActive, tgEnabled, hasBot bool
 			var rate float64
 			if serr := rows.Scan(&id, &name, &email, &role, &isActive, &rate, &locale, &tgEnabled, &hasBot); serr != nil {
+				rows.Close()
 				return nil, errDB(serr)
 			}
 			users = append(users, Obj{
@@ -115,8 +116,10 @@ func getMetaHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 			})
 		}
 		if err := rows.Err(); err != nil {
+			rows.Close()
 			return nil, errDB(err)
 		}
+		rows.Close()
 	}
 
 	// lokasi device (untuk panel cuaca client)
@@ -137,17 +140,19 @@ func getMetaHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 		if qerr != nil {
 			return nil, errDB(qerr)
 		}
-		defer rows.Close()
 		for rows.Next() {
 			var l metaLoc
 			if serr := rows.Scan(&l.id, &l.name, &l.lat, &l.lon, &l.location); serr != nil {
+				rows.Close()
 				return nil, errDB(serr)
 			}
 			locs = append(locs, l)
 		}
 		if err := rows.Err(); err != nil {
+			rows.Close()
 			return nil, errDB(err)
 		}
+		rows.Close()
 	}
 
 	profilesOut := []any{}
@@ -228,7 +233,7 @@ func deviceLocationHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 	// Cross-module (weather.go): refreshWeather(s, locKey) bool — Rust: crate::weather::refresh_weather(&state, &lk)
 	ok := refreshWeather(s, lk)
 
-	newVal := fmt.Sprintf("%s (%s,%s)", metaDebugOptStr(label), metaF64Display(lat), metaF64Display(lon))
+	newVal := fmt.Sprintf("%s (%s,%s)", metaDebugOptStr(label), fmtF64(lat), fmtF64(lon))
 	detail := "fetch cuaca gagal — pakai data lama"
 	if ok {
 		detail = "cuaca disinkronkan"
@@ -279,7 +284,7 @@ func deviceImageHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 		return nil, errNotFound()
 	}
 
-	if _, err := s.Pool.Exec(ctx, "UPDATE devices SET image_url = $2 WHERE id = $1", deviceID, strPtrVal(imageURL)); err != nil {
+	if _, err := s.Pool.Exec(ctx, "UPDATE devices SET image_url = $2 WHERE id = $1", deviceID, ptrVal(imageURL)); err != nil {
 		return nil, errDB(err)
 	}
 

@@ -9,7 +9,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -47,10 +46,6 @@ func sm_condID(cond string) string {
 	default:
 		return "cuaca normal"
 	}
-}
-
-func sm_fmtKwh(v float64) string {
-	return strings.ReplaceAll(fmt.Sprintf("%.1f", v), ".", ",")
 }
 
 // Jalankan pemeriksaan semua aturan untuk semua device bercakap Telegram.
@@ -106,7 +101,7 @@ func runSmartChecks(ctx context.Context, s *AppState) (SmartSummary, error) {
 				return SmartSummary{}, err
 			}
 			if sm_sendOnce(ctx, s, row, "morning", day, deviceName,
-				fmt.Sprintf("Selamat pagi! Prediksi produksi hari ini ± %s kWh (%s).", sm_fmtKwh(pred), sm_todayCondition(ctx, s, deviceID))) {
+				fmt.Sprintf("Selamat pagi! Prediksi produksi hari ini ± %s kWh (%s).", fmtKwh(pred), sm_todayCondition(ctx, s, deviceID))) {
 				summary.Delivered++
 			}
 			summary.Attempts = append(summary.Attempts, [2]string{deviceName, "morning"})
@@ -123,7 +118,7 @@ func runSmartChecks(ctx context.Context, s *AppState) (SmartSummary, error) {
 					if sm_sendOnce(ctx, s, row, "pv_anomaly", day, deviceName,
 						fmt.Sprintf(
 							"PV hari ini (s.d. jam %02d:%02d) %s kWh — %.0f%% dari biasanya pada cuaca serupa (%s).\nKemungkinan: panel kotor / tertutup awan tebal.\nBila besok masih rendah, cek pembersihan panel.",
-							wib.Hour(), wib.Minute(), sm_fmtKwh(todayPv), 100.0*todayPv/baseline, sm_condID(cond),
+							wib.Hour(), wib.Minute(), fmtKwh(todayPv), 100.0*todayPv/baseline, sm_condID(cond),
 						)) {
 						summary.Delivered++
 					}
@@ -143,7 +138,7 @@ func runSmartChecks(ctx context.Context, s *AppState) (SmartSummary, error) {
 					if sm_sendOnce(ctx, s, row, "night_load", day, deviceName,
 						fmt.Sprintf(
 							"Ada pemakaian tidak biasa malam ini: %s kWh (biasanya %.1f kWh).\nAda alat yang lupa dimatikan?",
-							sm_fmtKwh(night), baseline,
+							fmtKwh(night), baseline,
 						)) {
 						summary.Delivered++
 					}
@@ -194,7 +189,7 @@ func runSmartChecks(ctx context.Context, s *AppState) (SmartSummary, error) {
 					if sm_sendOnce(ctx, s, row, "good_news", day, deviceName,
 						fmt.Sprintf(
 							"Kabar bagus! Target harian (%s) sudah tercapai jam %02d:%02d — hemat %s kWh hari ini.\nMantap, pertahankan!",
-							sm_fmtKwh(dailyTarget), wib.Hour(), wib.Minute(), sm_fmtKwh(h),
+							fmtKwh(dailyTarget), wib.Hour(), wib.Minute(), fmtKwh(h),
 						)) {
 						summary.Delivered++
 					}

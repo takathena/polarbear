@@ -24,8 +24,6 @@ import (
 	"math"
 	"strconv"
 	"time"
-
-	"github.com/jackc/pgx/v5"
 )
 
 const jobOfflineAfterMin = 15
@@ -119,7 +117,7 @@ func jobTickInner(ctx context.Context, s *AppState) error {
 	wib := time.Now().UTC().Add(7 * time.Hour)
 	if wib.Hour() == 21 {
 		date := wib.Format("2006-01-02")
-		done, err := jobScalarOpt(ctx, s, "SELECT value FROM app_settings WHERE key = 'gamify_done'")
+		done, err := queryStrPtr(ctx, s.Pool, "SELECT value FROM app_settings WHERE key = 'gamify_done'")
 		if err != nil {
 			return err
 		}
@@ -137,7 +135,7 @@ func jobTickInner(ctx context.Context, s *AppState) error {
 	// B1 laporan bulanan: tanggal 1, jam 08:05 WIB
 	if wib.Day() == 1 && wib.Hour() == 8 && wib.Minute() >= 5 {
 		date := wib.Format("2006-01-02")
-		done, err := jobScalarOpt(ctx, s, "SELECT value FROM app_settings WHERE key = 'report_done'")
+		done, err := queryStrPtr(ctx, s.Pool, "SELECT value FROM app_settings WHERE key = 'report_done'")
 		if err != nil {
 			return err
 		}
@@ -155,27 +153,8 @@ func jobTickInner(ctx context.Context, s *AppState) error {
 	return nil
 }
 
-// jobScalarOpt: SELECT text scalar; no row / NULL → (nil, nil).
-func jobScalarOpt(ctx context.Context, s *AppState, sql string, args ...any) (*string, error) {
-	var v *string
-	err := s.Pool.QueryRow(ctx, sql, args...).Scan(&v)
-	if err == pgx.ErrNoRows {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	return v, nil
-}
-
-func jobCount(ctx context.Context, s *AppState, sql string, args ...any) (int64, error) {
-	var n int64
-	err := s.Pool.QueryRow(ctx, sql, args...).Scan(&n)
-	return n, err
-}
-
 func jobNextQueuedBroadcast(ctx context.Context, s *AppState) (*string, error) {
-	return jobScalarOpt(ctx, s,
+	return queryStrPtr(ctx, s.Pool,
 		"SELECT id FROM broadcasts WHERE status = 'queued' ORDER BY created_at ASC LIMIT 1")
 }
 
@@ -183,13 +162,13 @@ func jobNextQueuedBroadcast(ctx context.Context, s *AppState) (*string, error) {
 // any error, missing device, or NULL owner → skip the webhook. The sweep path
 // also fetches last_seen (errors → nil); the manual path passes None (Rust).
 func jobWebhookOffline(ctx context.Context, s *AppState, id, name string, fetchLastSeen bool) {
-	owner, err := jobScalarOpt(ctx, s, "SELECT owner_user_id FROM devices WHERE id = $1", id)
+	owner, err := queryStrPtr(ctx, s.Pool, "SELECT owner_user_id FROM devices WHERE id = $1", id)
 	if err != nil || owner == nil {
 		return
 	}
 	var lastSeen *string
 	if fetchLastSeen {
-		lastSeen, _ = jobScalarOpt(ctx, s,
+		lastSeen, _ = queryStrPtr(ctx, s.Pool,
 			"SELECT to_char(last_seen_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') FROM devices WHERE id = $1", id)
 	}
 	webhookEnqueue(ctx, s, *owner, jobEvDevOffline, payloadDeviceOffline(id, name, lastSeen))
@@ -223,7 +202,7 @@ func jobSweepOffline(ctx context.Context, s *AppState) error {
 		}
 		// C4: kabari webhook pemilik device (jika terdaftar)
 		jobWebhookOffline(ctx, s, d.id, d.name, true)
-		recent, err := jobCount(ctx, s,
+		recent, err := queryCount(ctx, s.Pool,
 			"SELECT COUNT(1) FROM alerts WHERE device_id = $1 AND type = 'device_offline' AND ts >= now() - interval '6 hours'", d.id)
 		if err != nil {
 			return err
@@ -267,7 +246,7 @@ func jobSweepExpiry(ctx context.Context, s *AppState) error {
 			return err
 		}
 		// C4: kabari webhook pemilik device
-		if owner, err := jobScalarOpt(ctx, s, "SELECT owner_user_id FROM devices WHERE id = $1", r.deviceID); err == nil && owner != nil {
+		if owner, err := queryStrPtr(ctx, s.Pool, "SELECT owner_user_id FROM devices WHERE id = $1", r.deviceID); err == nil && owner != nil {
 			webhookEnqueue(ctx, s, *owner, jobEvSubExpired, Obj{
 				"event":  "subscription_expired",
 				"time":   iso(time.Now().UTC()),
@@ -275,7 +254,7 @@ func jobSweepExpiry(ctx context.Context, s *AppState) error {
 				"name":   r.name,
 			})
 		}
-		recent, err := jobCount(ctx, s,
+		recent, err := queryCount(ctx, s.Pool,
 			"SELECT COUNT(1) FROM alerts WHERE device_id = $1 AND type = 'subscription_expired' AND ts >= now() - interval '12 hours'", r.deviceID)
 		if err != nil {
 			return err
@@ -300,7 +279,7 @@ func jobSweepReminders(ctx context.Context, s *AppState) error {
 		return nil
 	}
 	date := jakartaDayString(time.Now().UTC())
-	done, err := jobScalarOpt(ctx, s, "SELECT value FROM app_settings WHERE key = 'reminder_done'")
+	done, err := queryStrPtr(ctx, s.Pool, "SELECT value FROM app_settings WHERE key = 'reminder_done'")
 	if err != nil {
 		return err
 	}
@@ -343,7 +322,7 @@ func jobSweepReminders(ctx context.Context, s *AppState) error {
 		if isTrial {
 			alertType = "trial_reminder"
 		}
-		dupe, err := jobCount(ctx, s,
+		dupe, err := queryCount(ctx, s.Pool,
 			"SELECT COUNT(1) FROM alerts WHERE device_id = $1 AND type = $2 AND ts >= now() - interval '20 hours' AND message LIKE $3",
 			r.deviceID, alertType, "%H-"+strconv.FormatInt(daysLeft, 10)+"%")
 		if err != nil {
@@ -459,7 +438,7 @@ func jobCleanupTables(ctx context.Context, s *AppState) error {
 // / lewat jalur yang sama dengan sweep otomatis.
 func runOfflineSweep(ctx context.Context, s *AppState, deviceIDs []string) error {
 	for _, id := range deviceIDs {
-		name, err := jobScalarOpt(ctx, s, "SELECT name FROM devices WHERE id = $1", id)
+		name, err := queryStrPtr(ctx, s.Pool, "SELECT name FROM devices WHERE id = $1", id)
 		if err != nil {
 			return err
 		}

@@ -9,17 +9,6 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-func alrUnreadCount(s *AppState, r *http.Request, admin bool, userID string) int64 {
-	var unread int64
-	if admin {
-		_ = s.Pool.QueryRow(r.Context(), "SELECT COUNT(1) FROM alerts WHERE read_at IS NULL").Scan(&unread)
-	} else {
-		_ = s.Pool.QueryRow(r.Context(),
-			"SELECT COUNT(1) FROM alerts a JOIN devices d ON d.id = a.device_id WHERE a.read_at IS NULL AND d.owner_user_id = $1", userID).Scan(&unread)
-	}
-	return unread
-}
-
 // alrFirstDeviceID: queryScalar id device pertama; "" bila tidak ada baris.
 func alrFirstDeviceID(s *AppState, r *http.Request, query string, args ...any) (string, error) {
 	var id *string
@@ -46,7 +35,7 @@ func listAlertsHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 	ctx := r.Context()
 
 	if qp.Has("count") {
-		return resOk(Obj{"unread": alrUnreadCount(s, r, admin, user.ID)}), nil
+		return resOk(Obj{"unread": unreadAlertCount(r.Context(), s.Pool, admin, user.ID)}), nil
 	}
 
 	limit64 := int64(50)
@@ -107,7 +96,7 @@ func listAlertsHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 		})
 	}
 	return resOk(Obj{
-		"unread": alrUnreadCount(s, r, admin, user.ID),
+		"unread": unreadAlertCount(r.Context(), s.Pool, admin, user.ID),
 		"alerts": alerts,
 	}), nil
 }

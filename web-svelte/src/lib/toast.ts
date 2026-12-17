@@ -1,7 +1,7 @@
 // Toast minimal pengganti sonner — API sama: toast.success/error/info(msg)
 import { writable } from 'svelte/store'
 
-export type ToastItem = { id: number; kind: 'success' | 'error' | 'info'; msg: string }
+type ToastItem = { id: number; kind: 'success' | 'error' | 'info'; msg: string }
 
 export const toasts = writable<ToastItem[]>([])
 

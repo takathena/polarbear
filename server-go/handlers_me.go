@@ -11,7 +11,6 @@ import (
 )
 
 // meF64Display: Rust f64 Display `{}` (230.0 -> "230").
-func meF64Display(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }
 
 type meUpdate struct {
 	col   string
@@ -103,8 +102,8 @@ func patchMeHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 	}
 
 	targetStr := strings.Join(keys, ",")
-	oldStr := fmt.Sprintf("{\"rate\":%s,%s}", meF64Display(beforeRate), strconv.FormatBool(beforeEnabled))
-	newStr := fmt.Sprintf("{\"rate\":%s,%s}", meF64Display(afterRate), strconv.FormatBool(afterEnabled))
+	oldStr := fmt.Sprintf("{\"rate\":%s,%s}", fmtF64(beforeRate), strconv.FormatBool(beforeEnabled))
+	newStr := fmt.Sprintf("{\"rate\":%s,%s}", fmtF64(afterRate), strconv.FormatBool(afterEnabled))
 	audit(ctx, s.Pool, AuditEntry{
 		DeviceID: nil,
 		UserID:   &user.ID,
@@ -160,7 +159,7 @@ func changePasswordHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 	if err != nil {
 		return nil, errDB(err)
 	}
-	if !verifyPw(oldPassword, hash) {
+	if !verifyPassword(oldPassword, hash) {
 		return nil, newApiError(http.StatusUnauthorized, "invalid_credentials")
 	}
 

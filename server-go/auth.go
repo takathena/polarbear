@@ -8,6 +8,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -45,7 +46,7 @@ type AuthUser struct {
 // ---------------- lockout ----------------
 
 func lockKey(email, ip string) string {
-	return fmt.Sprintf("%s|%s", strings.ToLower(email), ip)
+	return strings.ToLower(email) + "|" + ip
 }
 
 func (s *AppState) checkLocked(email, ip string) bool {
@@ -222,13 +223,6 @@ type AuditEntry struct {
 	Detail   *string
 }
 
-func strPtrOrNilExec(p *string) any {
-	if p == nil {
-		return nil
-	}
-	return *p
-}
-
 func audit(ctx context.Context, pool *pgxpool.Pool, e AuditEntry) {
 	status := "ok"
 	if e.Status != nil {
@@ -236,15 +230,12 @@ func audit(ctx context.Context, pool *pgxpool.Pool, e AuditEntry) {
 	}
 	_, err := pool.Exec(ctx,
 		"INSERT INTO audits (id, device_id, user_id, actor, action, target, old_val, new_val, status, detail) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
-		genID(), strPtrOrNilExec(e.DeviceID), strPtrOrNilExec(e.UserID), e.Actor, e.Action,
-		strPtrOrNilExec(e.Target), strPtrOrNilExec(e.OldVal), strPtrOrNilExec(e.NewVal), status, strPtrOrNilExec(e.Detail))
+		genID(), ptrVal(e.DeviceID), ptrVal(e.UserID), e.Actor, e.Action,
+		ptrVal(e.Target), ptrVal(e.OldVal), ptrVal(e.NewVal), status, ptrVal(e.Detail))
 	if err != nil {
-		// log tanpa membuat dependensi baru
-		println_("audit failed: " + err.Error())
+		log.Printf("audit failed: %v", err)
 	}
 }
-
-func println_(s string) { fmt.Println(s) }
 
 // ---------------- scoping device ----------------
 
@@ -366,5 +357,3 @@ func userCredentials(ctx context.Context, pool *pgxpool.Pool, email string) (id,
 	}
 	return id, hash, role, name, isActive, true
 }
-
-func verifyPw(pw, stored string) bool { return verifyPassword(pw, stored) }

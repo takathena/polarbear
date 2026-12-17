@@ -99,19 +99,16 @@ var (
 )
 
 func wxLoadAdm4() []wxAdm4Point {
-	candidates := []string{"adm4.csv", "server/src/adm4.csv", "../server/src/adm4.csv"}
+	candidates := []string{"adm4.csv"}
 	if exe, err := os.Executable(); err == nil {
-		dir := filepath.Dir(exe)
-		candidates = append(candidates,
-			filepath.Join(dir, "adm4.csv"),
-			filepath.Join(dir, "..", "server", "src", "adm4.csv"))
+		candidates = append(candidates, filepath.Join(filepath.Dir(exe), "adm4.csv"))
 	}
 	for _, path := range candidates {
 		f, err := os.Open(path)
 		if err != nil {
 			continue
 		}
-		var pts []wxAdm4Point
+		pts := make([]wxAdm4Point, 0, 82500)
 		sc := bufio.NewScanner(f)
 		sc.Buffer(make([]byte, 64*1024), 1024*1024)
 		for sc.Scan() {
@@ -303,7 +300,7 @@ func refreshWeather(s *AppState, locKeyStr string) bool {
 	hum := wxF64Slice(daily["relative_humidity_2m_mean"])
 	wcode := wxF64Slice(daily["weather_code"])
 
-	todayStr := todayWIBString(time.Now().UTC())
+	todayStr := jakartaDayString(time.Now().UTC())
 	for i, t := range timeArr {
 		day, ok := t.(string)
 		if !ok {
@@ -429,7 +426,7 @@ func wxRefreshBmkg(ctx context.Context, s *AppState, locKeyStr string, lat, lon 
 	}
 	steps = deduped
 
-	todayStr := todayWIBString(time.Now().UTC())
+	todayStr := jakartaDayString(time.Now().UTC())
 	byDay := map[string][]*wxBmkgStep{}
 	var dayKeys []string
 	for i := range steps {

@@ -18,40 +18,6 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-func t1_strPtr(s string) *string { return &s }
-
-func t1_boolArg(p *bool) any {
-	if p == nil {
-		return nil
-	}
-	return *p
-}
-
-// Tanggal WIB (YYYY-MM-DD) sebagai time.Time UTC tengah malam pada tanggal tsb.
-func t1_jakartaDate(t time.Time) time.Time {
-	d, _ := parseDate(jakartaDayString(t))
-	return d
-}
-
-func t1_monthBounds(month string) (time.Time, time.Time) {
-	y, m := 2026, 1
-	if len(month) >= 7 {
-		if v, err := strconv.Atoi(month[0:4]); err == nil {
-			y = v
-		}
-		if v, err := strconv.Atoi(month[5:7]); err == nil {
-			m = v
-		}
-	}
-	start := time.Date(y, time.Month(m), 1, 0, 0, 0, 0, time.UTC)
-	return start, start.AddDate(0, 1, 0)
-}
-
-func t1_prevMonth(month string) string {
-	start, _ := t1_monthBounds(month)
-	return start.AddDate(0, -1, 0).Format("2006-01")
-}
-
 // ------------------------------------------------------------------
 // B3: preferensi notifikasi (5 saklar per user)
 // ------------------------------------------------------------------
@@ -72,7 +38,7 @@ func getNotificationPrefsHandler(s *AppState, r *http.Request) (*Res, *ApiError)
 	} else if err != nil {
 		return nil, errDB(err)
 	}
-	linked, err := linkedChat(s, user.ID)
+	linked, err := linkedChat(r.Context(), s, user.ID)
 	if err != nil {
 		return nil, errDB(err)
 	}
@@ -106,11 +72,11 @@ func postNotificationPrefsHandler(s *AppState, r *http.Request) (*Res, *ApiError
 			"good_news_on = COALESCE($6, notification_prefs.good_news_on), "+
 			"updated_at = now()",
 		user.ID,
-		t1_boolArg(jBoolPtr(b, "morningOn")),
-		t1_boolArg(jBoolPtr(b, "pvAnomalyOn")),
-		t1_boolArg(jBoolPtr(b, "nightLoadOn")),
-		t1_boolArg(jBoolPtr(b, "batteryOn")),
-		t1_boolArg(jBoolPtr(b, "goodNewsOn")))
+		ptrVal(jBoolPtr(b, "morningOn")),
+		ptrVal(jBoolPtr(b, "pvAnomalyOn")),
+		ptrVal(jBoolPtr(b, "nightLoadOn")),
+		ptrVal(jBoolPtr(b, "batteryOn")),
+		ptrVal(jBoolPtr(b, "goodNewsOn")))
 	if err != nil {
 		return nil, errDB(err)
 	}
@@ -141,7 +107,7 @@ func adminStatsHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 	}
 
 	// akhir bulan lalu (WIB) sebagai instant
-	today := t1_jakartaDate(now)
+	today := jakartaDateOf(now)
 	y, mo, _ := today.Date()
 	firstThis := time.Date(y, mo, 1, 0, 0, 0, 0, time.UTC)
 	var firstPrev time.Time
@@ -199,7 +165,7 @@ func adminStatsHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 		}
 		expiring = append(expiring, Obj{
 			"deviceId": devID, "deviceName": devName,
-			"ownerName": strPtrVal(ownerName), "ownerEmail": strPtrVal(ownerEmail),
+			"ownerName": ptrVal(ownerName), "ownerEmail": ptrVal(ownerEmail),
 			"expiresAt": iso(expiresAt),
 			"daysLeft":  int64(math.Ceil(float64(expiresAt.Sub(now).Milliseconds()) / 86400000.0)),
 			"priceRp":   priceRp,
@@ -410,7 +376,7 @@ func postAdminUsersHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 		audit(ctx, s.Pool, AuditEntry{
 			UserID: &tid, Actor: admin.Email,
 			Action: "admin_reset_password", Target: &temail,
-			Detail: t1_strPtr("password sementara dibuat oleh admin"),
+			Detail: strPtr("password sementara dibuat oleh admin"),
 		})
 		return resOk(Obj{"ok": true, "tempPassword": temp, "email": temail, "name": tname}), nil
 	case "toggle-active":
@@ -430,7 +396,7 @@ func postAdminUsersHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 		audit(ctx, s.Pool, AuditEntry{
 			UserID: &tid, Actor: admin.Email,
 			Action: "admin_toggle_active", Target: &temail,
-			OldVal: t1_strPtr(strconv.FormatBool(active)), NewVal: t1_strPtr(strconv.FormatBool(!active)),
+			OldVal: strPtr(strconv.FormatBool(active)), NewVal: strPtr(strconv.FormatBool(!active)),
 		})
 		return resOk(Obj{"ok": true, "isActive": !active}), nil
 	default:
@@ -476,7 +442,7 @@ func impersonateStartHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 	audit(ctx, s.Pool, AuditEntry{
 		UserID: &tid, Actor: admin.Email,
 		Action: "impersonate_start", Target: &temail,
-		Detail: t1_strPtr("admin masuk mode bantuan (read-only)"),
+		Detail: strPtr("admin masuk mode bantuan (read-only)"),
 	})
 	res := resOk(Obj{
 		"ok": true,
@@ -543,7 +509,7 @@ type t1_dayRow struct {
 }
 
 func t1_fetchMonth(ctx context.Context, s *AppState, deviceID, m string) ([]t1_dayRow, error) {
-	start, next := t1_monthBounds(m)
+	start, next := monthBounds(m)
 	rows, err := s.Pool.Query(ctx,
 		"SELECT day, pv_kwh, load_kwh, hemat_kwh, weather_condition FROM daily_energy WHERE device_id = $1 AND day >= $2 AND day < $3 ORDER BY day ASC",
 		deviceID, start.Format("2006-01-02"), next.Format("2006-01-02"))
@@ -589,13 +555,13 @@ func getCompareHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 
 	// Mode semua bulan: total per metrik untuk 12 bulan terakhir (satu diagram).
 	if q.Get("range") == "all" {
-		today := t1_jakartaDate(time.Now().UTC())
+		today := jakartaDateOf(time.Now().UTC())
 		startM := today.Format("2006-01")
 		for i := 0; i < 11; i++ {
-			startM = t1_prevMonth(startM)
+			startM = prevMonthStr(startM)
 		}
-		start, _ := t1_monthBounds(startM)
-		_, end := t1_monthBounds(today.Format("2006-01"))
+		start, _ := monthBounds(startM)
+		_, end := monthBounds(today.Format("2006-01"))
 		months := []Obj{}
 		rows, err := s.Pool.Query(ctx,
 			"SELECT to_char(day, 'YYYY-MM') AS m, COALESCE(sum(pv_kwh), 0), COALESCE(sum(load_kwh), 0), COALESCE(sum(hemat_kwh), 0) FROM daily_energy WHERE device_id = $1 AND day >= $2 AND day < $3 GROUP BY m ORDER BY m ASC",
@@ -653,7 +619,7 @@ func getCompareHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 		}), nil
 	}
 
-	today := t1_jakartaDate(time.Now().UTC())
+	today := jakartaDateOf(time.Now().UTC())
 	month := q.Get("month")
 	if !(len(month) == 7 && month != "") {
 		month = today.Format("2006-01")
@@ -661,7 +627,7 @@ func getCompareHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 	// Bulan pembanding bebas via `vs` (default: bulan sebelumnya).
 	prev := q.Get("vs")
 	if !(len(prev) == 7 && prev != "") {
-		prev = t1_prevMonth(month)
+		prev = prevMonthStr(month)
 	}
 	curStr := today.Format("2006-01")
 	isCurrent := month == curStr || prev == curStr

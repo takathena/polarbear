@@ -6,8 +6,6 @@ import (
 	"strings"
 )
 
-func authStrPtr(s string) *string { return &s }
-
 func authAuditLogin(s *AppState, r *http.Request, userID *string, email, action string, status *string, detail *string) {
 	audit(r.Context(), s.Pool, AuditEntry{
 		DeviceID: nil,
@@ -17,17 +15,6 @@ func authAuditLogin(s *AppState, r *http.Request, userID *string, email, action 
 		Status:   status,
 		Detail:   detail,
 	})
-}
-
-func authUnreadCount(s *AppState, r *http.Request, user *AuthUser) int64 {
-	var unread int64
-	if user.Role == "admin" {
-		_ = s.Pool.QueryRow(r.Context(), "SELECT COUNT(1) FROM alerts WHERE read_at IS NULL").Scan(&unread)
-	} else {
-		_ = s.Pool.QueryRow(r.Context(),
-			"SELECT COUNT(1) FROM alerts a JOIN devices d ON d.id = a.device_id WHERE a.read_at IS NULL AND d.owner_user_id = $1", user.ID).Scan(&unread)
-	}
-	return unread
 }
 
 // POST /api/auth/login
@@ -42,7 +29,7 @@ func loginHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 	}
 
 	if s.checkLocked(email, ip) {
-		authAuditLogin(s, r, nil, email, "login_locked", authStrPtr("denied"), authStrPtr("lockout aktif"))
+		authAuditLogin(s, r, nil, email, "login_locked", strPtr("denied"), strPtr("lockout aktif"))
 		return resJSON(http.StatusTooManyRequests, Obj{
 			"error":   "locked",
 			"message": "Terlalu banyak percobaan gagal. Coba lagi dalam 15 menit.",
@@ -52,10 +39,10 @@ func loginHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 	uidCred, pwHash, _, _, active, found := userCredentials(r.Context(), s.Pool, email)
 	ok := false
 	if found {
-		ok = active && verifyPw(password, pwHash)
+		ok = active && verifyPassword(password, pwHash)
 	} else {
 		// tetap jalankan verifikasi dummy untuk meratakan waktu respons
-		verifyPw(password, "$argon2id$v=19$m=19456,t=2,p=1$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")
+		verifyPassword(password, "$argon2id$v=19$m=19456,t=2,p=1$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")
 	}
 	if !ok {
 		s.recordFail(email, ip)
@@ -63,7 +50,7 @@ func loginHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 		if found {
 			uidPtr = &uidCred
 		}
-		authAuditLogin(s, r, uidPtr, email, "login_fail", authStrPtr("denied"), nil)
+		authAuditLogin(s, r, uidPtr, email, "login_fail", strPtr("denied"), nil)
 		return nil, newApiError(http.StatusUnauthorized, "invalid_credentials")
 	}
 
@@ -126,7 +113,7 @@ func meHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 	if e != nil {
 		return nil, e
 	}
-	unread := authUnreadCount(s, r, user)
+	unread := unreadAlertCount(r.Context(), s.Pool, user.Role == "admin", user.ID)
 
 	res := resOk(Obj{"user": user, "unread": unread})
 	// cookie di-refresh bila sisa masa berlaku > 3.5 hari (v1)

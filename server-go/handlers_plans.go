@@ -42,9 +42,6 @@ func (p *plnPlanRow) toJSON() Obj {
 	}
 }
 
-// plnF64Display: Rust f64 Display `{}` (230.0 -> "230").
-func plnF64Display(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }
-
 // plnAsI64: serde_json Value::as_i64 — hanya integer asli.
 func plnAsI64(b Obj, key string) (int64, bool) {
 	switch v := b[key].(type) {
@@ -200,9 +197,9 @@ func adminUpdatePlanHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 	}
 
 	oldVal := fmt.Sprintf("%s|%s|%d|%s|%s|%s|%s",
-		cur.labelID, cur.labelEn, cur.days, plnF64Display(cur.priceRp), plnF64Display(cur.baseMonthlyRp), plnF64Display(cur.discountPct), strconv.FormatBool(cur.active))
+		cur.labelID, cur.labelEn, cur.days, fmtF64(cur.priceRp), fmtF64(cur.baseMonthlyRp), fmtF64(cur.discountPct), strconv.FormatBool(cur.active))
 	newVal := fmt.Sprintf("%s|%s|%d|%s|%s|%s|%s",
-		labelID, labelEn, days, plnF64Display(priceRp), plnF64Display(baseMonthlyRp), plnF64Display(discountPct), strconv.FormatBool(active))
+		labelID, labelEn, days, fmtF64(priceRp), fmtF64(baseMonthlyRp), fmtF64(discountPct), strconv.FormatBool(active))
 	detail := "harga paket diubah dari panel admin"
 	status := "ok"
 	audit(ctx, s.Pool, AuditEntry{

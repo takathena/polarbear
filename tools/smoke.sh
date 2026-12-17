@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# PolarBear v2 smoke test — server Rust di :8080 (butuh seed demo).
+# PolarBear v2 smoke test — server Go (butuh seed demo).
 # Jalankan:
 #   ALLOW_DESTRUCTIVE_SEED=1 polarbear-server seed --demo --wipe
 #   polarbear-server &
@@ -174,9 +174,9 @@ chk "achievements-ok" 200 "$(curl -s -o /dev/null -w '%{http_code}' -b $JC "$B/a
 echo "$ACH" | python3 -c "
 import sys, json
 d = json.load(sys.stdin)
-assert len(d['badgeCatalog']) == 5
-codes = [b['code'] for b in d['badges']]
-assert 'streak7' in codes, 'lencana streak7 tidak terbuka (streak>=7 diharapkan)'
+assert len(d['badgeCatalog']) == 12
+codes = {b['code']: b.get('level', 1) for b in d['badges']}
+assert codes.get('streak', 0) >= 2 or 'streak7' in codes, f'lencana streak level>=2 tidak terbuka: {codes}'
 print('     lencana:', codes)
 " && chk "badge-streak7" ok ok || chk "badge-streak7" ok gagal
 chk "gamify-job" 200 "$(curl -s -b $JA -o /dev/null -w '%{http_code}' -X POST $B/api/admin/jobs/run -H 'Content-Type: application/json' -d '{"job":"gamify"}')"

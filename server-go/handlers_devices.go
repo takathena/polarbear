@@ -28,6 +28,7 @@ type devDailyRow struct {
 	pvKwh, loadKwh, hematKwh        float64
 	battChargeKwh, battDischargeKwh float64
 	gridImportKwh                   float64
+	weatherCondition                string
 }
 
 func devDailyObj(d devDailyRow) Obj {
@@ -43,21 +44,6 @@ func devOwnerObj(d *DeviceFull) any {
 		return Obj{"id": o[0], "name": o[1], "email": o[2]}
 	}
 	return nil
-}
-
-func devStartOfJakartaDay(dayStr string) time.Time {
-	t, err := parseDate(dayStr)
-	if err != nil {
-		t = time.Now().UTC()
-	}
-	return startOfJakartaDay(t)
-}
-
-func devPrevMonthStart(monthStart time.Time) time.Time {
-	if monthStart.Month() == 1 {
-		return time.Date(monthStart.Year()-1, 12, 1, 0, 0, 0, 0, time.UTC)
-	}
-	return time.Date(monthStart.Year(), monthStart.Month()-1, 1, 0, 0, 0, 0, time.UTC)
 }
 
 // GET /api/devices
@@ -79,15 +65,16 @@ func listDevicesHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 	if err != nil {
 		return nil, errDB(err)
 	}
-	defer rows.Close()
 	devices := []*DeviceFull{}
 	for rows.Next() {
 		d, serr := scanDeviceFull(rows)
 		if serr != nil {
+			rows.Close()
 			return nil, errDB(serr)
 		}
 		devices = append(devices, d)
 	}
+	rows.Close()
 	if err := rows.Err(); err != nil {
 		return nil, errDB(err)
 	}
@@ -103,37 +90,36 @@ func listDevicesHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 		if qerr != nil {
 			return nil, errDB(qerr)
 		}
-		defer lr.Close()
 		for lr.Next() {
 			var id string
 			var l devLatest
 			if serr := lr.Scan(&id, &l.ts, &l.pvW, &l.loadW, &l.battW, &l.soc, &l.gridW, &l.tempC); serr != nil {
+				lr.Close()
 				return nil, errDB(serr)
 			}
 			latestMap[id] = l
 		}
+		lr.Close()
 		if err := lr.Err(); err != nil {
 			return nil, errDB(err)
 		}
 	}
 
 	now := time.Now().UTC()
-	out := []any{}
+	out := make([]any, 0, len(devices))
 	tokenMask := "pb_" + strings.Repeat("\u2022", 32)
 	for _, d := range devices {
 		// P1-10: client tetap melihat device miliknya walau expired (status di banner UI).
 		l, hasLatest := latestMap[d.ID]
 		online := hasLatest && now.Sub(l.ts) < 15*time.Minute
-		var daysLeft any
 		var subAny any
 		if d.Subscription != nil {
 			sub := d.Subscription
 			dl := int64(math.Ceil(float64(sub.ExpiresAt.Sub(now).Milliseconds()) / 86400000.0))
-			daysLeft = dl
 			subAny = Obj{
 				"plan": sub.Plan, "status": sub.Status,
 				"startsAt": iso(sub.StartsAt), "expiresAt": iso(sub.ExpiresAt),
-				"priceRp": sub.PriceRp, "daysLeft": daysLeft,
+				"priceRp": sub.PriceRp, "daysLeft": dl,
 			}
 		}
 		status := "offline"
@@ -187,7 +173,7 @@ func dashboardHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 
 	now := time.Now().UTC()
 	todayStr := jakartaDayString(now)
-	todayStart := devStartOfJakartaDay(todayStr)
+	todayStart := startOfJakartaDay(jakartaDateOf(now))
 	yesterdayDayStr := jakartaDayString(todayStart.Add(-24 * time.Hour))
 
 	// 1) reading terbaru
@@ -212,93 +198,77 @@ func dashboardHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 		return nil, errDB(err)
 	}
 	for i := range t {
-		t[i] = t[i] / 1000.0 // -> kWh
+		t[i] = t[i] / 1000.0
 	}
 	todayHemat := math.Max(t[0]+t[3]-t[2], 0.0)
 
-	// 3) daily rows
-	var yesterdayDaily any
+	// 3) daily_energy (366 hari terakhir) — satu query untuk yesterday, avg7d, month/prevMonth, clear60, daily30, dailyYear
+	dailyYearRows := []devDailyRow{}
 	{
-		var y [3]float64
-		err := s.Pool.QueryRow(ctx,
-			"SELECT pv_kwh, load_kwh, hemat_kwh FROM daily_energy WHERE device_id = $1 AND day = $2", deviceID, yesterdayDayStr).
-			Scan(&y[0], &y[1], &y[2])
-		if err == nil {
-			yesterdayDaily = Obj{"pvKwh": y[0], "loadKwh": y[1], "hematKwh": y[2]}
-		} else if err != pgx.ErrNoRows {
+		rows, qerr := s.Pool.Query(ctx,
+			"SELECT to_char(day, 'YYYY-MM-DD'), pv_kwh, load_kwh, hemat_kwh, batt_charge_kwh, batt_discharge_kwh, grid_import_kwh, weather_condition FROM daily_energy WHERE device_id = $1 ORDER BY day DESC LIMIT 366", deviceID)
+		if qerr != nil {
+			return nil, errDB(qerr)
+		}
+		for rows.Next() {
+			var d devDailyRow
+			if serr := rows.Scan(&d.day, &d.pvKwh, &d.loadKwh, &d.hematKwh, &d.battChargeKwh, &d.battDischargeKwh, &d.gridImportKwh, &d.weatherCondition); serr != nil {
+				rows.Close()
+				return nil, errDB(serr)
+			}
+			dailyYearRows = append(dailyYearRows, d)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
 			return nil, errDB(err)
 		}
 	}
 
-	last7 := []float64{}
-	{
-		rows, qerr := s.Pool.Query(ctx, "SELECT hemat_kwh FROM daily_energy WHERE device_id = $1 ORDER BY day DESC LIMIT 7", deviceID)
-		if qerr != nil {
-			return nil, errDB(qerr)
+	curMonthPrefix := todayStr[:7]
+	prevMonthPrefix := prevMonthStr(curMonthPrefix)
+	var yesterdayDaily any
+	var avg7Sum, monthHematKwh, monthPrevHematKwh float64
+	avg7Count := 0
+	clearDays := []float64{}
+	for i, d := range dailyYearRows {
+		if d.day == yesterdayDayStr {
+			yesterdayDaily = Obj{"pvKwh": d.pvKwh, "loadKwh": d.loadKwh, "hematKwh": d.hematKwh}
 		}
-		defer rows.Close()
-		for rows.Next() {
-			var v float64
-			if serr := rows.Scan(&v); serr != nil {
-				return nil, errDB(serr)
-			}
-			last7 = append(last7, v)
+		if strings.HasPrefix(d.day, curMonthPrefix) {
+			monthHematKwh += d.hematKwh
+		} else if strings.HasPrefix(d.day, prevMonthPrefix) {
+			monthPrevHematKwh += d.hematKwh
 		}
-		if err := rows.Err(); err != nil {
-			return nil, errDB(err)
+		if i < 7 {
+			avg7Sum += d.hematKwh
+			avg7Count++
+		}
+		if i < 60 && d.weatherCondition == "clear" {
+			clearDays = append(clearDays, d.hematKwh)
 		}
 	}
 	avg7dHemat := 0.0
-	if len(last7) > 0 {
-		sum := 0.0
-		for _, v := range last7 {
-			sum += v
-		}
-		avg7dHemat = sum / float64(len(last7))
+	if avg7Count > 0 {
+		avg7dHemat = avg7Sum / float64(avg7Count)
+	}
+	sort.Float64s(clearDays)
+	var sunnyPotentialKwh *float64
+	if len(clearDays) > 0 {
+		v := clearDays[len(clearDays)/2]
+		sunnyPotentialKwh = &v
 	}
 
-	_ = currentJakartaMonth(now)
-	todayDate, _ := parseDate(todayStr)
-	monthStart := time.Date(todayDate.Year(), todayDate.Month(), 1, 0, 0, 0, 0, time.UTC)
-	monthStartStr := monthStart.Format("2006-01-02")
-	monthHematKwh := 0.0
-	{
-		rows, qerr := s.Pool.Query(ctx,
-			"SELECT hemat_kwh FROM daily_energy WHERE device_id = $1 AND day >= $2 AND day < ($2 + INTERVAL '1 month') ORDER BY day ASC", deviceID, monthStartStr)
-		if qerr != nil {
-			return nil, errDB(qerr)
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var v float64
-			if serr := rows.Scan(&v); serr != nil {
-				return nil, errDB(serr)
-			}
-			monthHematKwh += v
-		}
-		if err := rows.Err(); err != nil {
-			return nil, errDB(err)
-		}
+	n30 := len(dailyYearRows)
+	if n30 > 30 {
+		n30 = 30
 	}
-	prevMonthStart := devPrevMonthStart(monthStart)
-	monthPrevHematKwh := 0.0
-	{
-		rows, qerr := s.Pool.Query(ctx,
-			"SELECT hemat_kwh FROM daily_energy WHERE device_id = $1 AND day >= $2 AND day < ($2 + INTERVAL '1 month')", deviceID, prevMonthStart.Format("2006-01-02"))
-		if qerr != nil {
-			return nil, errDB(qerr)
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var v float64
-			if serr := rows.Scan(&v); serr != nil {
-				return nil, errDB(serr)
-			}
-			monthPrevHematKwh += v
-		}
-		if err := rows.Err(); err != nil {
-			return nil, errDB(err)
-		}
+	daily30 := make([]any, 0, n30)
+	for i := n30 - 1; i >= 0; i-- {
+		daily30 = append(daily30, devDailyObj(dailyYearRows[i]))
+	}
+	dailyYear := make([]any, 0, len(dailyYearRows))
+	for i := len(dailyYearRows) - 1; i >= 0; i-- {
+		dailyYear = append(dailyYear, devDailyObj(dailyYearRows[i]))
 	}
 
 	// 4) hourly 7 hari dari continuous aggregate TimescaleDB (real-time)
@@ -310,14 +280,15 @@ func dashboardHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 		if qerr != nil {
 			return nil, errDB(qerr)
 		}
-		defer rows.Close()
 		for rows.Next() {
 			var h devHourly
 			if serr := rows.Scan(&h.ts, &h.pvWh, &h.loadWh, &h.battChargeWh, &h.battDischargeWh, &h.socAvg); serr != nil {
+				rows.Close()
 				return nil, errDB(serr)
 			}
 			hourly7d = append(hourly7d, h)
 		}
+		rows.Close()
 		if err := rows.Err(); err != nil {
 			return nil, errDB(err)
 		}
@@ -325,7 +296,7 @@ func dashboardHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 
 	// 5) proyeksi akhir hari (F-10): pola porsi PV per jam-of-day 7 hari terakhir
 	hourNow := jakartaHourF64(now)
-	byHour := map[int]float64{}
+	var byHour [24]float64
 	total7 := 0.0
 	for _, h := range hourly7d {
 		hh := h.ts.Add(7 * time.Hour).Hour()
@@ -347,37 +318,7 @@ func dashboardHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 		projHematKwh = &v
 	}
 
-	// 6) daily rows: 60 terakhir (median "jika cerah") + 30 terakhir (bar chart)
-	clearDays := []float64{}
-	{
-		rows, qerr := s.Pool.Query(ctx,
-			"SELECT to_char(day, 'YYYY-MM-DD'), hemat_kwh, weather_condition FROM daily_energy WHERE device_id = $1 ORDER BY day DESC LIMIT 60", deviceID)
-		if qerr != nil {
-			return nil, errDB(qerr)
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var dayStr, cond string
-			var hemat float64
-			if serr := rows.Scan(&dayStr, &hemat, &cond); serr != nil {
-				return nil, errDB(serr)
-			}
-			if cond == "clear" {
-				clearDays = append(clearDays, hemat)
-			}
-		}
-		if err := rows.Err(); err != nil {
-			return nil, errDB(err)
-		}
-	}
-	sort.Float64s(clearDays)
-	var sunnyPotentialKwh *float64
-	if len(clearDays) > 0 {
-		v := clearDays[len(clearDays)/2]
-		sunnyPotentialKwh = &v
-	}
-
-	// 7) series 24 jam
+	// 6) series 24 jam
 	type devSeries struct {
 		ts                     time.Time
 		pvW, loadW, battW, soc float64
@@ -389,70 +330,21 @@ func dashboardHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 		if qerr != nil {
 			return nil, errDB(qerr)
 		}
-		defer rows.Close()
 		for rows.Next() {
 			var sr devSeries
 			if serr := rows.Scan(&sr.ts, &sr.pvW, &sr.loadW, &sr.battW, &sr.soc); serr != nil {
+				rows.Close()
 				return nil, errDB(serr)
 			}
 			series24h = append(series24h, sr)
 		}
+		rows.Close()
 		if err := rows.Err(); err != nil {
 			return nil, errDB(err)
 		}
 	}
 
-	// 8) daily30 — satu query, 30 hari terakhir lalu dibalik jadi menaik (seperti v1)
-	daily30Rows := []devDailyRow{}
-	{
-		rows, qerr := s.Pool.Query(ctx,
-			"SELECT to_char(day, 'YYYY-MM-DD'), pv_kwh, load_kwh, hemat_kwh, batt_charge_kwh, batt_discharge_kwh, grid_import_kwh FROM daily_energy WHERE device_id = $1 ORDER BY day DESC LIMIT 30", deviceID)
-		if qerr != nil {
-			return nil, errDB(qerr)
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var d devDailyRow
-			if serr := rows.Scan(&d.day, &d.pvKwh, &d.loadKwh, &d.hematKwh, &d.battChargeKwh, &d.battDischargeKwh, &d.gridImportKwh); serr != nil {
-				return nil, errDB(serr)
-			}
-			daily30Rows = append(daily30Rows, d)
-		}
-		if err := rows.Err(); err != nil {
-			return nil, errDB(err)
-		}
-	}
-	daily30 := []any{}
-	for i := len(daily30Rows) - 1; i >= 0; i-- {
-		daily30 = append(daily30, devDailyObj(daily30Rows[i]))
-	}
-
-	// 8b) dailyYear — 366 hari terakhir
-	dailyYearRows := []devDailyRow{}
-	{
-		rows, qerr := s.Pool.Query(ctx,
-			"SELECT to_char(day, 'YYYY-MM-DD'), pv_kwh, load_kwh, hemat_kwh, batt_charge_kwh, batt_discharge_kwh, grid_import_kwh FROM daily_energy WHERE device_id = $1 ORDER BY day DESC LIMIT 366", deviceID)
-		if qerr != nil {
-			return nil, errDB(qerr)
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var d devDailyRow
-			if serr := rows.Scan(&d.day, &d.pvKwh, &d.loadKwh, &d.hematKwh, &d.battChargeKwh, &d.battDischargeKwh, &d.gridImportKwh); serr != nil {
-				return nil, errDB(serr)
-			}
-			dailyYearRows = append(dailyYearRows, d)
-		}
-		if err := rows.Err(); err != nil {
-			return nil, errDB(err)
-		}
-	}
-	dailyYear := []any{}
-	for i := len(dailyYearRows) - 1; i >= 0; i-- {
-		dailyYear = append(dailyYear, devDailyObj(dailyYearRows[i]))
-	}
-
-	// 9) cuaca per lokasi device (F-8)
+	// 7) cuaca per lokasi device (F-8)
 	weather := []any{}
 	weatherHourly := []any{}
 	weatherTomorrowHourly := []any{}
@@ -464,7 +356,7 @@ func dashboardHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 			return nil, errDB(qerr)
 		}
 		for rows.Next() {
-			var day string // weather_days.day TEXT "YYYY-MM-DD"
+			var day string
 			var cloudPct, tempMin, tempMax, humidity, precip float64
 			var cond string
 			var forecast bool
@@ -478,13 +370,11 @@ func dashboardHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 				"precipMm": precip, "forecast": forecast,
 			})
 		}
+		rows.Close()
 		if err := rows.Err(); err != nil {
-			rows.Close()
 			return nil, errDB(err)
 		}
-		rows.Close()
 
-		// Per jam: jam ini + 6 jam ke depan (strip cuaca dashboard).
 		hrows, qerr := s.Pool.Query(ctx,
 			"SELECT hour_ts, temp_c, cloud_pct, precip_mm, condition FROM weather_hourly WHERE loc_key = $1 AND hour_ts >= date_trunc('hour', now() AT TIME ZONE 'Asia/Jakarta') ORDER BY hour_ts ASC LIMIT 7", lk)
 		if qerr != nil {
@@ -503,13 +393,11 @@ func dashboardHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 				"tempC": tempC, "cloudPct": cloudPct, "precipMm": precip, "condition": cond,
 			})
 		}
+		hrows.Close()
 		if err := hrows.Err(); err != nil {
-			hrows.Close()
 			return nil, errDB(err)
 		}
-		hrows.Close()
 
-		// Per jam 3 hari ke depan penuh: jam hujan/cerah akurat per hari.
 		trows, qerr := s.Pool.Query(ctx,
 			"SELECT hour_ts, temp_c, cloud_pct, precip_mm, condition FROM weather_hourly WHERE loc_key = $1 AND hour_ts >= ($2::date + 1)::timestamp AND hour_ts < ($2::date + 4)::timestamp ORDER BY hour_ts ASC LIMIT 72", lk, todayStr)
 		if qerr != nil {
@@ -528,11 +416,10 @@ func dashboardHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 				"tempC": tempC, "cloudPct": cloudPct, "precipMm": precip, "condition": cond,
 			})
 		}
+		trows.Close()
 		if err := trows.Err(); err != nil {
-			trows.Close()
 			return nil, errDB(err)
 		}
-		trows.Close()
 	}
 
 	// Potensi PV hari ini diskalakan mengikuti kondisi hari ini
@@ -555,7 +442,7 @@ func dashboardHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 		}
 	}
 
-	// 10) pending commands
+	// 8) pending commands
 	type devPending struct {
 		id, label  string
 		reg, value int32
@@ -566,20 +453,20 @@ func dashboardHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 		if qerr != nil {
 			return nil, errDB(qerr)
 		}
-		defer rows.Close()
 		for rows.Next() {
 			var c devPending
 			if serr := rows.Scan(&c.id, &c.reg, &c.value, &c.label); serr != nil {
+				rows.Close()
 				return nil, errDB(serr)
 			}
 			pending = append(pending, c)
 		}
+		rows.Close()
 		if err := rows.Err(); err != nil {
 			return nil, errDB(err)
 		}
 	}
 
-	// bentuk respons
 	var latestAny any
 	if latest != nil {
 		latestAny = latestJSON(latest.ts, latest.pvW, latest.loadW, latest.battW, latest.soc, latest.gridW, latest.tempC)
@@ -596,38 +483,38 @@ func dashboardHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 	if sunnyPotentialKwh != nil {
 		sunnyAny = round2(*sunnyPotentialKwh)
 	}
-	seriesOut := []any{}
+	seriesOut := make([]any, 0, len(series24h))
 	for _, sr := range series24h {
 		seriesOut = append(seriesOut, Obj{
 			"ts": iso(sr.ts), "pvW": sr.pvW, "loadW": sr.loadW, "battW": sr.battW, "soc": sr.soc,
 		})
 	}
-	hourlyOut := []any{}
+	hourlyOut := make([]any, 0, len(hourly7d))
 	for _, h := range hourly7d {
 		hourlyOut = append(hourlyOut, Obj{
-			"hourTs": iso(h.ts),
-			"pvWh":   round2(h.pvWh), "loadWh": round2(h.loadWh),
+			"hourTs":    iso(h.ts),
+			"pvWh":      round2(h.pvWh),
+			"loadWh":    round2(h.loadWh),
 			"hematWh":   round2(math.Max(h.pvWh+h.battChargeWh-h.loadWh, 0.0)),
 			"battNetWh": round2(h.battChargeWh - h.loadWh),
 			"socAvg":    round2(h.socAvg),
 		})
 	}
-	pendingOut := []any{}
+	pendingOut := make([]any, 0, len(pending))
 	for _, c := range pending {
 		pendingOut = append(pendingOut, Obj{
 			"id": c.id, "reg": c.reg, "value": c.value, "label": c.label,
 		})
 	}
-	spark := []any{}
 	start := 0
 	if len(hourly7d) > 24 {
 		start = len(hourly7d) - 24
 	}
+	spark := make([]any, 0, len(hourly7d)-start)
 	for _, h := range hourly7d[start:] {
 		spark = append(spark, round2(h.pvWh))
 	}
 
-	rate := user.RateRpPerKwh
 	return resOk(Obj{
 		"device": Obj{
 			"id": device.ID, "name": device.Name, "serial": device.Serial, "profileKey": device.ProfileKey,
@@ -638,7 +525,7 @@ func dashboardHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 			"subscription": subJSON(device),
 			"latest":       latestAny,
 		},
-		"rate": rate,
+		"rate": user.RateRpPerKwh,
 		"now":  latestAny,
 		"today": Obj{
 			"pvKwh": round2(t[0]), "loadKwh": round2(t[1]),

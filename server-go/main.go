@@ -101,15 +101,14 @@ func runMigrations(ctx context.Context, pool *pgxpool.Pool) {
 		log.Fatalf("MIGRASI GAGAL (siapkan tabel _sqlx_migrations): %v", err)
 	}
 	applied := map[int64]bool{}
-	rows, err := pool.Query(ctx, "SELECT version FROM _sqlx_migrations WHERE success = true")
-	if err == nil {
-		defer rows.Close()
+	if rows, err := pool.Query(ctx, "SELECT version FROM _sqlx_migrations WHERE success = true"); err == nil {
 		for rows.Next() {
 			var v int64
 			if rows.Scan(&v) == nil {
 				applied[v] = true
 			}
 		}
+		rows.Close()
 	}
 	entries, err := fs.ReadDir(migrationsFS, "migrations")
 	if err != nil {

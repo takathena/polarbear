@@ -24,14 +24,11 @@ import (
 
 // ---------- HMAC-SHA256 (RFC 2104) ----------
 
-func whHmacSHA256Hex(key []byte, data []byte) string {
+func hmacSHA256Hex(key []byte, data []byte) string {
 	mac := hmac.New(sha256.New, key)
 	mac.Write(data)
 	return hex.EncodeToString(mac.Sum(nil))
 }
-
-// hmacSHA256Hex — alias nama Rust (hmac_sha256_hex) untuk pemanggil lain.
-var hmacSHA256Hex = whHmacSHA256Hex
 
 // ---------- enqueue ----------
 
@@ -49,7 +46,7 @@ func whMarshalPayload(payload Obj) string {
 
 // whEnqueue memasukkan kejadian ke antrean webhook milik ownerUserID.
 // (Rust: pub async fn enqueue(state, owner_user_id, event, payload))
-func whEnqueue(ctx context.Context, s *AppState, ownerUserID, event string, payload Obj) {
+func webhookEnqueue(ctx context.Context, s *AppState, ownerUserID, event string, payload Obj) {
 	rows, err := s.Pool.Query(ctx,
 		"SELECT id FROM webhook_endpoints WHERE user_id = $1 AND active = true AND (events LIKE $2 OR events LIKE '%*%')",
 		ownerUserID, "%"+event+"%")
@@ -77,11 +74,6 @@ func whEnqueue(ctx context.Context, s *AppState, ownerUserID, event string, payl
 	}
 }
 
-// webhookEnqueue — alias untuk jobs.go (webhookEnqueue(ctx, s, owner, event, payload Obj)).
-func webhookEnqueue(ctx context.Context, s *AppState, ownerUserID, event string, payload Obj) {
-	whEnqueue(ctx, s, ownerUserID, event, payload)
-}
-
 // ---------- pengirim + retry ----------
 
 type DeliverSummary struct {
@@ -90,13 +82,11 @@ type DeliverSummary struct {
 	Failed    int
 }
 
-type whDeliverSummary = DeliverSummary
-
 var whBackoffMin = [5]int64{1, 5, 30, 120, 480}
 
 // whProcessPending mengirim antrean webhook yang jatuh tempo (maks 25 per panggilan).
 // (Rust: pub async fn process_pending(state) -> DeliverSummary)
-func whProcessPending(ctx context.Context, s *AppState) (DeliverSummary, error) {
+func processPending(ctx context.Context, s *AppState) (DeliverSummary, error) {
 	rows, err := s.Pool.Query(ctx,
 		"SELECT wd.id, wd.event, wd.payload, we.url, we.secret, wd.attempts "+
 			"FROM webhook_deliveries wd JOIN webhook_endpoints we ON we.id = wd.endpoint_id "+
@@ -129,7 +119,7 @@ func whProcessPending(ctx context.Context, s *AppState) (DeliverSummary, error) 
 	out := DeliverSummary{}
 	for _, it := range items {
 		out.Tried++
-		sig := whHmacSHA256Hex([]byte(it.secret), []byte(it.payload))
+		sig := hmacSHA256Hex([]byte(it.secret), []byte(it.payload))
 		attempt := it.attempts + 1
 
 		reqCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
@@ -177,11 +167,6 @@ func whProcessPending(ctx context.Context, s *AppState) (DeliverSummary, error) 
 	return out, nil
 }
 
-// processPending — alias untuk jobs.go (processPending(ctx, s) (DeliverSummary, error)).
-func processPending(ctx context.Context, s *AppState) (DeliverSummary, error) {
-	return whProcessPending(ctx, s)
-}
-
 func whFinishOrRetry(ctx context.Context, s *AppState, id string, attempt int32, code *int32, errStr string) error {
 	if attempt >= 5 {
 		_, err := s.Pool.Exec(ctx,
@@ -208,8 +193,6 @@ type ApiKeyCtx struct {
 	DeviceIDs []string // kosong = semua device milik user
 }
 
-type whAPIKeyCtx = ApiKeyCtx
-
 func (c *ApiKeyCtx) allowsDevice(deviceOwner *string, deviceID string) bool {
 	contains := false
 	for _, d := range c.DeviceIDs {
@@ -228,7 +211,7 @@ const whAPIRatePerMin = 60
 
 // whAuthenticateAPIKey memvalidasi header X-API-Key (hash SHA-256, rate limit 60/menit per kunci).
 // (Rust: pub async fn authenticate_api_key(state, headers) -> ApiKeyCtx)
-func whAuthenticateAPIKey(ctx context.Context, s *AppState, r *http.Request) (*ApiKeyCtx, *ApiError) {
+func authenticateAPIKey(ctx context.Context, s *AppState, r *http.Request) (*ApiKeyCtx, *ApiError) {
 	raw := strings.TrimSpace(r.Header.Get("X-API-Key"))
 	if raw == "" {
 		return nil, errUnauthorized()
@@ -283,11 +266,6 @@ func whAuthenticateAPIKey(ctx context.Context, s *AppState, r *http.Request) (*A
 	return &ApiKeyCtx{UserID: userID, DeviceIDs: ids}, nil
 }
 
-// authenticateAPIKey — alias tanpa prefix.
-func authenticateAPIKey(ctx context.Context, s *AppState, r *http.Request) (*ApiKeyCtx, *ApiError) {
-	return whAuthenticateAPIKey(ctx, s, r)
-}
-
 // ---------- event standar ----------
 
 const (
@@ -298,7 +276,7 @@ const (
 
 // whPayloadDeviceOffline — contoh payload baku untuk event device_offline.
 // (Rust: pub fn payload_device_offline(device_id, name, last_seen))
-func whPayloadDeviceOffline(deviceID, name string, lastSeen *string) Obj {
+func payloadDeviceOffline(deviceID, name string, lastSeen *string) Obj {
 	return Obj{
 		"event":    whEvDeviceOffline,
 		"time":     iso(time.Now().UTC()),
@@ -306,9 +284,4 @@ func whPayloadDeviceOffline(deviceID, name string, lastSeen *string) Obj {
 		"name":     name,
 		"lastSeen": lastSeen,
 	}
-}
-
-// payloadDeviceOffline — alias untuk jobs.go.
-func payloadDeviceOffline(deviceID, name string, lastSeen *string) Obj {
-	return whPayloadDeviceOffline(deviceID, name, lastSeen)
 }

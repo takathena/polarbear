@@ -39,39 +39,12 @@ func ingOutcome(status int, body Obj) IngestOutcome {
 	return IngestOutcome{Status: status, Body: body}
 }
 
-func ingPtrStr(s string) *string { return &s }
-
-func ingClampF64(v, lo, hi float64) float64 {
-	if v < lo {
-		return lo
-	}
-	if v > hi {
-		return hi
-	}
-	return v
-}
-
 // v_f64 (Rust): finite saja, selain itu default.
 func ingVF64(b Obj, key string, def float64) float64 {
 	if f, ok := jFloat(b, key); ok && !math.IsNaN(f) && !math.IsInf(f, 0) {
 		return f
 	}
 	return def
-}
-
-func ingNumFloat(v any) (float64, bool) {
-	switch x := v.(type) {
-	case json.Number:
-		f, err := x.Float64()
-		return f, err == nil
-	case float64:
-		return x, true
-	case int64:
-		return float64(x), true
-	case int:
-		return float64(x), true
-	}
-	return 0, false
 }
 
 // v_arr_i64 (Rust): (nilai, hadir). Tidak hadir / bukan array → (nil,false).
@@ -82,17 +55,12 @@ func ingVArrI64(b Obj, key string) ([]int64, bool) {
 	}
 	out := make([]int64, len(arr))
 	for i, x := range arr {
-		f, ok := ingNumFloat(x)
+		f, ok := numFloat(x)
 		if ok && !math.IsNaN(f) && !math.IsInf(f, 0) {
 			out[i] = int64(f)
 		}
 	}
 	return out, true
-}
-
-// Rust f64 Display: tanpa ".0" untuk bilangan bulat, tanpa notasi eksponen.
-func ingFmtF64(v float64) string {
-	return strconv.FormatFloat(v, 'f', -1, 64)
 }
 
 type ingAlertCfg struct {
@@ -116,20 +84,10 @@ func ingAlertCfgFromObj(m Obj) ingAlertCfg {
 	return cfg
 }
 
-func ingParseObjText(s string) Obj {
-	dec := json.NewDecoder(bytes.NewReader([]byte(s)))
-	dec.UseNumber()
-	var m Obj
-	if err := dec.Decode(&m); err != nil {
-		return nil
-	}
-	return m
-}
-
 // resolve_alert_cfg (Rust): alert_config device (objek non-kosong) menang; else global.
 func ingResolveAlertCfg(ctx context.Context, s *AppState, deviceAlertJSON *string) ingAlertCfg {
 	if deviceAlertJSON != nil {
-		if m := ingParseObjText(*deviceAlertJSON); m != nil && len(m) > 0 {
+		if m := parseObjText(*deviceAlertJSON); m != nil && len(m) > 0 {
 			return ingAlertCfgFromObj(m)
 		}
 	}
@@ -137,7 +95,7 @@ func ingResolveAlertCfg(ctx context.Context, s *AppState, deviceAlertJSON *strin
 	_ = s.Pool.QueryRow(ctx, "SELECT value FROM app_settings WHERE key = 'alert_thresholds'").Scan(&global)
 	var m Obj
 	if global != nil {
-		m = ingParseObjText(*global)
+		m = parseObjText(*global)
 	}
 	return ingAlertCfgFromObj(m)
 }
@@ -275,7 +233,7 @@ func ingestInner(s *AppState, ctx context.Context, token string, body Obj) Inges
 		}
 	}
 
-	intervalSec := ingClampF64(ingVF64(body, "interval_sec", 300.0), 1.0, 3600.0)
+	intervalSec := clamp(ingVF64(body, "interval_sec", 300.0), 1.0, 3600.0)
 	kw := intervalSec / 3600.0
 
 	inputRaw, hasInput := ingVArrI64(body, "input_raw")
@@ -316,7 +274,7 @@ func ingestInner(s *AppState, ctx context.Context, token string, body Obj) Inges
 			PvW:     ingVF64(body, "pvW", 0.0),
 			LoadW:   ingVF64(body, "loadW", 0.0),
 			BattW:   ingVF64(body, "battW", 0.0),
-			Soc:     ingClampF64(ingVF64(body, "soc", 50.0), 0.0, 100.0),
+			Soc:     clamp(ingVF64(body, "soc", 50.0), 0.0, 100.0),
 			GridW:   ingVF64(body, "gridW", 0.0),
 			TempC:   ingVF64(body, "tempC", 28.0),
 			Fault:   int64(faultF),
@@ -481,23 +439,23 @@ func ingestInner(s *AppState, ctx context.Context, token string, body Obj) Inges
 	cfg := ingResolveAlertCfg(ctx, s, alertConfig)
 	if r.Soc < cfg.LowSoc {
 		msg := fmt.Sprintf("SOC %.0f%% — baterai hampir habis.", r.Soc)
-		ingRaiseAlert(ctx, s, deviceID, deviceName, "low_soc", "warning", msg, 12, ingPtrStr(EVLowSoc))
+		ingRaiseAlert(ctx, s, deviceID, deviceName, "low_soc", "warning", msg, 12, strPtr(EVLowSoc))
 	}
 	if r.TempC > cfg.HighTemp {
 		msg := fmt.Sprintf("Suhu inverter %.1f°C — periksa ventilasi.", r.TempC)
-		ingRaiseAlert(ctx, s, deviceID, deviceName, "high_temp", "warning", msg, 6, ingPtrStr(EVHighTemp))
+		ingRaiseAlert(ctx, s, deviceID, deviceName, "high_temp", "warning", msg, 6, strPtr(EVHighTemp))
 	}
 	if r.Fault > 0 {
 		msg := fmt.Sprintf("FAULT inverter — kode %d. Cek LCD inverter.", r.Fault)
-		ingRaiseAlert(ctx, s, deviceID, deviceName, "fault", "critical", msg, 1, ingPtrStr(EVFault))
+		ingRaiseAlert(ctx, s, deviceID, deviceName, "fault", "critical", msg, 1, strPtr(EVFault))
 	}
 	if r.Warning > 0 {
 		msg := fmt.Sprintf("Warning inverter — kode %d. Cek LCD inverter.", r.Warning)
-		ingRaiseAlert(ctx, s, deviceID, deviceName, "warning", "warning", msg, 6, ingPtrStr(EVWarning))
+		ingRaiseAlert(ctx, s, deviceID, deviceName, "warning", "warning", msg, 6, strPtr(EVWarning))
 	}
 	if cfg.OverloadW != nil && r.LoadW > *cfg.OverloadW {
 		msg := fmt.Sprintf("Beban %.0f W > ambang %.0f W (over_load).", r.LoadW, *cfg.OverloadW)
-		ingRaiseAlert(ctx, s, deviceID, deviceName, "over_load", "warning", msg, 1, ingPtrStr(EVOverLoad))
+		ingRaiseAlert(ctx, s, deviceID, deviceName, "over_load", "warning", msg, 1, strPtr(EVOverLoad))
 	}
 
 	// ---------- 12. hasil read-back command ----------
@@ -526,7 +484,7 @@ func ingestInner(s *AppState, ctx context.Context, token string, body Obj) Inges
 		errorStr := jStrPtr(cr, "error")
 		readbackStr := "-"
 		if hasReadback {
-			readbackStr = ingFmtF64(readback)
+			readbackStr = fmtF64(readback)
 		}
 		var detail string
 		if okResult {
@@ -567,10 +525,10 @@ func ingestInner(s *AppState, ctx context.Context, token string, body Obj) Inges
 			UserID:   nil,
 			Actor:    "device",
 			Action:   "command_result",
-			Target:   ingPtrStr(fmt.Sprintf("%s (reg %d)", label, reg)),
+			Target:   strPtr(fmt.Sprintf("%s (reg %d)", label, reg)),
 			OldVal:   oldShown,
 			NewVal:   &newVal,
-			Status:   ingPtrStr(status),
+			Status:   strPtr(status),
 			Detail:   &detail,
 		})
 	}
@@ -712,11 +670,6 @@ func ingestInner(s *AppState, ctx context.Context, token string, body Obj) Inges
 		"bufferedMode": false,
 		"commands":     commands,
 	})
-}
-
-// processIngest — alias nama Rust process_ingest (camelCase); kanonis: ingestInner.
-func processIngest(s *AppState, ctx context.Context, token string, body Obj) IngestOutcome {
-	return ingestInner(s, ctx, token, body)
 }
 
 // ingParseBodyObj: body wajib objek JSON non-kosong (serde_json::from_str + is_object Rust).

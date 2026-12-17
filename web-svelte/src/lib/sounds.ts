@@ -22,7 +22,7 @@
  * something on the page, so a sound before that stays silent.
  * ───────────────────────────────────────────────────────── */
 
-export type UiSound = "fold" | "unfold" | "drop" | "tick" | "pop" | "success" | "error";
+type UiSound = "fold" | "unfold" | "drop" | "tick" | "pop" | "success" | "error";
 
 let context: AudioContext | null = null;
 let noise: AudioBuffer | null = null;

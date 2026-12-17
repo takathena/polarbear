@@ -4,7 +4,6 @@ package main
 
 import (
 	"context"
-	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -142,44 +141,10 @@ type GamifySnapshot struct {
 	OffgridDays   int64
 }
 
-func gamTodayAnchor() time.Time {
-	d, _ := parseDate(jakartaDayString(time.Now().UTC()))
-	return d
-}
-
-func gamParseYearMonth(month string) (int, uint32) {
-	y, m := 2026, uint32(1)
-	if len(month) >= 7 {
-		if v, err := strconv.Atoi(month[0:4]); err == nil {
-			y = v
-		}
-		if v, err := strconv.Atoi(month[5:7]); err == nil && v >= 0 {
-			m = uint32(v)
-		}
-	}
-	return y, m
-}
-
-func gamMonthBounds(month string) (time.Time, time.Time) {
-	y, m := gamParseYearMonth(month)
-	start := time.Date(y, time.Month(m), 1, 0, 0, 0, 0, time.UTC)
-	if m < 1 || m > 12 {
-		// Rust: from_ymd_opt(...).unwrap_or(today_anchor()) untuk start.
-		start = gamTodayAnchor()
-	}
-	var next time.Time
-	if m == 12 {
-		next = time.Date(y+1, 1, 1, 0, 0, 0, 0, time.UTC)
-	} else {
-		next = time.Date(y, time.Month(m+1), 1, 0, 0, 0, 0, time.UTC)
-	}
-	return start, next
-}
-
 // Snapshot gamifikasi satu device untuk bulan (default: bulan berjalan WIB).
 // month nil = bulan berjalan; string selain 7 karakter juga bulan berjalan (seperti Rust).
 func gamifySnapshot(ctx context.Context, s *AppState, deviceID string, month *string) (*GamifySnapshot, error) {
-	today := gamTodayAnchor()
+	today := jakartaToday()
 	monthStr := today.Format("2006-01")
 	if month != nil && len(*month) == 7 {
 		monthStr = *month
@@ -190,7 +155,7 @@ func gamifySnapshot(ctx context.Context, s *AppState, deviceID string, month *st
 	}
 	dailyTarget := goalKwh / 30.0
 
-	start, end := gamMonthBounds(monthStr)
+	start, end := monthBounds(monthStr)
 	type gamDayRow struct {
 		day                 time.Time
 		hemat, pv, load     float64

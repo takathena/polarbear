@@ -16,54 +16,12 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-func t2ParseYearMonth(month string) (int, int) {
-	y, m := 2026, 1
-	if len(month) >= 7 {
-		if v, err := strconv.Atoi(month[0:4]); err == nil {
-			y = v
-		}
-		if v, err := strconv.Atoi(month[5:7]); err == nil {
-			m = v
-		}
-	}
-	return y, m
-}
-
-func t2MonthBounds(month string) (time.Time, time.Time) {
-	y, m := t2ParseYearMonth(month)
-	start := time.Date(y, time.Month(m), 1, 0, 0, 0, 0, time.UTC)
-	var next time.Time
-	if m == 12 {
-		next = time.Date(y+1, 1, 1, 0, 0, 0, 0, time.UTC)
-	} else {
-		next = time.Date(y, time.Month(m+1), 1, 0, 0, 0, 0, time.UTC)
-	}
-	return start, next
-}
-
-func t2LastMonthStr() string {
-	ds := jakartaDayString(time.Now().UTC())
-	y, _ := strconv.Atoi(ds[0:4])
-	m, _ := strconv.Atoi(ds[5:7])
-	if m == 1 {
-		return fmt.Sprintf("%04d-12", y-1)
-	}
-	return fmt.Sprintf("%04d-%02d", y, m-1)
-}
-
 func t2BadgeCatalog() []any {
 	out := []any{}
 	for _, bl := range badgeLabels {
 		out = append(out, Obj{"code": bl[0], "label": bl[1]})
 	}
 	return out
-}
-
-func t2StrAny(p *string) any {
-	if p == nil {
-		return nil
-	}
-	return *p
 }
 
 // ------------------------------------------------------------------
@@ -187,7 +145,7 @@ func getGoalsYearHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 
 	months := []any{}
 	for m := 1; m <= 12; m++ {
-		ms, me := t2MonthBounds(fmt.Sprintf("%d-%02d", year, m))
+		ms, me := monthBounds(fmt.Sprintf("%d-%02d", year, m))
 		dim := int(me.Sub(ms).Hours() / 24)
 		chars := make([]byte, dim)
 		for i := range chars {
@@ -456,7 +414,7 @@ func getCouponsHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 		coupons = append(coupons, Obj{
 			"id": c.id, "code": c.code, "kind": c.kind, "value": c.value,
 			"maxUses": c.maxUses, "usedCount": c.usedCount, "active": c.active,
-			"validUntil": vu, "note": t2StrAny(c.note), "createdAt": iso(c.createdAt),
+			"validUntil": vu, "note": ptrVal(c.note), "createdAt": iso(c.createdAt),
 		})
 	}
 	if err := qrows.Err(); err != nil {
@@ -541,7 +499,7 @@ func postCouponsHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 		if _, err := s.Pool.Exec(ctx,
 			"INSERT INTO coupons (id, code, kind, value, max_uses, valid_until, note, created_by) "+
 				"VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
-			genID(), code, kind, value, maxUses, vuAny, t2StrAny(note), admin.Email); err != nil {
+			genID(), code, kind, value, maxUses, vuAny, ptrVal(note), admin.Email); err != nil {
 			return nil, errDB(err)
 		}
 		{
@@ -731,7 +689,7 @@ func getBroadcastHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 			}
 			recipObjs = append(recipObjs, Obj{
 				"status": rec.status, "name": rec.name, "email": rec.email,
-				"detail": t2StrAny(rec.detail), "sentAt": sentAt,
+				"detail": ptrVal(rec.detail), "sentAt": sentAt,
 			})
 		}
 		status := "queued"
@@ -942,7 +900,7 @@ func t2MonthLabel(month string) string {
 		"Januari", "Februari", "Maret", "April", "Mei", "Juni",
 		"Juli", "Agustus", "September", "Oktober", "November", "Desember",
 	}
-	_, m := t2ParseYearMonth(month)
+	_, m := parseYearMonth(month)
 	idx := m - 1
 	if idx < 0 {
 		idx = 0
@@ -954,18 +912,10 @@ func t2MonthLabel(month string) string {
 	if len(month) >= 4 {
 		yearStr = month[0:4]
 	} else {
-		y, _ := t2ParseYearMonth(month)
+		y, _ := parseYearMonth(month)
 		yearStr = fmt.Sprintf("%04d", y)
 	}
 	return fmt.Sprintf("%s %s", bulan[idx], yearStr)
-}
-
-func t2PrevMonth(month string) string {
-	y, m := t2ParseYearMonth(month)
-	if m == 1 {
-		return fmt.Sprintf("%04d-12", y-1)
-	}
-	return fmt.Sprintf("%04d-%02d", y, m-1)
 }
 
 // Susun data laporan lengkap satu device untuk satu bulan.
@@ -977,7 +927,7 @@ func buildReport(ctx context.Context, s *AppState, deviceID, month string) (Obj,
 	if device == nil {
 		return nil, errNotFound()
 	}
-	start, end := t2MonthBounds(month)
+	start, end := monthBounds(month)
 	type t2ReportRow struct {
 		day     time.Time
 		pv      float64
@@ -1007,8 +957,8 @@ func buildReport(ctx context.Context, s *AppState, deviceID, month string) (Obj,
 	}
 	qrows.Close()
 
-	prev := t2PrevMonth(month)
-	pStart, pEnd := t2MonthBounds(prev)
+	prev := prevMonthStr(month)
+	pStart, pEnd := monthBounds(prev)
 	var prevTotals *Obj
 	{
 		var pPv, pLoad, pHemat float64
@@ -1118,7 +1068,7 @@ func buildReport(ctx context.Context, s *AppState, deviceID, month string) (Obj,
 		"monthLabel": t2MonthLabel(month),
 		"device": Obj{
 			"id": device.ID, "name": device.Name,
-			"serial": t2StrAny(device.Serial), "location": t2StrAny(device.Location),
+			"serial": ptrVal(device.Serial), "location": ptrVal(device.Location),
 		},
 		"owner": ownerAny,
 		"totals": Obj{
@@ -1156,7 +1106,7 @@ func getReportHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 	if deviceVisibleTo(user, dev) == nil {
 		return nil, errNotFound()
 	}
-	month := t2LastMonthStr()
+	month := lastMonthStr()
 	if vals, ok := q["month"]; ok && len(vals) > 0 {
 		month = vals[0]
 	}
@@ -1187,7 +1137,7 @@ func postReportSendHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 	if vis == nil {
 		return nil, errNotFound()
 	}
-	month := t2LastMonthStr()
+	month := lastMonthStr()
 	if mp := jStrPtr(b, "month"); mp != nil {
 		month = *mp
 	}
@@ -1296,7 +1246,7 @@ func sendReportToOwner(ctx context.Context, s *AppState, deviceID, month string,
 
 // Job tanggal-1 08:05 WIB (atau pemicu manual admin): laporan semua device.
 func sendMonthlyReports(ctx context.Context, s *AppState) (Obj, error) {
-	month := t2LastMonthStr()
+	month := lastMonthStr()
 	var devices []string
 	qrows, err := s.Pool.Query(ctx,
 		"SELECT DISTINCT de.device_id FROM daily_energy de "+

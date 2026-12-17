@@ -16,23 +16,6 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-func setStrPtr(s string) *string { return &s }
-
-// setF64Display: Rust f64 Display `{}` — 230.0 -> "230", 0.5 -> "0.5".
-func setF64Display(v float64) string {
-	if math.IsNaN(v) || math.IsInf(v, 0) {
-		// Rust Display: "NaN" / "inf" / "-inf"
-		if math.IsNaN(v) {
-			return "NaN"
-		}
-		if math.IsInf(v, 1) {
-			return "inf"
-		}
-		return "-inf"
-	}
-	return strconv.FormatFloat(v, 'f', -1, 64)
-}
-
 // setValuePlain: Rust Value::to_string() untuk nilai non-string
 // (serde Number ryu: float integral "230.0"; bool "true"; null "null").
 func setValuePlain(v any) string {
@@ -270,15 +253,15 @@ func queueSettingHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 		if outOfRange {
 			minStr := "?"
 			if spec.Min != nil {
-				minStr = setF64Display(*spec.Min)
+				minStr = fmtF64(*spec.Min)
 			}
 			maxStr := "?"
 			if spec.Max != nil {
-				maxStr = setF64Display(*spec.Max)
+				maxStr = fmtF64(*spec.Max)
 			}
 			suffix := ""
 			if scale != 1.0 {
-				suffix = fmt.Sprintf(" (skala %s)", setF64Display(scale))
+				suffix = fmt.Sprintf(" (skala %s)", fmtF64(scale))
 			}
 			rentang := fmt.Sprintf("rentang aman profil: %s–%s%s", minStr, maxStr, suffix)
 			return nil, errBad("out_of_range").with("detail", rentang)
@@ -356,7 +339,7 @@ func queueSettingHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 				shownOld = &str
 			}
 		} else if fv, ok := setToFloat(oldValue); ok {
-			str := setF64Display(fv / scale)
+			str := fmtF64(fv / scale)
 			shownOld = &str
 		}
 	}
@@ -368,7 +351,7 @@ func queueSettingHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 	}
 	if _, err := s.Pool.Exec(ctx,
 		"INSERT INTO commands (id, device_id, reg, value, label, key, old_shown, detail) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
-		cmdID, deviceID, int32(spec.Reg), int32(numeric), spec.Label, key, strPtrVal(shownOld),
+		cmdID, deviceID, int32(spec.Reg), int32(numeric), spec.Label, key, ptrVal(shownOld),
 		fmt.Sprintf("via UI oleh %s", actorLabelDetail)); err != nil {
 		return nil, errDB(err)
 	}
@@ -397,7 +380,7 @@ func queueSettingHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 		Target:   &targetStr,
 		OldVal:   shownOld,
 		NewVal:   &plainNew,
-		Status:   setStrPtr("queued"),
+		Status:   strPtr("queued"),
 		Detail:   &detailStr,
 	})
 
@@ -471,17 +454,19 @@ func getDeviceSettingsHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 		if qerr != nil {
 			return nil, errDB(qerr)
 		}
-		defer rows.Close()
 		for rows.Next() {
 			var c setPendingRow
 			if serr := rows.Scan(&c.id, &c.label, &c.value, &c.status, &c.createdAt); serr != nil {
+				rows.Close()
 				return nil, errDB(serr)
 			}
 			pendingRows = append(pendingRows, c)
 		}
 		if err := rows.Err(); err != nil {
+			rows.Close()
 			return nil, errDB(err)
 		}
+		rows.Close()
 	}
 
 	type setRecentRow struct {
@@ -498,17 +483,19 @@ func getDeviceSettingsHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 		if qerr != nil {
 			return nil, errDB(qerr)
 		}
-		defer rows.Close()
 		for rows.Next() {
 			var c setRecentRow
 			if serr := rows.Scan(&c.id, &c.label, &c.value, &c.status, &c.oldShown, &c.resultDetail, &c.createdAt, &c.resultAt); serr != nil {
+				rows.Close()
 				return nil, errDB(serr)
 			}
 			recentRows = append(recentRows, c)
 		}
 		if err := rows.Err(); err != nil {
+			rows.Close()
 			return nil, errDB(err)
 		}
+		rows.Close()
 	}
 
 	pending := []any{}

@@ -1,4 +1,4 @@
-// PolarBear shared helpers: types, formatters, monochrome palette, fetchers
+// PolarBear shared helpers: types, formatters, palette, fetchers
 
 export type Lang = "id" | "en";
 export type ViewKey =
@@ -87,7 +87,7 @@ export type DashboardData = {
   spark: number[];
 };
 
-// ---------- solar palette (matches the command-center theme) ----------
+// ---------- solar palette ----------
 export function mono(theme: "light" | "dark") {
   if (theme === "dark") {
     return {
@@ -105,26 +105,25 @@ export function mono(theme: "light" | "dark") {
   };
 }
 
-// ---------- formatters (id-ID style: 1.234,5) ----------
-const nfmt = (min = 0, max = 1) => new Intl.NumberFormat("id-ID", { minimumFractionDigits: min, maximumFractionDigits: max });
-export const fmtInt = (v: number) => nfmt(0, 0).format(v);
-export const fmtW = (v: number) => fmtInt(Math.round(v));
-export const fmtKwh = (v: number) => nfmt(1, 1).format(v);
-export const fmtKwh2 = (v: number) => nfmt(2, 2).format(v);
-export const fmtRp = (v: number) => "Rp " + nfmt(0, 0).format(Math.round(v));export const fmtPct = (v: number) => nfmt(0, 0).format(v) + "%";
+// ---------- formatters (cached Intl instances, id-ID style: 1.234,5) ----------
+const nfmt0 = new Intl.NumberFormat("id-ID", { minimumFractionDigits: 0, maximumFractionDigits: 0 });
+const nfmt1 = new Intl.NumberFormat("id-ID", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const nfmt2 = new Intl.NumberFormat("id-ID", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const dfmtClock = new Intl.DateTimeFormat("id-ID", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" });
+const dfmtDate = new Intl.DateTimeFormat("id-ID", { day: "2-digit", month: "short", year: "numeric", timeZone: "Asia/Jakarta" });
+const dfmtDateTime = new Intl.DateTimeFormat("id-ID", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" });
 
-export function fmtClock(ts: string | Date): string {
-  return new Intl.DateTimeFormat("id-ID", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" }).format(new Date(ts));
-}
-export function fmtDay(ts: string | Date): string {
-  return new Intl.DateTimeFormat("id-ID", { day: "2-digit", month: "short", timeZone: "Asia/Jakarta" }).format(new Date(ts));
-}
-export function fmtDate(ts: string | Date): string {
-  return new Intl.DateTimeFormat("id-ID", { day: "2-digit", month: "short", year: "numeric", timeZone: "Asia/Jakarta" }).format(new Date(ts));
-}
-export function fmtDateTime(ts: string | Date): string {
-  return new Intl.DateTimeFormat("id-ID", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" }).format(new Date(ts));
-}
+export const fmtInt = (v: number) => nfmt0.format(v);
+export const fmtW = (v: number) => nfmt0.format(Math.round(v));
+export const fmtKwh = (v: number) => nfmt1.format(v);
+export const fmtKwh2 = (v: number) => nfmt2.format(v);
+export const fmtRp = (v: number) => "Rp " + nfmt0.format(Math.round(v));
+export const fmtPct = (v: number) => nfmt0.format(v) + "%";
+
+export const fmtClock = (ts: string | Date) => dfmtClock.format(new Date(ts));
+export const fmtDate = (ts: string | Date) => dfmtDate.format(new Date(ts));
+export const fmtDateTime = (ts: string | Date) => dfmtDateTime.format(new Date(ts));
+
 export function timeAgo(ts: string | Date | null): string {
   if (!ts) return "-";
   const diff = Date.now() - new Date(ts).getTime();
@@ -136,6 +135,7 @@ export function timeAgo(ts: string | Date | null): string {
   const d = Math.floor(h / 24);
   return `${d} hari lalu`;
 }
+
 export function daysUntil(ts: string | Date): number {
   return Math.ceil((new Date(ts).getTime() - Date.now()) / 86400000);
 }
@@ -146,8 +146,7 @@ export async function pbGet<T>(url: string): Promise<T> {
   if (!r.ok) throw new Error(`GET ${url} ${r.status}`);
   return r.json() as Promise<T>;
 }
-// Achievements dihitung server dari seluruh bacaan (300-900ms) dan dipakai Progres sekaligus Langganan;
-// cache promise 60 dtk per perangkat supaya tidak dobel request tiap kedua section mount bersamaan.
+
 const achCache = new Map<string, { at: number; p: Promise<unknown> }>();
 export function getAchievements<T>(deviceId: string): Promise<T> {
   const hit = achCache.get(deviceId);
@@ -156,37 +155,23 @@ export function getAchievements<T>(deviceId: string): Promise<T> {
   achCache.set(deviceId, { at: Date.now(), p });
   return p as Promise<T>;
 }
-export async function pbPost<T>(url: string, body: unknown): Promise<T> {
-  const r = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-    cache: "no-store",
-  });
+
+async function pbMutate<T>(method: "POST" | "PATCH" | "DELETE", url: string, body?: unknown): Promise<T> {
+  const init: RequestInit = { method, cache: "no-store" };
+  if (body !== undefined) {
+    init.headers = { "Content-Type": "application/json" };
+    init.body = JSON.stringify(body);
+  }
+  const r = await fetch(url, init);
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw Object.assign(new Error(`POST ${url} ${r.status}`), { data: j, status: r.status });
-  return j as T;
-}
-export async function pbDelete<T>(url: string): Promise<T> {
-  const r = await fetch(url, { method: "DELETE", cache: "no-store" });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw Object.assign(new Error(`DELETE ${url} ${r.status}`), { data: j, status: r.status });
-  return j as T;
-}
-export async function pbApiPatch<T>(url: string, body: unknown): Promise<T> {
-  const r = await fetch(url, {
-    method: "PATCH",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-    cache: "no-store",
-  });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw Object.assign(new Error(`PATCH ${url} ${r.status}`), { data: j, status: r.status });
+  if (!r.ok) throw Object.assign(new Error(`${method} ${url} ${r.status}`), { data: j, status: r.status });
   return j as T;
 }
 
-// Nilai DB berbahasa Indonesia ("Cerah", "Hujan Ringan"), nilai API berkode
-// Inggris ("clear", "rain") — substring match mengikuti wxLabel di i18n.ts.
+export const pbPost = <T>(url: string, body: unknown) => pbMutate<T>("POST", url, body);
+export const pbDelete = <T>(url: string) => pbMutate<T>("DELETE", url);
+export const pbApiPatch = <T>(url: string, body: unknown) => pbMutate<T>("PATCH", url, body);
+
 export function conditionIconKey(condition: string): "clear" | "partly" | "cloudy" | "rain" | "nodata" {
   const c = (condition ?? "").trim().toLowerCase();
   if (!c || c === "-" || c.includes("tidak ada data") || c.includes("no data")) return "nodata";

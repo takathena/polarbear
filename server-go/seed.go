@@ -322,8 +322,7 @@ func seedSimulateDay(cfgSeed uint32, pvPeakW, batteryKwh float64, house bool,
 }
 
 func seedJakartaStart(now time.Time) time.Time {
-	d, _ := parseDate(jakartaDayString(now))
-	return startOfJakartaDay(d)
+	return startOfJakartaDay(now.UTC().Add(7 * time.Hour))
 }
 
 // seedAgo — now - hours (millisecond trunc seperti Rust `as i64`).
@@ -438,7 +437,7 @@ func seedInsertDemoData(ctx context.Context, pool *pgxpool.Pool) error {
 		}
 		if _, err := pool.Exec(ctx,
 			"INSERT INTO devices (id, name, serial, token_hash, token_enc, profile_key, location, lat, lon, loc_key, owner_user_id, status, last_seen_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)",
-			d.id, d.name, d.serial, sha256Hex(d.token), encryptToken(secret, d.token), d.profile, d.location, d.lat, d.lon, locKey(d.lat, d.lon), strPtrOrNilExec(d.owner), status, lastSeen); err != nil {
+			d.id, d.name, d.serial, sha256Hex(d.token), encryptToken(secret, d.token), d.profile, d.location, d.lat, d.lon, locKey(d.lat, d.lon), ptrVal(d.owner), status, lastSeen); err != nil {
 			return err
 		}
 	}
@@ -538,8 +537,8 @@ func seedInsertDemoData(ctx context.Context, pool *pgxpool.Pool) error {
 		}
 		if _, err := pool.Exec(ctx,
 			"INSERT INTO audits (id, device_id, user_id, actor, action, target, new_val, ts) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
-			genID(), strPtrOrNilExec(devArg), a.user, a.actor, a.action,
-			strPtrOrNilExec(a.target), strPtrOrNilExec(a.newVal), seedAgo(now, a.hours)); err != nil {
+			genID(), ptrVal(devArg), a.user, a.actor, a.action,
+			ptrVal(a.target), ptrVal(a.newVal), seedAgo(now, a.hours)); err != nil {
 			return err
 		}
 	}

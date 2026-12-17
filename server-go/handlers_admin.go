@@ -8,7 +8,6 @@ import (
 	"log"
 	"math"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
@@ -16,27 +15,6 @@ import (
 )
 
 // ---------------- helper adm_ ----------------
-
-func admStrPtr(s string) *string { return &s }
-
-func admFloatAny(p *float64) any {
-	if p == nil {
-		return nil
-	}
-	return *p
-}
-
-// Display f64 gaya Rust {} (tanpa ".0" untuk bilangan bulat).
-func admFmtF64(f float64) string { return strconv.FormatFloat(f, 'f', -1, 64) }
-
-// Debug f64 gaya Rust {:?} (bilangan bulat tetap "1.0").
-func admFmtF64Debug(f float64) string {
-	s := admFmtF64(f)
-	if !strings.ContainsAny(s, ".e") {
-		s += ".0"
-	}
-	return s
-}
 
 func admDbgOptStr(p *string) string {
 	if p == nil {
@@ -49,26 +27,7 @@ func admDbgOptF64(p *float64) string {
 	if p == nil {
 		return "None"
 	}
-	return "Some(" + admFmtF64Debug(*p) + ")"
-}
-
-func admCount(ctx context.Context, s *AppState, sql string) (int64, error) {
-	var n int64
-	err := s.Pool.QueryRow(ctx, sql).Scan(&n)
-	return n, err
-}
-
-// admQueryStrPtr: scalar nullable + fetch_optional (tak ada baris → nil, nil).
-func admQueryStrPtr(ctx context.Context, s *AppState, query string, args ...any) (*string, error) {
-	var v *string
-	err := s.Pool.QueryRow(ctx, query, args...).Scan(&v)
-	if err == pgx.ErrNoRows {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	return v, nil
+	return "Some(" + fmtF64Float(*p) + ")"
 }
 
 // admAudit: semua audit di file ini actor="admin".
@@ -158,7 +117,7 @@ func admRecordPayment(ctx context.Context, s *AppState, deviceID, plan string, a
 	if amount <= 0 {
 		return nil
 	}
-	owner, err := admQueryStrPtr(ctx, s, "SELECT owner_user_id FROM devices WHERE id = $1", deviceID)
+	owner, err := queryStrPtr(ctx, s.Pool, "SELECT owner_user_id FROM devices WHERE id = $1", deviceID)
 	if err != nil {
 		return err
 	}
@@ -174,7 +133,7 @@ func admRecordPayment(ctx context.Context, s *AppState, deviceID, plan string, a
 	}
 	_, err = s.Pool.Exec(ctx,
 		"INSERT INTO payments (id, device_id, user_id, plan, amount_rp, method, note, paid_at, recorded_by) VALUES ($1,$2,$3,$4,$5,$6,$7,COALESCE($8, now()),$9)",
-		genID(), deviceID, strPtrOrNilExec(owner), plan, amount, method, noteBind, paidBind, recordedBy)
+		genID(), deviceID, ptrVal(owner), plan, amount, method, noteBind, paidBind, recordedBy)
 	return err
 }
 
@@ -254,13 +213,13 @@ func getAdminHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 		if err != nil {
 			return nil, errDB(err)
 		}
-		defer rows.Close()
 		out := []any{}
 		for rows.Next() {
 			var id, actor, action, status string
 			var devID, target, oldVal, newVal, detail *string
 			var ts time.Time
 			if err := rows.Scan(&id, &devID, &actor, &action, &target, &oldVal, &newVal, &status, &detail, &ts); err != nil {
+				rows.Close()
 				return nil, errDB(err)
 			}
 			out = append(out, Obj{
@@ -268,25 +227,26 @@ func getAdminHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 				"oldVal": oldVal, "newVal": newVal, "status": status, "detail": detail, "ts": iso(ts),
 			})
 		}
+		rows.Close()
 		if err := rows.Err(); err != nil {
 			return nil, errDB(err)
 		}
 		return resOk(Obj{"audit": out}), nil
 	}
 
-	users, err := admCount(ctx, s, "SELECT COUNT(1) FROM users WHERE is_active = true")
+	users, err := queryCount(ctx, s.Pool, "SELECT COUNT(1) FROM users WHERE is_active = true")
 	if err != nil {
 		return nil, errDB(err)
 	}
-	devices, err := admCount(ctx, s, "SELECT COUNT(1) FROM devices")
+	devices, err := queryCount(ctx, s.Pool, "SELECT COUNT(1) FROM devices")
 	if err != nil {
 		return nil, errDB(err)
 	}
-	activeSubs, err := admCount(ctx, s, "SELECT COUNT(1) FROM subscriptions WHERE status = 'active' AND expires_at > now()")
+	activeSubs, err := queryCount(ctx, s.Pool, "SELECT COUNT(1) FROM subscriptions WHERE status = 'active' AND expires_at > now()")
 	if err != nil {
 		return nil, errDB(err)
 	}
-	expiredSubs, err := admCount(ctx, s, "SELECT COUNT(1) FROM subscriptions WHERE status IN ('expired','revoked')")
+	expiredSubs, err := queryCount(ctx, s.Pool, "SELECT COUNT(1) FROM subscriptions WHERE status IN ('expired','revoked')")
 	if err != nil {
 		return nil, errDB(err)
 	}
@@ -384,9 +344,9 @@ func postAdminHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 	case "revoke-subscription":
 		return admRevokeSubscriptionHandler(s, r, admin, b)
 	case "profile-create":
-		return admProfileCreateHandler(s, r, admin, b)
+		return admProfileSaveHandler(s, r, admin, b, true)
 	case "profile-update":
-		return admProfileUpdateHandler(s, r, admin, b)
+		return admProfileSaveHandler(s, r, admin, b, false)
 	case "profile-delete":
 		return admProfileDeleteHandler(s, r, admin, b)
 	case "assign-device":
@@ -444,7 +404,7 @@ func admOnboardHandler(s *AppState, r *http.Request, admin *AuthUser, b Obj) (*R
 		return nil, errBad("missing_fields")
 	}
 	if serial != nil {
-		exists, err := admQueryStrPtr(ctx, s, "SELECT id FROM devices WHERE serial = $1", *serial)
+		exists, err := queryStrPtr(ctx, s.Pool, "SELECT id FROM devices WHERE serial = $1", *serial)
 		if err != nil {
 			return nil, errDB(err)
 		}
@@ -461,8 +421,8 @@ func admOnboardHandler(s *AppState, r *http.Request, admin *AuthUser, b Obj) (*R
 	}
 	if _, err := s.Pool.Exec(ctx,
 		"INSERT INTO devices (id, name, serial, token_hash, token_enc, profile_key, location, lat, lon, loc_key, owner_user_id, status) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'offline')",
-		deviceID, name, strPtrOrNilExec(serial), sha256Hex(token), encryptToken(s.Cfg.AppSecret, token),
-		profileKey, strPtrOrNilExec(location), admFloatAny(lat), admFloatAny(lon), strPtrOrNilExec(lk), strPtrOrNilExec(owner)); err != nil {
+		deviceID, name, ptrVal(serial), sha256Hex(token), encryptToken(s.Cfg.AppSecret, token),
+		profileKey, ptrVal(location), ptrVal(lat), ptrVal(lon), ptrVal(lk), ptrVal(owner)); err != nil {
 		return nil, errDB(err)
 	}
 	if _, err := s.Pool.Exec(ctx, "INSERT INTO device_settings (device_id, values) VALUES ($1, '{}')", deviceID); err != nil {
@@ -474,7 +434,7 @@ func admOnboardHandler(s *AppState, r *http.Request, admin *AuthUser, b Obj) (*R
 	if serial != nil {
 		target = fmt.Sprintf("%s (%s)", name, *serial)
 	}
-	admAudit(ctx, s, admin.ID, &deviceID, "onboard", &target, nil, &profileKey, nil, admStrPtr("token digenerate, tampil 1x"))
+	admAudit(ctx, s, admin.ID, &deviceID, "onboard", &target, nil, &profileKey, nil, strPtr("token digenerate, tampil 1x"))
 	if lk != nil {
 		_ = refreshWeather(s, *lk)
 	}
@@ -484,7 +444,7 @@ func admOnboardHandler(s *AppState, r *http.Request, admin *AuthUser, b Obj) (*R
 func admRegenerateTokenHandler(s *AppState, r *http.Request, admin *AuthUser, b Obj) (*Res, *ApiError) {
 	ctx := r.Context()
 	deviceID := jStr(b, "deviceId")
-	name, err := admQueryStrPtr(ctx, s, "SELECT name FROM devices WHERE id = $1", deviceID)
+	name, err := queryStrPtr(ctx, s.Pool, "SELECT name FROM devices WHERE id = $1", deviceID)
 	if err != nil {
 		return nil, errDB(err)
 	}
@@ -496,14 +456,14 @@ func admRegenerateTokenHandler(s *AppState, r *http.Request, admin *AuthUser, b 
 		deviceID, sha256Hex(token), encryptToken(s.Cfg.AppSecret, token)); err != nil {
 		return nil, errDB(err)
 	}
-	admAudit(ctx, s, admin.ID, &deviceID, "token_regen", name, nil, nil, nil, admStrPtr("token lama dicabut, token baru tampil 1x"))
+	admAudit(ctx, s, admin.ID, &deviceID, "token_regen", name, nil, nil, nil, strPtr("token lama dicabut, token baru tampil 1x"))
 	return resOk(Obj{"token": token}), nil
 }
 
 func admRevealTokenHandler(s *AppState, r *http.Request, admin *AuthUser, b Obj) (*Res, *ApiError) {
 	ctx := r.Context()
 	deviceID := jStr(b, "deviceId")
-	enc, err := admQueryStrPtr(ctx, s, "SELECT token_enc FROM devices WHERE id = $1", deviceID)
+	enc, err := queryStrPtr(ctx, s.Pool, "SELECT token_enc FROM devices WHERE id = $1", deviceID)
 	if err != nil {
 		return nil, errDB(err)
 	}
@@ -514,11 +474,11 @@ func admRevealTokenHandler(s *AppState, r *http.Request, admin *AuthUser, b Obj)
 	if token == "" {
 		return nil, newApiError(http.StatusInternalServerError, "decrypt_failed")
 	}
-	name, err := admQueryStrPtr(ctx, s, "SELECT name FROM devices WHERE id = $1", deviceID)
+	name, err := queryStrPtr(ctx, s.Pool, "SELECT name FROM devices WHERE id = $1", deviceID)
 	if err != nil {
 		return nil, errDB(err)
 	}
-	admAudit(ctx, s, admin.ID, &deviceID, "token_reveal", name, nil, nil, admStrPtr("ok"), admStrPtr("token ditampilkan ulang oleh admin"))
+	admAudit(ctx, s, admin.ID, &deviceID, "token_reveal", name, nil, nil, strPtr("ok"), strPtr("token ditampilkan ulang oleh admin"))
 	return resOk(Obj{"token": token}), nil
 }
 
@@ -610,7 +570,7 @@ func admUpdateSubscriptionHandler(s *AppState, r *http.Request, admin *AuthUser,
 	}
 	if _, err := s.Pool.Exec(ctx,
 		"UPDATE subscriptions SET status = 'active', plan = $3, expires_at = $4, price_rp = COALESCE($5, price_rp), updated_at = now() WHERE id = $2",
-		deviceID, subID, planFinal, newExpiry, admFloatAny(pricePtr)); err != nil {
+		deviceID, subID, planFinal, newExpiry, ptrVal(pricePtr)); err != nil {
 		return nil, errDB(err)
 	}
 	method := admCleanMethod(jGet(b, "method"))
@@ -649,7 +609,7 @@ func admRecordPaymentHandler(s *AppState, r *http.Request, admin *AuthUser, b Ob
 		plan = *p
 	}
 	method := admCleanMethod(jGet(b, "method"))
-	exists, err := admQueryStrPtr(ctx, s, "SELECT id FROM devices WHERE id = $1", deviceID)
+	exists, err := queryStrPtr(ctx, s.Pool, "SELECT id FROM devices WHERE id = $1", deviceID)
 	if err != nil {
 		return nil, errDB(err)
 	}
@@ -738,14 +698,6 @@ func admRevokeSubscriptionHandler(s *AppState, r *http.Request, admin *AuthUser,
 
 // ---------------- profil inverter ----------------
 
-func admProfileCreateHandler(s *AppState, r *http.Request, admin *AuthUser, b Obj) (*Res, *ApiError) {
-	return admProfileSaveHandler(s, r, admin, b, true)
-}
-
-func admProfileUpdateHandler(s *AppState, r *http.Request, admin *AuthUser, b Obj) (*Res, *ApiError) {
-	return admProfileSaveHandler(s, r, admin, b, false)
-}
-
 func admProfileSaveHandler(s *AppState, r *http.Request, admin *AuthUser, b Obj, isCreate bool) (*Res, *ApiError) {
 	ctx := r.Context()
 	key := strings.ToLower(strings.TrimSpace(jStr(b, "key")))
@@ -805,13 +757,13 @@ func admProfileSaveHandler(s *AppState, r *http.Request, admin *AuthUser, b Obj,
 		}
 		if _, err := s.Pool.Exec(ctx,
 			"INSERT INTO profiles (key, vendor, model, protocol, baudrate, description, decoder_json, writable_json, metrics_json) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)",
-			key, vendor, model, protocol, int32(baudrate), strPtrOrNilExec(description), decoder, writable, metrics); err != nil {
+			key, vendor, model, protocol, int32(baudrate), ptrVal(description), decoder, writable, metrics); err != nil {
 			return nil, errDB(err)
 		}
 	} else {
 		tag, err := s.Pool.Exec(ctx,
 			"UPDATE profiles SET vendor = $2, model = $3, protocol = $4, baudrate = $5, description = $6, decoder_json = $7, writable_json = $8, metrics_json = $9 WHERE key = $1",
-			key, vendor, model, protocol, int32(baudrate), strPtrOrNilExec(description), decoder, writable, metrics)
+			key, vendor, model, protocol, int32(baudrate), ptrVal(description), decoder, writable, metrics)
 		if err != nil {
 			return nil, errDB(err)
 		}
@@ -857,12 +809,12 @@ func admAssignDeviceHandler(s *AppState, r *http.Request, admin *AuthUser, b Obj
 	if sp := jStrPtr(b, "ownerUserId"); sp != nil && *sp != "" {
 		owner = sp
 	}
-	if _, err := s.Pool.Exec(ctx, "UPDATE devices SET owner_user_id = $2 WHERE id = $1", deviceID, strPtrOrNilExec(owner)); err != nil {
+	if _, err := s.Pool.Exec(ctx, "UPDATE devices SET owner_user_id = $2 WHERE id = $1", deviceID, ptrVal(owner)); err != nil {
 		return nil, errDB(err)
 	}
 	var ownerEmail *string
 	if owner != nil {
-		email, err := admQueryStrPtr(ctx, s, "SELECT email FROM users WHERE id = $1", *owner)
+		email, err := queryStrPtr(ctx, s.Pool, "SELECT email FROM users WHERE id = $1", *owner)
 		if err != nil {
 			return nil, errDB(err)
 		}
@@ -908,7 +860,7 @@ func admUpdateDeviceHandler(s *AppState, r *http.Request, admin *AuthUser, b Obj
 	}
 	if _, err := s.Pool.Exec(ctx,
 		"UPDATE devices SET name = COALESCE($2, name), location = COALESCE($3, location), lat = COALESCE($4, lat), lon = COALESCE($5, lon), loc_key = CASE WHEN $4 IS NOT NULL AND $5 IS NOT NULL THEN $6 ELSE loc_key END WHERE id = $1",
-		deviceID, strPtrOrNilExec(name), strPtrOrNilExec(location), admFloatAny(lat), admFloatAny(lon), strPtrOrNilExec(lk)); err != nil {
+		deviceID, ptrVal(name), ptrVal(location), ptrVal(lat), ptrVal(lon), ptrVal(lk)); err != nil {
 		return nil, errDB(err)
 	}
 	device, err := fetchDevice(ctx, s.Pool, deviceID)
@@ -952,7 +904,7 @@ func admSetDeviceLocationHandler(s *AppState, r *http.Request, admin *AuthUser, 
 		return nil, errDB(err)
 	}
 	ok := refreshWeather(s, lk)
-	newVal := fmt.Sprintf("%s (%s,%s)", admDbgOptStr(label), admFmtF64(lat), admFmtF64(lon))
+	newVal := fmt.Sprintf("%s (%s,%s)", admDbgOptStr(label), fmtF64(lat), fmtF64(lon))
 	detail := "fetch cuaca gagal — pakai data lama"
 	if ok {
 		detail = "cuaca diperbarui"
@@ -983,7 +935,7 @@ func admCreateUserHandler(s *AppState, r *http.Request, admin *AuthUser, b Obj) 
 	if len(password) < 8 {
 		return nil, errBad("password_min").with("detail", "minimum 8 karakter (DR-30)")
 	}
-	exists, err := admQueryStrPtr(ctx, s, "SELECT id FROM users WHERE email = $1", email)
+	exists, err := queryStrPtr(ctx, s.Pool, "SELECT id FROM users WHERE email = $1", email)
 	if err != nil {
 		return nil, errDB(err)
 	}
@@ -1011,7 +963,7 @@ func admResetPasswordHandler(s *AppState, r *http.Request, admin *AuthUser, b Ob
 	if len(password) < 8 {
 		return nil, errBad("password_min").with("detail", "minimum 8 karakter (DR-30)")
 	}
-	email, err := admQueryStrPtr(ctx, s, "SELECT email FROM users WHERE id = $1", userID)
+	email, err := queryStrPtr(ctx, s.Pool, "SELECT email FROM users WHERE id = $1", userID)
 	if err != nil {
 		return nil, errDB(err)
 	}
@@ -1032,7 +984,7 @@ func admSetUserActiveHandler(s *AppState, r *http.Request, admin *AuthUser, b Ob
 	ctx := r.Context()
 	userID := jStr(b, "userId")
 	active := jBool(b, "isActive")
-	email, err := admQueryStrPtr(ctx, s, "SELECT email FROM users WHERE id = $1", userID)
+	email, err := queryStrPtr(ctx, s.Pool, "SELECT email FROM users WHERE id = $1", userID)
 	if err != nil {
 		return nil, errDB(err)
 	}
@@ -1078,7 +1030,7 @@ func admUpdateUserHandler(s *AppState, r *http.Request, admin *AuthUser, b Obj) 
 	}
 	if _, err := s.Pool.Exec(ctx,
 		"UPDATE users SET rate_rp_per_kwh = COALESCE($2, rate_rp_per_kwh), locale = COALESCE($3, locale) WHERE id = $1",
-		userID, admFloatAny(rate), strPtrOrNilExec(locale)); err != nil {
+		userID, ptrVal(rate), ptrVal(locale)); err != nil {
 		return nil, errDB(err)
 	}
 	var afterRate float64
@@ -1087,8 +1039,8 @@ func admUpdateUserHandler(s *AppState, r *http.Request, admin *AuthUser, b Obj) 
 		Scan(&afterRate, &afterLocale, &afterEmail, &afterRole); err != nil {
 		return nil, errDB(err)
 	}
-	oldVal := fmt.Sprintf("{\"rate\":%s,\"locale\":\"%s\"}", admFmtF64(beforeRate), beforeLocale)
-	newVal := fmt.Sprintf("{\"rate\":%s,\"locale\":\"%s\"}", admFmtF64(afterRate), afterLocale)
+	oldVal := fmt.Sprintf("{\"rate\":%s,\"locale\":\"%s\"}", fmtF64(beforeRate), beforeLocale)
+	newVal := fmt.Sprintf("{\"rate\":%s,\"locale\":\"%s\"}", fmtF64(afterRate), afterLocale)
 	admAudit(ctx, s, userID, nil, "user_update", &afterEmail, &oldVal, &newVal, nil, nil)
 	return resOk(Obj{"user": Obj{
 		"id": userID, "name": "", "email": afterEmail, "role": afterRole,
@@ -1192,7 +1144,7 @@ func admSimulateIngestHandler(s *AppState, r *http.Request, admin *AuthUser, b O
 		if deviceID == "" {
 			return nil, errBad("missing_deviceId")
 		}
-		enc, err := admQueryStrPtr(ctx, s, "SELECT token_enc FROM devices WHERE id = $1", deviceID)
+		enc, err := queryStrPtr(ctx, s.Pool, "SELECT token_enc FROM devices WHERE id = $1", deviceID)
 		if err != nil {
 			return nil, errDB(err)
 		}
@@ -1209,7 +1161,7 @@ func admSimulateIngestHandler(s *AppState, r *http.Request, admin *AuthUser, b O
 	if deviceID != "" {
 		devPtr = &deviceID
 	}
-	admAudit(ctx, s, admin.ID, devPtr, "simulate_ingest", nil, nil, nil, nil, admStrPtr("ingest disimulasikan oleh admin"))
+	admAudit(ctx, s, admin.ID, devPtr, "simulate_ingest", nil, nil, nil, nil, strPtr("ingest disimulasikan oleh admin"))
 	body := out.Body
 	if body == nil {
 		body = Obj{}

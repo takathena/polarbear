@@ -71,22 +71,6 @@ func t3QueryInt64(r *http.Request, key string, def int64) int64 {
 	return def
 }
 
-func t3ClampInt64(v, lo, hi int64) int64 {
-	if v < lo {
-		return lo
-	}
-	if v > hi {
-		return hi
-	}
-	return v
-}
-
-// t3TodayWIB — tanggal WIB hari ini sebagai time.Time tengah malam UTC (padanan NaiveDate).
-func t3TodayWIB() time.Time {
-	wib := time.Now().UTC().Add(7 * time.Hour)
-	return time.Date(wib.Year(), wib.Month(), wib.Day(), 0, 0, 0, 0, time.UTC)
-}
-
 func t3Date(y int, m time.Month, d int) time.Time {
 	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
 }
@@ -118,22 +102,7 @@ func t3ChartMonth(r *http.Request) (string, *string) {
 	if err1 != nil || err2 != nil || !t3ValidDate(y, mo, 1) {
 		return "", nil
 	}
-	return strings.Clone(raw), &raw
-}
-
-func t3MonthParts(month string) (int, int) {
-	y, mo := 2026, 1
-	if len(month) >= 4 {
-		if v, err := strconv.Atoi(month[0:4]); err == nil {
-			y = v
-		}
-	}
-	if len(month) >= 7 {
-		if v, err := strconv.Atoi(month[5:7]); err == nil {
-			mo = v
-		}
-	}
-	return y, mo
+	return raw, &raw
 }
 
 // ------------------------------------------------------------------
@@ -519,7 +488,7 @@ func groupDashboardHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 		return nil, errDB(err)
 	}
 
-	todayWIB := t3TodayWIB()
+	todayWIB := jakartaToday()
 	curStart := t3Date(todayWIB.Year(), todayWIB.Month(), 1)
 	prevYear, prevMonth := todayWIB.Year(), todayWIB.Month()-1
 	if prevMonth == 0 {
@@ -531,7 +500,7 @@ func groupDashboardHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 	// Periode terpilih untuk kartu perbandingan + deret MTD: ?month=YYYY-MM, default bulan berjalan MTD.
 	var selStart, selEnd, selPrevStart, selPrevEndExcl time.Time
 	if chartMonth != nil {
-		y, mo := t3MonthParts(chartMonthStr)
+		y, mo := parseYearMonth(chartMonthStr)
 		first := curStart
 		if t3ValidDate(y, mo, 1) {
 			first = t3Date(y, time.Month(mo), 1)
@@ -675,7 +644,7 @@ func groupDashboardHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 	var rangeStart, rangeEnd time.Time
 	var rangeDays []string
 	if chartMonth != nil {
-		y, mo := t3MonthParts(chartMonthStr)
+		y, mo := parseYearMonth(chartMonthStr)
 		first := todayWIB
 		if t3ValidDate(y, mo, 1) {
 			first = t3Date(y, time.Month(mo), 1)
@@ -833,7 +802,7 @@ func getTelegramLinkHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 		return nil, e
 	}
 	ctx := r.Context()
-	chat, err := botLinkedChat(ctx, s, user.ID)
+	chat, err := linkedChat(ctx, s, user.ID)
 	if err != nil {
 		return nil, errDB(err)
 	}
@@ -886,7 +855,7 @@ func postTelegramLinkHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 	if e != nil {
 		return nil, e
 	}
-	code, err := botMakeLinkCode(r.Context(), s, user.ID)
+	code, err := makeLinkCode(r.Context(), s, user.ID)
 	if err != nil {
 		return nil, errDB(err)
 	}
@@ -925,7 +894,7 @@ func postTelegramSimulateHandler(s *AppState, r *http.Request) (*Res, *ApiError)
 	if p := jStrPtr(b, "chatId"); p != nil {
 		chat = *p
 	}
-	reply, err := botHandleMessage(r.Context(), s, chat, text, &user.ID)
+	reply, err := handleMessage(r.Context(), s, chat, text, &user.ID)
 	if err != nil {
 		return nil, errDB(err)
 	}
@@ -1182,7 +1151,7 @@ func t3V1Device(s *AppState, ctx context.Context, apiCtx *ApiKeyCtx, deviceID st
 // GET /api/v1/status?deviceId=
 func v1StatusHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 	ctx := r.Context()
-	apiCtx, e := whAuthenticateAPIKey(ctx, s, r)
+	apiCtx, e := authenticateAPIKey(ctx, s, r)
 	if e != nil {
 		return nil, e
 	}
@@ -1223,7 +1192,7 @@ func v1StatusHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 // GET /api/v1/daily?deviceId=&month=YYYY-MM
 func v1DailyHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 	ctx := r.Context()
-	apiCtx, e := whAuthenticateAPIKey(ctx, s, r)
+	apiCtx, e := authenticateAPIKey(ctx, s, r)
 	if e != nil {
 		return nil, e
 	}
@@ -1235,7 +1204,7 @@ func v1DailyHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 	if month == "" {
 		month = currentJakartaMonth(time.Now().UTC())
 	}
-	y, m := t3MonthParts(month)
+	y, m := parseYearMonth(month)
 	start := t3Date(2026, 1, 1)
 	if t3ValidDate(y, m, 1) {
 		start = t3Date(y, time.Month(m), 1)
@@ -1271,7 +1240,7 @@ func v1DailyHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 // GET /api/v1/readings?deviceId=&hours=24&limit=1000
 func v1ReadingsHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 	ctx := r.Context()
-	apiCtx, e := whAuthenticateAPIKey(ctx, s, r)
+	apiCtx, e := authenticateAPIKey(ctx, s, r)
 	if e != nil {
 		return nil, e
 	}
@@ -1279,8 +1248,8 @@ func v1ReadingsHandler(s *AppState, r *http.Request) (*Res, *ApiError) {
 	if _, e := t3V1Device(s, ctx, apiCtx, deviceID); e != nil {
 		return nil, e
 	}
-	hours := t3ClampInt64(t3QueryInt64(r, "hours", 24), 1, 24*30)
-	limit := t3ClampInt64(t3QueryInt64(r, "limit", 1000), 1, 5000)
+	hours := clamp(t3QueryInt64(r, "hours", 24), 1, 24*30)
+	limit := clamp(t3QueryInt64(r, "limit", 1000), 1, 5000)
 	rows, err := s.Pool.Query(ctx,
 		"SELECT ts, pv_w, load_w, batt_w, soc, grid_w, temp_c FROM readings "+
 			"WHERE device_id = $1 AND ts >= now() - ($2 || ' hours')::interval "+
@@ -1387,14 +1356,14 @@ func t3RunJob(ctx context.Context, s *AppState, job string, body Obj) (Obj, *Api
 		return Obj{"processed": len(results), "items": results}
 	}
 	webhooks := func() any {
-		sum, err := whProcessPending(ctx, s)
+		sum, err := processPending(ctx, s)
 		if err != nil {
 			return Obj{"error": err.Error()}
 		}
 		return Obj{"tried": sum.Tried, "delivered": sum.Delivered, "failed": sum.Failed}
 	}
 	botJob := func() any {
-		n, err := botPollAll(ctx, s)
+		n, err := pollAll(ctx, s)
 		if err != nil {
 			return Obj{"error": err.Error()}
 		}
