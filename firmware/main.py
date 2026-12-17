@@ -26,6 +26,7 @@
 #   ESP32 GPIO16 (RX) <- RO
 #   ESP32 GPIO4       -> DE + RE (disatukan)
 #   GND ESP32         -> GND modul RS485 (wajib)
+#   ESP32 GPIO27      -> DATA DHT22 (VCC 3.3V, GND)
 #   A/B modul RS485   -> A/B inverter (tukar bila timeout)
 #
 # Upload: cukup main.py (+ config.json dibuat otomatis oleh portal).
@@ -75,6 +76,7 @@ BAUD = 9600
 UART_TX = 17
 UART_RX = 16
 DE_RE_PIN = 4                                  # None bila modul auto-direction
+DHT22_PIN = 27                                 # GPIO sensor suhu ruangan DHT22 (None = nonaktif)
 MIN_GAP_MS = 900
 HTTP_TIMEOUT = 8
 DEBUG = True
@@ -146,6 +148,37 @@ except TypeError:
     uart = UART(2, **_uart_kw)
 
 de_re = Pin(DE_RE_PIN, Pin.OUT, value=0) if DE_RE_PIN is not None else None
+
+# ---------- DHT22 (suhu ruangan, GPIO27) ----------
+try:
+    import dht
+    _dht22 = dht.DHT22(Pin(DHT22_PIN)) if DHT22_PIN is not None else None
+except Exception:
+    _dht22 = None
+
+_last_dht_ms = 0
+_last_room_temp = None
+
+
+def read_room_temp():
+    """Baca suhu ruangan DHT22 (C); minimal jeda 2 dtk, None bila gagal."""
+    global _last_dht_ms, _last_room_temp
+    if _dht22 is None:
+        return None
+    now = time.ticks_ms()
+    if _last_room_temp is not None and time.ticks_diff(now, _last_dht_ms) < 2000:
+        return _last_room_temp
+    try:
+        _dht22.measure()
+        t = round(float(_dht22.temperature()), 1)
+        _last_dht_ms = now
+        if -40.0 <= t <= 100.0:
+            _last_room_temp = t
+            return t
+    except Exception as e:
+        _last_dht_ms = now
+        log("DHT22 baca gagal:", e)
+    return None
 
 slave_id = SLAVE_CANDIDATES[0]
 _last_cmd = time.ticks_ms()
@@ -915,6 +948,9 @@ def build_payload(ok, input_raw, holding_raw, err, results):
     ts = device_ts()                                     # v4 (P1-2)
     if ts is not None:
         p["device_ts"] = ts
+    rt = read_room_temp()
+    if rt is not None:
+        p["room_temp"] = rt
     if results:
         p["cmd_results"] = list(results)
     return p
@@ -1083,8 +1119,8 @@ def main():
                             soc_raw = input_raw[184]
                         elif len(input_raw) > 18:
                             soc_raw = input_raw[18]
-                        log("Ingest OK  ok=%s soc_raw=%s cmd=%d buf=%d" % (
-                            ok, soc_raw, len(cmds), len(offline_buffer)))
+                        log("Ingest OK  ok=%s soc_raw=%s room_temp=%s cmd=%d buf=%d" % (
+                            ok, soc_raw, payload.get("room_temp", "-"), len(cmds), len(offline_buffer)))
                     elif st == 402:
                         # v4 (P1-13): buffer DIPERTAHANKAN, backoff 1 jam, sampling pelan
                         log("402 — langganan tidak aktif. Buffer dipertahankan (%d), backoff 1 jam." % (len(offline_buffer) + 1))
